@@ -1,0 +1,89 @@
+{
+  "skills": {
+    "cert-manager": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "611eecfc4ecc91872031638fee7ec33dfada2d2550c3174ac9952e54a9a0324a",
+      "skillPath": "skills/cert-manager/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "cilium-gateway": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "ab084b00601e1bde468fdbb23519da07e163bccdc475bb4f45522b23fc51d8d7",
+      "skillPath": "skills/cilium-gateway/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "cilium-network": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "466c2b4b1dd3c5a7df5792c021cd46058478435c2f69ccb52e9a603c2b3a85ff",
+      "skillPath": "skills/cilium-network/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "flux": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "d6b295cab0cbdf3d8548f1c7e844303e0058573bf45f853d7ef6e10d1050398a",
+      "skillPath": "skills/flux/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "gitops-cluster-debug": {
+      "commit": "96b485d926caa8e48310881628565f99865b0b31",
+      "computedHash": "5157bec8546e20825c8da24205651b3fabb1458c6ca5f2262b5a47706af84895",
+      "skillPath": "skills/gitops-cluster-debug/SKILL.md",
+      "source": "fluxcd/agent-skills",
+      "sourceType": "github"
+    },
+    "gitops-knowledge": {
+      "commit": "96b485d926caa8e48310881628565f99865b0b31",
+      "computedHash": "fbdb4c6e46f76ddbf0d9f9e73eaa2d04627523cdde4c02d0fa64f16b96e841a3",
+      "skillPath": "skills/gitops-knowledge/SKILL.md",
+      "source": "fluxcd/agent-skills",
+      "sourceType": "github"
+    },
+    "gitops-repo-audit": {
+      "commit": "96b485d926caa8e48310881628565f99865b0b31",
+      "computedHash": "243d1eeddbc011c232a4433474257888225906272626df99634b5e304fd1c221",
+      "skillPath": "skills/gitops-repo-audit/SKILL.md",
+      "source": "fluxcd/agent-skills",
+      "sourceType": "github"
+    },
+    "helm-chart": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "1f14e5c78207b0f2b64b49f07b171dac2888f1688445d4d109ecabc470d3c9a7",
+      "skillPath": "skills/helm-chart/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "helm-ops": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "67703604e25a3612fb657a3055131009db8b7e87d4726dbd101ce9838b90b560",
+      "skillPath": "skills/helm-ops/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "siderolabs": {
+      "computedHash": "3cf0e36c1ab4b1b1a0b1ab610465ee647c108c96f6105df90fefc478d295710f",
+      "source": "docs.siderolabs.com",
+      "sourceType": "well-known",
+      "sourceUrl": "https://docs.siderolabs.com",
+      "wellKnownDigest": "sha256:8c6cd8851d5de40dfcd38df0bac660e738567465d38684d79995363b6eb83eb1"
+    },
+    "talosconfig": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "18ea34e7aa0839cc3e4e86ed1d7f7264e06eb9571b650c82ecfab59d2c7326fa",
+      "skillPath": "skills/talosconfig/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    },
+    "talosctl": {
+      "commit": "ae057f7a9b81035438d0a776cbf76f156831a10c",
+      "computedHash": "30b0fa942e22be6a8491aeb292f998f0a220505b7e47a857913b733bab7582b6",
+      "skillPath": "skills/talosctl/SKILL.md",
+      "source": "Kubexa-Technologies/k8s-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
