@@ -1,0 +1,10 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: c043d9d
+_src_path: gh:MagnusTEngh/template
+components:
+- git
+- nix
+- agents
+- renovate
+project_name: Yggdrasil
+renovate_level: patch

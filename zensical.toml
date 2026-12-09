@@ -1,0 +1,21 @@
+[project]
+site_name = "Yggdrasil"
+nav = [
+  { "Home" = "index.md" },
+  { "Tutorials" = "tutorials/index.md" },
+  { "How-to guides" = ["how-to/index.md", "how-to/development.md", "how-to/customize-appearance.md"] },
+  { "Reference" = [
+    "reference/index.md",
+    "reference/glossary.md",
+    "reference/documentation-rules.md",
+    "reference/api/index.md",
+    "reference/api/nix.md",
+  ] },
+  { "Explanation" = ["explanation/index.md", "explanation/architecture.md", "explanation/decisions/index.md", "explanation/decisions/template.md"] },
+]
+
+extra_css = ["stylesheets/extra.css"]
+extra_javascript = ["stylesheets/extra.js"]
+
+[project.markdown_extensions]
+pymdownx.snippets.base_path = "."
