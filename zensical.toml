@@ -19,3 +19,21 @@ extra_javascript = ["stylesheets/extra.js"]
 
 [project.markdown_extensions]
 pymdownx.snippets.base_path = "."
+
+[project.theme]
+logo = "assets/yggdrasil.jpg"
+favicon = "assets/yggdrasil.jpg"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to light mode"

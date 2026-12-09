@@ -19,6 +19,8 @@
 	talosctl
 	kubectl
 	fluxcd
+	kustomize
+	kubernetes-helm
       ];
 
     in

@@ -1,32 +1,62 @@
-/*
- * Project-specific styling. Empty by default; nothing here changes the theme.
- * Loaded via `extra_css` in zensical.toml. Paths there are relative to docs/.
- * See docs/how-to/customize-appearance.md.
- */
+/* Yggdrasil palette: vellum, iron-gall ink, ash-green, madder red, ochre.
+   Drawn from AM 738 4to (c. 1680) and Oluf Bagge's 1847 engraving. */
 
-/* Palette variables
- * To override colours, also set in zensical.toml:
- *   [project.theme.palette]
- *   primary = "custom"
- *   accent  = "custom"
- * Then define values, e.g.:
- *
- * [data-md-color-scheme="default"] {
- *   --md-primary-fg-color: ;
- * }
- * [data-md-color-scheme="slate"] {
- *   --md-default-bg-color: ;
- * }
- *
- * Variable names available for overriding:
- *   --md-primary-fg-color
- *   --md-primary-bg-color
- *   --md-accent-fg-color
- *   --md-default-bg-color
- *   --md-default-fg-color
- *   --md-code-bg-color
- */
+/* ---------- Light: manuscript vellum ---------- */
+[data-md-color-scheme="default"] {
+  --md-default-bg-color:           #f1e6c9;
+  --md-default-fg-color:           hsla(30, 30%, 12%, 0.87);
+  --md-default-fg-color--light:    hsla(30, 30%, 12%, 0.60);
+  --md-default-fg-color--lighter:  hsla(30, 30%, 12%, 0.32);
+  --md-default-fg-color--lightest: hsla(30, 30%, 12%, 0.08);
+  --md-code-bg-color:              #e8dab5;
+  --md-code-fg-color:              #3a2a1c;
+  --md-typeset-a-color:            #3f6034;
+  --md-footer-bg-color:            #2b2117;
+  --md-footer-bg-color--dark:      #1f1810;
+}
 
-/* Component rules
- * Add overrides for md-* classes below, e.g. .md-header, .md-typeset.
- */
+[data-md-color-scheme="default"][data-md-color-primary="custom"] {
+  --md-primary-fg-color:        #3f6034; /* ash-green */
+  --md-primary-fg-color--light: #6b8a55;
+  --md-primary-fg-color--dark:  #2b4424;
+  --md-primary-bg-color:        #f1e6c9;
+  --md-primary-bg-color--light: rgba(241, 230, 201, 0.7);
+}
+
+[data-md-color-scheme="default"][data-md-color-accent="custom"] {
+  --md-accent-fg-color:              #8e2f22; /* madder red */
+  --md-accent-fg-color--transparent: rgba(142, 47, 34, 0.1);
+  --md-accent-bg-color:              #f1e6c9;
+  --md-accent-bg-color--light:       rgba(241, 230, 201, 0.7);
+}
+
+/* ---------- Dark: the ash at night ---------- */
+[data-md-color-scheme="slate"] {
+  --md-hue: 40; /* warms all of slate's derived greys */
+  --md-default-bg-color:       #1b1912;
+  --md-code-bg-color:          #25221a;
+  --md-typeset-a-color:        #a3bd7f;
+  --md-footer-bg-color:        #13110c;
+  --md-footer-bg-color--dark:  #0d0c08;
+}
+
+[data-md-color-scheme="slate"][data-md-color-primary="custom"] {
+  --md-primary-fg-color:        #4e6e3f;
+  --md-primary-fg-color--light: #a3bd7f;
+  --md-primary-fg-color--dark:  #2f4527;
+  --md-primary-bg-color:        #efe3c4;
+  --md-primary-bg-color--light: rgba(239, 227, 196, 0.7);
+}
+
+[data-md-color-scheme="slate"][data-md-color-accent="custom"] {
+  --md-accent-fg-color:              #d4a94a; /* manuscript ochre */
+  --md-accent-fg-color--transparent: rgba(212, 169, 74, 0.1);
+  --md-accent-bg-color:              #1b1912;
+  --md-accent-bg-color--light:       rgba(27, 25, 18, 0.7);
+}
+
+/* ---------- Logo: give the engraving a little more room ---------- */
+.md-header__button.md-logo img {
+  height: 1.8rem;
+  border-radius: 0.15rem;
+}
