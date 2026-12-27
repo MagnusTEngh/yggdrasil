@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shape: [one-node, two-nodes]
+        shape: [one-node]
         run: [1, 2, 3]
     env:
       TALOS: v1.15.0
@@ -58,7 +58,7 @@ jobs:
             printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
             sed 's/^/  /' cilium.yaml
           } > cp-patch.yaml
-          printf 'apiVersion: v1alpha1\nkind: KubeFlannelCNIConfig\n$patch: delete\n---\napiVersion: v1alpha1\nkind: KubeProxyConfig\nenabled: false\n' > net-patch.yaml
+          printf 'apiVersion: v1alpha1\nkind: KubeFlannelCNIConfig\n$patch: delete\n---\napiVersion: v1alpha1\nkind: KubeProxyConfig\nenabled: false\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  $patch: delete\n' > net-patch.yaml
           # Which taints does a generated control plane config carry? (No secrets in this document.)
           (cd "$(mktemp -d)" && talosctl gen config t https://10.0.0.1:6443 >/dev/null 2>&1 && awk 'BEGIN{RS="---\n"} /kind: KubeNodeConfig/' controlplane.yaml) || true
 
@@ -75,6 +75,8 @@ jobs:
             --config-patch-controlplanes @cp-patch.yaml
           sudo chown -R "$USER" ~/.talos ~/.kube
           kubectl get nodes -o wide
+          echo "taints after the patch: $(kubectl get nodes -o jsonpath='{.items[*].spec.taints}')"
+          kubectl taint nodes --all node-role.kubernetes.io/control-plane- || true
           kubectl -n kube-system rollout status ds/cilium --timeout=5m
           date +%s > "$RUNNER_TEMP/t_cluster"
 
