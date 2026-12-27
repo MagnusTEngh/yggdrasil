@@ -18,7 +18,9 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - name: Nix API fragment
         if: always()
-        run: nix run nixpkgs#nixdoc -- --file flake.nix --category "" --description "" --prefix "" --anchor-prefix "" > .generated/api-nix.md
+        run: |
+          mkdir -p .generated
+          nix run nixpkgs#nixdoc -- --file flake.nix --category "" --description "" --prefix "" --anchor-prefix "" > .generated/api-nix.md
       - name: Build docs
         if: always()
         run: uvx zensical build --clean
