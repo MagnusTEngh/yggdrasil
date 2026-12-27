@@ -22,3 +22,9 @@
 - [reference/api/nix.md](reference/api/nix.md): Nix API reference, generated from the doc comments in flake.nix. Read when you use or document a Nix function.
 - [reference/documentation-rules.md](reference/documentation-rules.md): Rules for where documents go and how they are written. Read when you add or change a page in docs/.
 - [reference/glossary.md](reference/glossary.md): Project terms and their meaning, included from the root GLOSSARY.md. Read when you meet an unfamiliar term or have to name something.
+
+## Agent configuration
+
+- [agents/domain.md](agents/domain.md): Where the project's glossary and ADRs live, and how skills should use them. Read when a skill mentions CONTEXT.md, the domain glossary or ADRs.
+- [agents/issue-tracker.md](agents/issue-tracker.md): Where issues and specs live, and the gh commands for working with them. Read when a skill tells you to create, read, label or close an issue or ticket.
+- [agents/triage-labels.md](agents/triage-labels.md): The issue label used for each triage role. Read when you triage an issue or a skill names a triage role.
