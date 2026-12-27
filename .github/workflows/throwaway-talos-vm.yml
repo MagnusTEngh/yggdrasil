@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         shape: [one-node, two-nodes]
-        run: [1]
+        run: [1, 2, 3]
     env:
       TALOS: v1.15.0
       CILIUM: 1.20.6
@@ -55,10 +55,12 @@ jobs:
             --set k8sServiceHost=localhost --set k8sServicePort=7445 \
             --set operator.replicas=1 > cilium.yaml
           {
-            printf 'cluster:\n  allowSchedulingOnControlPlanes: true\n  inlineManifests:\n    - name: cilium\n      contents: |\n'
-            sed 's/^/        /' cilium.yaml
+            printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
+            sed 's/^/  /' cilium.yaml
           } > cp-patch.yaml
           printf 'apiVersion: v1alpha1\nkind: KubeFlannelCNIConfig\n$patch: delete\n---\napiVersion: v1alpha1\nkind: KubeProxyConfig\nenabled: false\n' > net-patch.yaml
+          # Which taints does a generated control plane config carry? (No secrets in this document.)
+          (cd "$(mktemp -d)" && talosctl gen config t https://10.0.0.1:6443 >/dev/null 2>&1 && awk 'BEGIN{RS="---\n"} /kind: KubeNodeConfig/' controlplane.yaml) || true
 
       - name: Create the cluster
         run: |
@@ -122,8 +124,12 @@ jobs:
       - name: Diagnostics on failure
         if: failure()
         run: |
-          kubectl get pods -A || true
-          sudo sh -c 'tail -n 60 /home/runner/.talos/clusters/*/*.log' || true
+          sudo --preserve-env=HOME timeout 30 talosctl -n 10.5.0.2 -e 10.5.0.2 kubeconfig "$RUNNER_TEMP/kc" || true
+          sudo chmod a+r "$RUNNER_TEMP/kc" || true
+          export KUBECONFIG="$RUNNER_TEMP/kc"
+          kubectl get nodes,pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30 || true
+          sudo sh -c 'tail -n 60 /home/runner/.talos/clusters/*/talos-default-*.log' || true
 
       - name: Destroy the cluster
         if: always()
