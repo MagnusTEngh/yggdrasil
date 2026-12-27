@@ -41,7 +41,10 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : A worker-only machine that is powered on when work needs it and off when idle.
 
 **Platform admin**
-: The person who runs Yggdrasil itself, approves every change and has access to everything.
+: The person who runs Yggdrasil itself, approves every change except routine app updates, and has access to everything.
+
+**Platform part**
+: Something every app instance depends on, such as the network, login or shared database. Only the platform admin merges its updates.
 
 **Platform rule**
 : Something every app instance must follow, such as stating its backup choice. Breaking one fails the checks.
