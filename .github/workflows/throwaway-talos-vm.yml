@@ -1,0 +1,130 @@
+# Throwaway measurement for issue #15. Not meant to be merged.
+name: Throwaway Talos VM test
+
+on:
+  push:
+    branches: [claude/project-thread-yvkrdh]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ matrix.shape }} run ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [one-node, two-nodes]
+        run: [1]
+    env:
+      TALOS: v1.15.0
+      CILIUM: 1.20.6
+      FLUX_OPERATOR: 0.65.0
+      FLUX: 2.10.2
+    steps:
+      - name: Runner facts
+        run: |
+          date +%s > "$RUNNER_TEMP/t0"
+          nproc; free -m; df -h / /mnt || true
+          ls -l /dev/kvm
+          lscpu | grep -iE 'model name|virtual'
+
+      - name: Install tools
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/talosctl" "https://github.com/siderolabs/talos/releases/download/$TALOS/talosctl-linux-amd64"
+          sudo install -m 0755 "$RUNNER_TEMP/talosctl" /usr/local/bin/talosctl
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf >/dev/null
+          helm version --short; kubectl version --client
+          date +%s > "$RUNNER_TEMP/t_tools"
+
+      - name: Sample peak memory and disk
+        run: |
+          nohup bash -c 'while true; do echo "$(free -m | awk "/Mem:/{print \$3}") $(df -m / | awk "NR==2{print \$3}")"; sleep 3; done' > "$RUNNER_TEMP/samples" 2>/dev/null &
+
+      - name: Write the machine config patch, with Cilium inline
+        run: |
+          helm template cilium cilium --repo https://helm.cilium.io --version "$CILIUM" \
+            --namespace kube-system --kube-version 1.38.0 \
+            --set ipam.mode=kubernetes --set kubeProxyReplacement=true \
+            --set securityContext.capabilities.ciliumAgent="{CHOWN,KILL,NET_ADMIN,NET_RAW,IPC_LOCK,SYS_ADMIN,SYS_RESOURCE,DAC_OVERRIDE,FOWNER,SETGID,SETUID}" \
+            --set securityContext.capabilities.cleanCiliumState="{NET_ADMIN,SYS_ADMIN,SYS_RESOURCE}" \
+            --set cgroup.autoMount.enabled=false --set cgroup.hostRoot=/sys/fs/cgroup \
+            --set k8sServiceHost=localhost --set k8sServicePort=7445 \
+            --set operator.replicas=1 > cilium.yaml
+          {
+            printf 'cluster:\n  allowSchedulingOnControlPlanes: true\n  inlineManifests:\n    - name: cilium\n      contents: |\n'
+            sed 's/^/        /' cilium.yaml
+          } > cp-patch.yaml
+          printf 'apiVersion: v1alpha1\nkind: KubeFlannelCNIConfig\n$patch: delete\n---\napiVersion: v1alpha1\nkind: KubeProxyConfig\nenabled: false\n' > net-patch.yaml
+
+      - name: Create the cluster
+        run: |
+          if [ "${{ matrix.shape }}" = one-node ]; then
+            size="--workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB"
+          else
+            size="--workers 1 --cpus-controlplanes 2 --memory-controlplanes 4GiB --cpus-workers 2 --memory-workers 4GiB"
+          fi
+          sudo --preserve-env=HOME timeout 15m talosctl cluster create qemu $size \
+            --talos-version "$TALOS" \
+            --config-patch-controlplanes @net-patch.yaml \
+            --config-patch-controlplanes @cp-patch.yaml
+          sudo chown -R "$USER" ~/.talos ~/.kube
+          kubectl get nodes -o wide
+          kubectl -n kube-system rollout status ds/cilium --timeout=5m
+          date +%s > "$RUNNER_TEMP/t_cluster"
+
+      - name: Install Flux
+        run: |
+          helm install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
+            --version "$FLUX_OPERATOR" --namespace flux-system --create-namespace --wait
+          kubectl apply -f - <<YAML
+          apiVersion: fluxcd.controlplane.io/v1
+          kind: FluxInstance
+          metadata: {name: flux, namespace: flux-system}
+          spec:
+            distribution: {version: "$FLUX", registry: ghcr.io/fluxcd}
+            components: [source-controller, kustomize-controller, helm-controller, notification-controller]
+          YAML
+          kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
+          date +%s > "$RUNNER_TEMP/t_flux"
+
+      - name: Let Flux deploy a sample app from Git
+        run: |
+          kubectl apply -f - <<YAML
+          apiVersion: source.toolkit.fluxcd.io/v1
+          kind: GitRepository
+          metadata: {name: podinfo, namespace: flux-system}
+          spec: {interval: 10m, url: "https://github.com/stefanprodan/podinfo", ref: {branch: master}}
+          ---
+          apiVersion: kustomize.toolkit.fluxcd.io/v1
+          kind: Kustomization
+          metadata: {name: podinfo, namespace: flux-system}
+          spec: {interval: 10m, prune: true, wait: true, path: ./kustomize, targetNamespace: default, sourceRef: {kind: GitRepository, name: podinfo}}
+          YAML
+          kubectl -n flux-system wait kustomization/podinfo --for=condition=Ready --timeout=5m
+          kubectl get pods -A
+          date +%s > "$RUNNER_TEMP/t_app"
+
+      - name: Report
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          t0=$(cat t0); out="${{ matrix.shape }}"
+          for s in tools cluster flux app; do [ -f t_$s ] && out="$out | $s $(( $(cat t_$s) - t0 ))s"; done
+          out="$out | peak mem $(sort -n samples | tail -1 | cut -d' ' -f1)MB | disk start $(head -1 samples | cut -d' ' -f2)MB peak $(cut -d' ' -f2 samples | sort -n | tail -1)MB"
+          out="$out | total mem $(free -m | awk '/Mem:/{print $2}')MB, disk free now $(df -m / | awk 'NR==2{print $4}')MB, cpus $(nproc), $(lscpu | sed -n 's/^Model name: *//p')"
+          echo "::notice title=Result::$out"
+          ps -o rss=,comm= -C qemu-system-x86_64 || true
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -A || true
+          sudo sh -c 'tail -n 60 /home/runner/.talos/clusters/*/*.log' || true
+
+      - name: Destroy the cluster
+        if: always()
+        run: sudo --preserve-env=HOME talosctl cluster destroy
