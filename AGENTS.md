@@ -1,23 +1,4 @@
-# Yggdrasil
+# Agents.md
 
-## Task Tracking
-
-This project can use [bd (beads)](https://github.com/beads/beads) for issue tracking. See [Agent Scaffolding](docs/how-to/development.md) for installation and commands.
-
-## Skills
-
-Skills are not bundled with this project. See [Agent Scaffolding](docs/how-to/development.md) for installation instructions.
-
-## Context
-
-- Before starting a task, read `docs/index.md` first: it maps the docs structure (tutorials, how-to, reference, explanation) and where things live
-- When navigating docs/ always check a folder's `index.md` first to find which files are relevant
-- Consult additional documentation selectively, focusing only on information relevant to the current task
-- Prefer existing documentation over assumptions when determining project conventions, architecture, and workflows
-- If documentation is missing, outdated, or inconsistent with the codebase, take note and update it when appropriate
-- If a change introduces a significant architectural decision, propose a new ADR
-
-## Rules
-
-- Follow `docs/reference/documentation-rules.md` when changing docs/ content
-- Follow .gitmessage when making commits
+This project is TODO: describe the project in one sentence.
+Read docs/llms.txt for documentation

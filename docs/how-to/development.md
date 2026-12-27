@@ -1,3 +1,8 @@
+---
+what: Setup, test, lint and docs build commands for each component
+when: you need to run, test or build something in this project
+---
+
 # Development
 
 This guide explains how to use the different components of this template.
@@ -15,8 +20,8 @@ This provides all the tools and dependencies defined in `flake.nix`.
 Nix tools:
 
 - **Format**: `nix fmt`
-- **Lint**: `nix run nixpkgs/statix -- check`
-- **Dead code check**: `nix run nixpkgs/deadnix -- .`
+- **Lint**: `nix run nixpkgs#statix -- check`
+- **Dead code check**: `nix run nixpkgs#deadnix -- --fail .`
 
 ## Git Configuration
 
@@ -27,53 +32,32 @@ The template includes:
 
 These files are automatically included when you initialize a git repository.
 
-## Agent Scaffolding
+## Agent Skills and Plugins
+
+Neither is bundled with this project; add what you need. Review them first, because they run with your agent's permissions.
 
 ### Skills
 
-Skills are not bundled with this project. Install them when needed:
+A skill is a folder with a `SKILL.md`. Skills are kept in `.agents/skills/`. `.claude` is a symlink to `.agents`, so Claude Code finds them too.
 
-With npx ([skills.sh](https://skills.sh)):
-
-```bash
-npx skills@latest add mattpocock/skills -a <agent>
-```
-
-- Omit `-a <agent>` to choose agents interactively
-- When the installer asks which skills to take, include `setup-matt-pocock-skills`
-- Run `/setup-matt-pocock-skills` once after installing to configure the issue tracker, triage labels, and domain docs
-- Update installed skills with `npx skills update`
-
-With gh (manual install from GitHub):
+Install skills from a GitHub repository with the [skills](https://skills.sh) CLI:
 
 ```bash
-gh repo clone mattpocock/skills /tmp/mattpocock-skills
-mkdir -p .agents/skills
-cp -r /tmp/mattpocock-skills/.agents/skills/<skill-name> .agents/skills/
+npx skills@latest add <owner>/<repo>
 ```
 
-- List available skills: `gh api repos/mattpocock/skills/contents/.agents/skills --jq '.[].name'`
-- Copy only the skills you need; each skill is a self-contained folder with a `SKILL.md`
-- Update by re-copying the skill folder from the upstream repo
+Or copy a skill folder to `.agents/skills/<skill-name>/` by hand.
 
-Skills are installed to `.agents/skills/` and configured via `AGENTS.md`.
+### Plugins
 
-### Task Tracking
-
-This project can use [bd (beads)](https://github.com/beads/beads) for issue tracking. To use it, install beads first:
+Install a Claude Code plugin for everyone working on this project:
 
 ```bash
-pip install beads
+claude plugin marketplace add <owner>/<repo> --scope project
+claude plugin install <plugin>@<marketplace> --scope project
 ```
 
-Then use these commands:
-
-- `bd ready` lists unblocked work
-- `bd show <id>` shows details
-- `bd update <id> --claim` claims a task
-- `bd create "Title" -p <priority>` files new work
-- `bd close <id> "reason"` finishes a task
-- `bd remember "insight"` stores project memory
+This records the plugin in `.claude/settings.json`. Commit that file.
 
 ## Documentation
 
@@ -87,6 +71,12 @@ Build the site to `site/`:
 
 ```bash
 uvx zensical build --clean
+```
+
+`docs/llms.txt` is the docs index for LLMs, built from the `what` and `when` frontmatter of every page. Commit it after regenerating it:
+
+```bash
+prek run -a llms-txt
 ```
 
 Follow [Documentation Rules](../reference/documentation-rules.md) before adding or changing docs.

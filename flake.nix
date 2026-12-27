@@ -14,14 +14,13 @@
       ];
       forEachSystem = nixpkgs.lib.genAttrs systems;
 
-      commonPackages = pkgs: with pkgs; [
-        uv
-	talosctl
-	kubectl
-	fluxcd
-	kustomize
-	kubernetes-helm
-      ];
+      commonPackages =
+        pkgs: with pkgs; [
+          uv
+          prek
+          statix
+          deadnix
+        ];
 
     in
     {

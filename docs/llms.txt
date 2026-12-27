@@ -1,0 +1,24 @@
+# Yggdrasil
+
+> Index of the project documentation. Paths are relative to docs/.
+
+## Overview
+
+- [index.md](index.md): Project overview, included from the root README.md. Read when you need the project's purpose, components or prek hooks.
+
+## How-to guides
+
+- [how-to/contributing.md](how-to/contributing.md): Contribution steps, included from the root CONTRIBUTING.md. Read when you are about to start a change or open a pull request.
+- [how-to/customize-appearance.md](how-to/customize-appearance.md): How to add custom styles, scripts and colours to the docs site. Read when you change how the docs site looks.
+- [how-to/development.md](how-to/development.md): Setup, test, lint and docs build commands for each component. Read when you need to run, test or build something in this project.
+
+## Explanation
+
+- [explanation/architecture.md](explanation/architecture.md): Purpose, high-level architecture and technology stack. Read when you need to know how the parts of the project fit together.
+
+## Reference
+
+- [reference/api/index.md](reference/api/index.md): Overview of the generated API reference per language. Read when you need to find the API reference for a language.
+- [reference/api/nix.md](reference/api/nix.md): Nix API reference, generated from the doc comments in flake.nix. Read when you use or document a Nix function.
+- [reference/documentation-rules.md](reference/documentation-rules.md): Rules for where documents go and how they are written. Read when you add or change a page in docs/.
+- [reference/glossary.md](reference/glossary.md): Project terms and their meaning, included from the root GLOSSARY.md. Read when you meet an unfamiliar term or have to name something.
