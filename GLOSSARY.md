@@ -10,6 +10,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Access group**
 : A named set of people who may open an app instance, such as "family". One person can be in several groups.
 
+**Admin entrance**
+: The address that leads to the platform admin's own tools. Nobody else can reach it.
+
 **Always-on node**
 : A machine that is never powered off to save energy. Only always-on nodes run the control plane or hold storage volumes.
 
@@ -24,3 +27,6 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **Platform admin**
 : The person who runs Yggdrasil itself, approves every change and has access to everything.
+
+**Shared entrance**
+: The one address that leads to everyone's web apps. Reaching it does not give access to an app; access groups decide that.
