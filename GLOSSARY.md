@@ -13,6 +13,12 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Admin entrance**
 : The address that leads to the platform admin's own tools. Nobody else can reach it.
 
+**Admin key**
+: The platform admin's own key, which opens every encrypted file in the admin repo.
+
+**Admin repo**
+: The private repo, named Mímisbrunnr, that holds encrypted secrets, addresses, names and the platform admin's guides. Avoid "private repo" and "secret repo".
+
 **Always-on node**
 : A machine that is never powered off to save energy. Only always-on nodes run the control plane or hold storage volumes.
 
@@ -22,11 +28,17 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **App owner**
 : The person who asked for an app instance and answers for it. Owning an app gives no access to the cluster.
 
+**Cluster key**
+: The key the cluster uses to read its own secrets. It cannot open the secrets that control the machines.
+
 **On-demand node**
 : A worker-only machine that is powered on when work needs it and off when idle.
 
 **Platform admin**
 : The person who runs Yggdrasil itself, approves every change and has access to everything.
+
+**Recovery copy**
+: The sealed, printed set of what is needed to recover Yggdrasil after a total loss, kept away from the cluster.
 
 **Shared entrance**
 : The one address that leads to everyone's web apps. Reaching it does not give access to an app; access groups decide that.
