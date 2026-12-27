@@ -43,8 +43,14 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Platform admin**
 : The person who runs Yggdrasil itself, approves every change and has access to everything.
 
+**Platform rule**
+: Something every app instance must follow, such as stating its backup choice. Breaking one fails the checks.
+
 **Recovery copy**
 : The sealed, printed set of what is needed to recover Yggdrasil after a total loss, kept away from the cluster.
 
 **Shared entrance**
 : The one address that leads to everyone's web apps. Reaching it does not give access to an app; access groups decide that.
+
+**Test cluster**
+: A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.
