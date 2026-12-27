@@ -1,5 +1,7 @@
 # Letting an AI agent debug the cluster without seeing secrets
 
+> Written before separate tenants were dropped from the plan. Read "tenant" as "app instance", and ignore the advice on tenant repos.
+
 Ticket: #11
 
 ## Answer

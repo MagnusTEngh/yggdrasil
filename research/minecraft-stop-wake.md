@@ -1,5 +1,7 @@
 # Stopping and waking a Minecraft server
 
+> Written before separate tenants were dropped from the plan. Read "tenant" as "app instance", and ignore the advice on tenant repos.
+
 Ticket: #14
 
 Checked on 2026-12-27.

@@ -1,5 +1,7 @@
 # Managing Talos and Flux from a public and a private repo
 
+> Written before separate tenants were dropped from the plan. Read "tenant" as "app instance", and ignore the advice on tenant repos.
+
 Ticket: #9
 
 Checked 2026-12-27 against Talos 1.15.0, Flux 2.10.2 and Flux Operator 0.65.0.
