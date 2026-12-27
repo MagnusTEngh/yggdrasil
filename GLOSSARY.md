@@ -31,6 +31,12 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Cluster key**
 : The key the cluster uses to read its own secrets. It cannot open the secrets that control the machines.
 
+**Coding agent**
+: An AI agent that writes code and opens pull requests. It works on the test cluster and never connects to the real one.
+
+**Debugging agent**
+: An AI agent that looks at the real cluster to find out what is wrong. It changes nothing and only suggests what to do.
+
 **On-demand node**
 : A worker-only machine that is powered on when work needs it and off when idle.
 
