@@ -1,18 +1,23 @@
+---
+what: How to add custom styles, scripts and colours to the docs site
+when: you change how the docs site looks
+---
+
 # Customize the Appearance
 
 How to add project-specific styling and scripting to the docs site.
 
 ## Where the files live
 
-- `docs/stylesheets/extra.css` for styles. Empty by default; nothing there changes the theme.
-- `docs/stylesheets/extra.js` for scripts. Empty by default.
+- `docs/assets/extra.css` for styles. Empty by default; nothing there changes the theme.
+- `docs/assets/extra.js` for scripts. Empty by default.
 
 Both are already loaded by Zensical through `extra_css` and `extra_javascript` in `zensical.toml`. Paths in those lists are relative to `docs/`.
 
 To add another stylesheet, append it to the list:
 
 ```toml
-extra_css = ["stylesheets/extra.css", "stylesheets/more.css"]
+extra_css = ["assets/extra.css", "assets/more.css"]
 ```
 
 ## Custom colours
@@ -27,7 +32,7 @@ Two steps:
    accent = "custom"
    ```
 
-2. In `docs/stylesheets/extra.css`, define the variables per scheme:
+2. In `docs/assets/extra.css`, define the variables per scheme:
 
    ```css
    [data-md-color-scheme="default"] {

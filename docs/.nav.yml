@@ -1,0 +1,17 @@
+# Pages added to the folders appear automatically; empty folders are hidden.
+nav:
+  - Home: index.md
+  - glob: tutorials
+    ignore_no_matches: true
+  - glob: how-to
+    ignore_no_matches: true
+  - glob: explanation
+    ignore_no_matches: true
+  - Reference:
+      - glob: "reference/*.md"
+        ignore_no_matches: true
+  - API reference:
+      - glob: "reference/api/*.md"
+  - glob: adr
+    ignore_no_matches: true
+    ignore: "adr-template.md"
