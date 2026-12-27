@@ -5,9 +5,9 @@ when: you decide where a file belongs, or consider separate tenants or a repo pe
 
 # One public repo for the platform and apps, one private repo for secrets
 
-Friends should be able to run their own apps without separate tenants, and pull requests from outsiders must be safe. We keep the platform and everyone's app instances in this public repo, and keep encrypted secrets, addresses and names in the private repo Mímisbrunnr. Access is decided by access groups per app instance.
+Friends should be able to run their own apps without separate tenants, and pull requests from outsiders must be safe. We keep the platform and everyone's app instances in this public repo, and keep encrypted secrets, addresses and names in the admin repo, a private repo named Mímisbrunnr. Access is decided by access groups per app instance.
 
-The cluster reads the private repo first, which points to this one. This repo stays generic, so the test cluster can run it with fake values.
+The cluster reads the admin repo first, which points to this one. This repo stays generic, so the test cluster can run it with fake values.
 
 ## Considered Options
 
