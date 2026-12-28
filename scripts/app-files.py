@@ -42,11 +42,14 @@ def name_problems(name: str) -> list[str]:
 
 
 class StrictLoader(yaml.SafeLoader):
-    """Refuses an option written twice. YAML would keep only the last one."""
+    """Refuses names that YAML would drop or change without a word."""
 
     def construct_mapping(self, node, deep=False):
         keys = [key.value for key, _ in node.value]
         for key, _ in node.value:
+            # Unquoted, YAML reads names such as NO and ON as false and true
+            if key.tag not in ("tag:yaml.org,2002:str", "tag:yaml.org,2002:merge"):
+                raise yaml.MarkedYAMLError(problem=f"put quotes around {key.value}", problem_mark=key.start_mark)
             if keys.count(key.value) > 1:
                 raise yaml.MarkedYAMLError(problem=f"{key.value} is there twice", problem_mark=key.start_mark)
         return super().construct_mapping(node, deep)
@@ -57,6 +60,8 @@ def yaml_problems(path: Path) -> list[str]:
         file = yaml.load(path.read_text(), StrictLoader)
     except yaml.MarkedYAMLError as error:
         return [f"The file can't be read. Line {error.problem_mark.line + 1}: {error.problem}."]
+    except (yaml.YAMLError, ValueError) as error:
+        return [f"The file can't be read: {error}."]
     if not isinstance(file, dict):
         return ["The file must have lines such as port: 8080."]
     return []

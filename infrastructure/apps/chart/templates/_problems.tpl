@@ -1,5 +1,5 @@
 {{- /*
-Every rule for an app file, each with the sentence its writer sees. The checks
+Every rule for what an app file says, each with the sentence its writer sees. The checks
 and the cluster both use this file. Gives one line per problem, or nothing.
 */}}
 {{- define "problems" }}

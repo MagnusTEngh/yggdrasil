@@ -150,6 +150,12 @@ expect app-files "secrets has the same name twice" "a secret listed twice"
 plant_app planted '$a memory: 64Mi'
 expect app-files "memory is there twice" "an option written twice"
 
+plant_app planted '$a settings: {NO: "1"}'
+expect app-files "put quotes around NO" "a setting that YAML renames"
+
+plant_app planted 's/^owner:.*/owner: 2024-13-45/'
+expect app-files "The file can't be read" "a date that doesn't exist"
+
 plant_app planted '$a ---\nstorage: {/data: 1Gi}'
 expect app-files "The file can't be read" "a second part that would be ignored"
 
