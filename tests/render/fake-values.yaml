@@ -1,9 +1,0 @@
-# Fake versions of the values that the admin repo gives the real cluster.
-# Files here use one as ${name}. Add the real value to the admin repo first.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: platform-values
-  namespace: flux-system
-stringData:
-  domain: example.com

@@ -18,7 +18,7 @@ git worktree add --quiet --detach "$copy" "${commit:-HEAD}"
 cd "$copy"
 planted_at=$(git rev-parse HEAD)
 
-sample=tests/cluster/sample/sample.yaml
+sample=tests/cluster/sample/app/sample.yaml
 failures=0
 
 # expect <hook, or "docs" for the docs build> <text it must print> <what the mistake is>

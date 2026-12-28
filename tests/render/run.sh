@@ -24,40 +24,41 @@ done
 rm -rf "$output"
 mkdir -p "$output/schemas"
 
-# flate skips files that Git ignores, so give it a copy of the repo with the
-# Flux jobs added. A Git index of its own takes along files not yet committed.
+# flate skips files that Git ignores, so give it a copy of the repo.
+# A Git index of its own takes along files not yet committed.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+repo=$work/repo
 GIT_INDEX_FILE=$work/index git add --all
-GIT_INDEX_FILE=$work/index git checkout-index --all --prefix="$work/repo/"
-git init --quiet "$work/repo"
-flux=$work/repo/flux-jobs
-mkdir "$flux"
+GIT_INDEX_FILE=$work/index git checkout-index --all --prefix="$repo/"
+git init --quiet -b main "$repo"
+git -C "$repo" add --all
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit --quiet -m "Copy to render"
 
-# --- One Flux job for every platform part and app instance ---
+# --- Start where Flux starts: the fake admin repo, here without encryption ---
 
-cp tests/render/fake-values.yaml "$flux/"
-cat >"$flux/source.yaml" <<YAML
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: GitRepository
-metadata:
-  name: yggdrasil
-  namespace: flux-system
-spec:
-  interval: 1h
-  url: https://github.com/MagnusTEngh/yggdrasil
-YAML
+# The names in capitals are also filled in by tests/cluster/run.sh
+admin_repo=$repo/tests/cluster/admin-repo
+sed -i \
+  -e "s#ADMIN_REPO_URL#ssh://git@example.com/admin-repo#" \
+  -e "s#PUBLIC_REPO_URL#https://github.com/MagnusTEngh/yggdrasil#" \
+  -e "s#COMMIT_BEING_TESTED#$(git -C "$repo" rev-parse HEAD)#" \
+  "$admin_repo"/cluster/*.yaml
 
-parts=(infrastructure/*/ apps/*/ tests/cluster/sample/)
+# --- Add a Flux job for every platform part and app instance ---
+
+parts=(infrastructure/*/ apps/*/)
 for part in "${parts[@]}"; do
   part=${part%/}
-  cat >"$flux/${part//\//-}.yaml" <<YAML
+  cat >"$admin_repo/cluster/${part//\//-}.yaml" <<YAML
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   name: ${part//\//-}
   namespace: flux-system
 spec:
+  dependsOn:
+    - name: platform-values
   interval: 1h
   prune: true
   path: ./$part
@@ -65,12 +66,13 @@ spec:
     kind: GitRepository
     name: yggdrasil
   postBuild:
+    substituteStrategy: Always
     substituteFrom:
       - kind: Secret
         name: platform-values
 YAML
 done
-printf 'Rendering %s\n' "${parts[@]%/}"
+printf 'Rendering %s\n' "the fake admin repo and the sample" "${parts[@]%/}"
 
 # --- Render ---
 
@@ -79,7 +81,10 @@ kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubern
 [ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from talosctl."
 
 # An empty --skip-kinds includes Secrets and custom resource definitions
-flate build all --path "$flux" --source-root "flux-system/yggdrasil=$work/repo" \
+flate build all --path "$admin_repo/cluster" \
+  --source-root "flux-system/flux-system=$admin_repo" \
+  --source-root "flux-system/yggdrasil=$repo" \
+  --source-root "sample/yggdrasil=$repo" \
   --strict-substitutions --skip-kinds= --kube-version "$kubernetes_version" \
   --no-progress >"$output/rendered.yaml" ||
   fail "could not render everything, see above."
