@@ -1,11 +1,11 @@
 ---
-what: How to remove an app instance, and why its database stays until it is deleted by hand
-when: an app instance is no longer wanted, or a database was left behind by a removed app
+what: How to remove an app instance, its database and its backups, and why the last two are deleted by hand
+when: an app instance is no longer wanted, or a database or backup was left behind by a removed app
 ---
 
 # Remove an App
 
-Removing an app instance's folder stops the app but keeps its database. A mistaken merge can therefore be undone without losing data. Deleting the database is a separate step that only the platform admin can do.
+Removing an app instance's folder stops the app but keeps its database. A mistaken merge can therefore be undone without losing data. Deleting the database, and later the backups, are separate steps that only the platform admin can do.
 
 !!! warning "Not built yet"
     Yggdrasil is still being planned. The exact commands will be added when the first app runs.
@@ -26,4 +26,18 @@ This cannot be undone, except by restoring a backup while one still exists. Only
 2. Check the name of the app instance. Two instances of the same app have separate databases.
 3. Delete the database and its storage by hand.
 4. Check that the storage has been freed.
-5. Remove the app instance's secrets from the admin repo.
+5. Remove the app instance's secrets from the admin repo, but keep its backup password. Without it, the backup cannot be opened.
+
+## Delete the backups
+
+The nightly job is gone, so nothing removes this app's old backups by itself. Only the platform admin can do these steps. If the app owner asked for everything to be deleted right away, skip to step 4.
+
+1. Check that the newest backup opens, using the app instance's backup password.
+2. Delete all its other backups.
+3. Set a reminder for three months later, and stop here until then.
+4. Check the name of the app instance again. This cannot be undone.
+5. Sign in to the backup store with the platform admin's own login. The cluster's login can only hide files, not erase them.
+6. Delete the app instance's whole folder, including hidden and old versions.
+7. If the app had a second copy outside the cluster, delete it there too.
+8. Check that nothing with the app instance's name is left in the store.
+9. Remove its backup password from the admin repo, and tell the app owner that the data is gone.
