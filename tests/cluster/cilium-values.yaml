@@ -27,7 +27,8 @@ cgroup:
     enabled: false
   hostRoot: /sys/fs/cgroup
 # Apps on Alpine stop looking for a name when Cilium refuses one of the endings that
-# Kubernetes tries first, so say that the name doesn't exist instead
+# Kubernetes tries first, so say that the name doesn't exist instead.
+# The real cluster needs this too.
 # https://docs.cilium.io/en/stable/security/policy/layer7/#alpine-musl-deployments-and-dns-refused
 dnsProxy:
   dnsRejectResponseCode: nameError

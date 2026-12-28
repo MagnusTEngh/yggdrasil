@@ -72,7 +72,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. The role `app-job` in `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. The role `app-internet` beside it is only for apps with an app file. It can't make Flux jobs or sources, because those could reach further
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
@@ -82,9 +82,9 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and nobody can connect to it. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and other DNS servers stay closed. The other file refuses Kubernetes' own network rules and open ports on the machine.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and nobody can connect to it. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The other file refuses Kubernetes' own network rules and open ports on the machine.
 
-Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
+Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBinding `flux-internet` before the same space gets an app written by hand. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 

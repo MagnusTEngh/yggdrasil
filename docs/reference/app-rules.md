@@ -52,7 +52,7 @@ These are always closed, and no option opens them:
 - other apps
 - the cluster's controls and the machine
 - the home network and Tailscale
-- DNS servers other than the cluster's own
+- DNS servers other than the cluster's own, on the usual ports 53 and 853
 
 ## What is refused
 

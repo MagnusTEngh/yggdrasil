@@ -82,9 +82,19 @@ job_may() {
 # reach the most of all apps, so what it can't reach is closed to every app.
 # "platform" is a pod of the platform, which may reach everything.
 connects() {
-  local from=$1 address=$2 port=$3 pod=(-n "$1" deployment/app)
+  run_in "$1" nc -zv -w 5 "$2" "$3"
+}
+
+# Asks a DNS server for an address
+asks_dns() {
+  run_in "$1" nslookup -type=a github.com "$2"
+}
+
+run_in() {
+  local from=$1 pod=(-n "$1" deployment/app)
+  shift
   [ "$from" != platform ] || pod=(-n flux-system pod/platform)
-  kubectl exec "${pod[@]}" -- nc -zv -w 5 "$address" "$port"
+  kubectl exec "${pod[@]}" -- "$@"
 }
 kubectl -n flux-system run platform \
   --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
@@ -204,6 +214,9 @@ access_case "the home network for an app that can reach the internet" 'timed out
   allowed connects whole-internet github.com 443 \
   refused connects whole-internet "$HOST" 443
 
+# If the name weren't opened, it would time out too
+kubectl -n hello-again get ciliumnetworkpolicy internet -o yaml | grep -q 'matchName: home.flux-system' ||
+  fail "hello-again must list the name that leads to the home network"
 access_case "the home network through a name that an app lists" 'timed out' \
   allowed connects platform home.flux-system "$PUBLIC_REPO_PORT" \
   refused connects hello-again home.flux-system "$PUBLIC_REPO_PORT"
@@ -226,5 +239,5 @@ access_case "an address on the internet for an app that lists nothing" 'timed ou
   refused connects hello-world 1.1.1.1 443
 
 access_case "a DNS server outside the cluster, even for an app with the whole internet" 'timed out' \
-  allowed connects platform 1.1.1.1 53 \
-  refused connects whole-internet 1.1.1.1 53
+  allowed asks_dns platform 1.1.1.1 \
+  refused asks_dns whole-internet 1.1.1.1

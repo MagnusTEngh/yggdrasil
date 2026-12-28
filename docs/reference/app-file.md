@@ -90,7 +90,7 @@ internet:
   all: People import recipes from any website
 ```
 
-Other apps, the cluster and the home network stay closed either way, also if a listed name leads there. An app always looks up names through the cluster, so it can't use a DNS server of its own.
+Other apps, the cluster and the home network stay closed either way, also if a listed name leads there. Names are looked up through the cluster's DNS, and the usual DNS ports, 53 and 853, are closed to all other servers.
 
 A list isn't watertight: large hosting services keep many websites at the same address, and opening one opens the others there.
 
