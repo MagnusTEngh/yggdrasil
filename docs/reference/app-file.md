@@ -67,7 +67,7 @@ Leave these out for now.
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
 
-The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the internet, other apps and the cluster.
+The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the whole internet. Other apps, the cluster and the home network are always closed.
 
 What these choices mean is in the [Rules for Apps](app-rules.md).
 

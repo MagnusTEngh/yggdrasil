@@ -27,10 +27,12 @@ spec:
         namespace: << inputs.namespace | quote >>
         annotations:
           fluxcd.controlplane.io/prune: disabled
+          # Kubernetes can't change the role of an existing one
+          fluxcd.controlplane.io/force: enabled
       roleRef:
         apiGroup: rbac.authorization.k8s.io
         kind: ClusterRole
-        name: edit
+        name: app-job
       subjects:
         - kind: ServiceAccount
           name: flux
@@ -75,8 +77,8 @@ spec:
         values:
           domain: ${domain}
 ---
-# Lets an app's Flux job turn agentsMayReadLogs on and off. Kubernetes only lets
-# it hand out rights that it has itself, so nothing outside the app's space.
+# Lets an app's Flux job turn agentsMayReadLogs on and off, only in the app's own
+# space. Otherwise Kubernetes lets it hand out only rights that it has itself.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -90,3 +92,7 @@ rules:
     resources: [rolebindings]
     resourceNames: [debugging-agents]
     verbs: [get, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [debugging-agents-read-logs]
+    verbs: [bind]
