@@ -382,6 +382,22 @@ source "$here/access-cases.sh"
 finish_step
 
 start_step "Check the agents' record"
-# One of the access cases asked for this secret
-check_record secrets
+ask_for_secret before-upgrade
+check_record before-upgrade
+finish_step
+
+# --- The record must outlive a restart and an upgrade. This does both at once:
+# it installs the same version of Talos again, and the machine restarts. ---
+
+start_step "Upgrade Talos"
+boot_id() {
+  talosctl --nodes "$NODE" --endpoints "$NODE" read /proc/sys/kernel/random/boot_id
+}
+boot_before=$(boot_id)
+# There is no other machine to move the apps to first
+talosctl --nodes "$NODE" --endpoints "$NODE" upgrade --drain=false --timeout 10m
+ask_for_secret after-upgrade
+[ "$(boot_id)" != "$boot_before" ] || fail "the machine did not restart."
+check_record before-upgrade
+check_record after-upgrade
 finish_step

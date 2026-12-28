@@ -16,6 +16,17 @@ as_agent() {
   kubectl --kubeconfig "$work/agent-kubeconfig" --as test-agent --as-group debugging-agents "$@"
 }
 
+# Asks for a secret as a debugging agent, which leaves a line in the record.
+# Waits until Kubernetes answers, because it may just have restarted.
+ask_for_secret() {
+  local name=$1 answer= deadline=$((SECONDS + 180))
+  until [[ $answer == *forbidden* ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "Kubernetes did not refuse the secret $name, but said: $answer"
+    sleep 1
+    answer=$(as_agent get secret "$name" 2>&1) || true
+  done
+}
+
 # Checks that the machine recorded a request from the agent for a secret with
 # this name, and only metadata about debugging agents
 check_record() {

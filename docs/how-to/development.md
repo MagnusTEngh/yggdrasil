@@ -69,7 +69,7 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read. It also serves this repo from there, because Flux can't fetch GitHub's merge of a pull request into `main`.
 3. Flux starts from that repo, which points it to `main` here, the sample in `tests/cluster/sample/` and the app files in `tests/cluster/apps/`.
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
-5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. Last, it checks that the machine recorded what the agent asked for.
+5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. Last, it checks that the machine recorded what the agent asked for. That record must still be there after an upgrade of Talos, which here installs the same version again.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
@@ -97,7 +97,7 @@ To try a draft, push your branch and wait until the cheap checks pass. Then open
 gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches -f ref=<branch>
 ```
 
-A run takes about five minutes. Its page shows how long each step took and the most memory in use.
+A run takes about ten minutes. Its page shows how long each step took and the most memory in use.
 
 GitHub's runners are the only supported place for now. The script should also work on a Linux computer with `/dev/kvm`, `sudo`, QEMU and about 10 GB of free memory:
 
