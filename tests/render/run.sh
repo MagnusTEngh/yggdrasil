@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Renders everything Flux would install from this repo, with fake values, and
+# checks the result. It needs no cluster. People, agents and CI all use this.
+#
+# Usage: nix develop -c tests/render/run.sh
+#
+# The rendered files are written to tests/render/output/.
+# See docs/reference/checks.md for what a failure means.
+set -euo pipefail
+shopt -s nullglob
+
+cd "$(dirname "$0")/../.."
+output=tests/render/output
+
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+for tool in flate flux-schema talosctl; do
+  command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
+done
+
+rm -rf "$output"
+mkdir -p "$output/schemas"
+
+# flate skips files that Git ignores, so give it a copy of the repo with the
+# Flux jobs added. A Git index of its own takes along files not yet committed.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+GIT_INDEX_FILE=$work/index git add --all
+GIT_INDEX_FILE=$work/index git checkout-index --all --prefix="$work/repo/"
+git init --quiet "$work/repo"
+flux=$work/repo/flux-jobs
+mkdir "$flux"
+
+# --- One Flux job for every platform part and app instance ---
+
+cp tests/render/fake-values.yaml "$flux/"
+cat >"$flux/source.yaml" <<YAML
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: yggdrasil
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://github.com/MagnusTEngh/yggdrasil
+YAML
+
+parts=(infrastructure/*/ apps/*/ tests/cluster/sample/)
+for part in "${parts[@]}"; do
+  part=${part%/}
+  cat >"$flux/${part//\//-}.yaml" <<YAML
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: ${part//\//-}
+  namespace: flux-system
+spec:
+  interval: 1h
+  prune: true
+  path: ./$part
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    substituteFrom:
+      - kind: Secret
+        name: platform-values
+YAML
+done
+printf 'Rendering %s\n' "${parts[@]%/}"
+
+# --- Render ---
+
+# The version the cluster runs follows talosctl, as in tests/cluster/run.sh
+kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubernetes-version .*default "([^"]+)".*/\1/p')
+[ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from talosctl."
+
+# An empty --skip-kinds includes Secrets and custom resource definitions
+flate build all --path "$flux" --source-root "flux-system/yggdrasil=$work/repo" \
+  --strict-substitutions --skip-kinds= --kube-version "$kubernetes_version" \
+  --no-progress >"$output/rendered.yaml" ||
+  fail "could not render everything, see above."
+
+# --- Check every rendered file against its schema ---
+
+# Parts can bring their own kinds, so take the schemas of those from the result
+flux-schema extract crd "$output/rendered.yaml" --output-dir "$output/schemas" >/dev/null
+
+flux-schema validate "$output/rendered.yaml" \
+  --schema-location "$FLUX_SCHEMA_CATALOG" --schema-location "$output/schemas" |
+  tee "$output/result.txt" ||
+  fail "some rendered files are invalid, see above."
+
+# flux-schema also passes when it was given nothing
+grep -q 'Valid: [1-9]' "$output/result.txt" || fail "nothing was rendered, so nothing was checked."

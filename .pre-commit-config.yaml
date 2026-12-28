@@ -4,6 +4,8 @@
 #   all hooks:      prek run -a
 #   one component:  prek run -a --group nix
 #   a single hook:  prek run -a nixfmt
+# Every tool comes from flake.nix, so run prek inside `nix develop`.
+# docs/reference/checks.md explains what each hook means.
 
 repos:
   - repo: local
@@ -12,8 +14,7 @@ repos:
       - id: markdownlint
         name: Markdown Lint
         entry: markdownlint
-        language: node
-        additional_dependencies: [markdownlint-cli]
+        language: system
         files: \.md$
         exclude: ^\.agents/
         groups: [always]
@@ -22,12 +23,28 @@ repos:
       - id: llms-txt
         name: Docs Index (llms.txt)
         entry: python .prek/hooks/llms-txt.py
-        language: python
-        additional_dependencies: [pyyaml]
+        language: system
         always_run: true
         pass_filenames: false
         groups: [always]
 
+      # Looks at every commit, so a secret that was removed again is found too
+      - id: gitleaks
+        name: Leaked Secrets
+        entry: .prek/hooks/gitleaks.sh
+        language: script
+        always_run: true
+        pass_filenames: false
+        groups: [always]
+
+      # Everything Flux would install
+      - id: render
+        name: Render with Fake Values
+        entry: tests/render/run.sh
+        language: script
+        files: ^(apps|infrastructure|tests/(cluster|render))/
+        pass_filenames: false
+        groups: [cluster]
 
       # Nix component hooks
       - id: nixfmt
@@ -50,7 +67,3 @@ repos:
         language: script
         files: \.nix$
         groups: [nix]
-
-
-
-

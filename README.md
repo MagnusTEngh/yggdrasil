@@ -2,7 +2,7 @@
 
 ## Prek
 
-This project uses [Prek](https://github.com/prek/prek) for pre-commit hooks. Each hook can be run individually and set as required independently in GitHub workflows.
+This project uses [Prek](https://github.com/prek/prek) for pre-commit hooks. Run them with `nix develop -c prek run -a`. Every pull request runs them too, and [Checks](https://github.com/MagnusTEngh/yggdrasil/blob/main/docs/reference/checks.md) explains what each one means.
 
 ## Nix
 
