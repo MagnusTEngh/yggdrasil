@@ -39,12 +39,11 @@ snapshots() {
   find "$work/saved" -name '*.snapshot' -size +0 2>/dev/null | wc -l
 }
 
-in_app() {
-  kubectl -n keeps-data exec deployment/keeps-data -- "$@"
-}
+# Not a function, because `retry` can only run commands
+in_app=(kubectl -n keeps-data exec deployment/keeps-data --)
 
 count_in_log() {
-  retry 120 in_app sh -c "grep -c $1 /data/log || true"
+  retry 120 "${in_app[@]}" sh -c "grep -c $1 /data/log || true"
 }
 
 # Checks that the app has restarted cleanly, once, and still has its data
@@ -54,10 +53,10 @@ check_app() {
     [ "$SECONDS" -lt "$deadline" ] || fail "the app has not started again."
     sleep 3
   done
-  [ "$(retry 60 in_app cat /data/name)" = "$name" ] || fail "the app lost its data."
+  [ "$(retry 60 "${in_app[@]}" cat /data/name)" = "$name" ] || fail "the app lost its data."
   starts_before=$(count_in_log started)
   [ "$(count_in_log stopped)" -eq $((starts_before - 1)) ] ||
-    fail "the app was not stopped cleanly. Its log: $(in_app cat /data/log)"
+    fail "the app was not stopped cleanly. Its log: $("${in_app[@]}" cat /data/log)"
 }
 
 prepare
@@ -82,7 +81,7 @@ PATH=$new_path
 start_step "Start an app with data"
 kubectl apply -f "$here/keeps-data.yaml"
 kubectl -n keeps-data rollout status deployment/keeps-data --timeout=3m
-name=$(retry 60 in_app cat /data/name)
+name=$(retry 60 "${in_app[@]}" cat /data/name)
 starts_before=$(count_in_log started)
 finish_step
 
@@ -117,7 +116,7 @@ finish_step
 start_step "Upgrade Kubernetes"
 upgrade kubernetes "$new_kubernetes"
 kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kubeletVersion}{"\n"}' | grep -Fx "v$new_kubernetes"
-[ "$(retry 120 in_app cat /data/name)" = "$name" ] || fail "the app lost its data."
+[ "$(retry 120 "${in_app[@]}" cat /data/name)" = "$name" ] || fail "the app lost its data."
 finish_step
 
 [ "$(snapshots)" -eq 3 ] || fail "each of the three upgrades should have saved the state first."
