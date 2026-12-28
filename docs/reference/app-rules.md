@@ -49,9 +49,11 @@ An app reaches nothing on the internet unless the app file lists it by name, suc
 
 Listing names isn't built yet. Until it is, every app can reach the whole internet.
 
+An app doesn't use Tailscale's own names or logins, only its address on our domain, so that Tailscale can be replaced later.
+
 These are always closed, and no option opens them:
 
-- other apps
+- other apps, also through the shared entrance
 - the cluster's controls and the machine
 - the home network and Tailscale
 

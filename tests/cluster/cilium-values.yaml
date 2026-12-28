@@ -26,6 +26,9 @@ cgroup:
   autoMount:
     enabled: false
   hostRoot: /sys/fs/cgroup
+# Runs the entrances: https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
+gatewayAPI:
+  enabled: true
 # There is only one node
 operator:
   replicas: 1

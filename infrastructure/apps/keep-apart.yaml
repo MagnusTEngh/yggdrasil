@@ -14,13 +14,14 @@ spec:
     matchExpressions:
       - key: k8s:io.kubernetes.pod.namespace
         operator: NotIn
-        values: [kube-system, flux-system]
+        values: [kube-system, flux-system, cert-manager, entrances]
       # Cilium's own health check has no namespace
       - key: k8s:io.kubernetes.pod.namespace
         operator: Exists
-  # Nobody gets in. Kubernetes itself always can, to see whether an app is ready.
+  # Only the entrances get in, which Cilium calls "ingress". Kubernetes itself always
+  # can, to see whether an app is ready.
   ingress:
-    - {}
+    - fromEntities: [ingress]
   egress:
     - toEndpoints:
         - matchLabels:

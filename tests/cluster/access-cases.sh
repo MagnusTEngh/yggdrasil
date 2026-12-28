@@ -81,13 +81,14 @@ job_may() {
 # Opens a connection from an app to an address and a port. "platform" is a pod of
 # the platform, which may reach everything.
 connects() {
-  local from=$1 address=$2 port=$3 pod=(-n "$1" deployment/app)
-  [ "$from" != platform ] || pod=(-n flux-system pod/platform)
-  kubectl exec "${pod[@]}" -- nc -zv -w 5 "$address" "$port"
+  local from=$1 address=$2 port=$3
+  run_in "$from" nc -zv -w 5 "$address" "$port"
 }
-kubectl -n flux-system run platform \
-  --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
-kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
+
+# Opens a page at an entrance, but shows only why it failed
+opens_page() {
+  opens "$@" >/dev/null
+}
 
 # --- The cases ---
 
@@ -176,3 +177,23 @@ access_case "the home network for an app" 'timed out' \
 access_case "the home network for an app that can reach the internet" 'timed out' \
   allowed connects hello-world github.com 443 \
   refused connects hello-world "$HOST" 443
+
+access_case "an admin tool on the shared entrance" 'error: 404' \
+  allowed opens_page platform flux.admin admin \
+  refused opens_page platform flux.admin shared
+
+access_case "an app on the admin entrance" 'reset by peer' \
+  allowed opens_page platform hello-world shared \
+  refused opens_page platform hello-world admin
+
+access_case "another app for an app that goes through the shared entrance" 'error: 403' \
+  allowed opens_page platform hello-again shared \
+  refused opens_page hello-world hello-again shared
+
+access_case "an admin tool for an app that goes through the admin entrance" 'error: 403' \
+  allowed opens_page platform flux.admin admin \
+  refused opens_page hello-world flux.admin admin
+
+access_case "a name on the entrance for an app file's job" '^no($| )' \
+  allowed job_may hello-world create deployments --namespace hello-world \
+  refused job_may hello-world create httproutes.gateway.networking.k8s.io --namespace hello-world

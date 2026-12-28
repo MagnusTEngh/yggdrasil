@@ -1,0 +1,9 @@
+# Who issues the certificate for the entrances. Here it signs itself, so no
+# browser would trust it. The real admin repo has Let's Encrypt here, with the
+# encrypted DNS key: https://cert-manager.io/docs/configuration/acme/dns01/
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: entrances
+spec:
+  selfSigned: {}

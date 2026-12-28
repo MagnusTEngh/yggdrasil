@@ -40,6 +40,24 @@ metadata:
 data:
   domain: ${domain}
 ---
+# Its name on the shared entrance. The job can't make this, or it could take
+# another app's name.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sample
+  namespace: sample
+spec:
+  parentRefs:
+    - name: shared
+      namespace: entrances
+  hostnames:
+    - "sample.${domain}"
+  rules:
+    - backendRefs:
+        - name: sample
+          port: 80
+---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:

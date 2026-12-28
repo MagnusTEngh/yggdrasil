@@ -10,6 +10,9 @@ set -euo pipefail
 
 # Talos and Kubernetes follow talosctl, which flake.nix fixes to one version.
 CILIUM_VERSION=1.20.6
+# The one this version of Cilium supports:
+# https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
+GATEWAY_API_VERSION=1.6.1
 # Flux's own version is in admin-repo/cluster/flux-instance.yaml.
 FLUX_OPERATOR_VERSION=0.65.0
 
@@ -31,7 +34,7 @@ fail() {
 
 # --- Checks before anything is started ---
 
-for tool in talosctl kubectl flux helm sops age-keygen sshd git python3; do
+for tool in talosctl kubectl flux helm sops age-keygen sshd git python3 curl; do
   command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
 done
 for tool in qemu-system-x86_64 qemu-img; do
@@ -150,7 +153,12 @@ start_step "Start Talos and Cilium"
 kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubernetes-version .*default "([^"]+)".*/\1/p')
 [ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from talosctl."
 {
-  printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
+  # The kinds that describe the entrances. Cilium looks for them only when it starts.
+  printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: gateway-api\nmanifest: |\n'
+  curl --fail --silent --show-error --location --retry 3 \
+    "https://github.com/kubernetes-sigs/gateway-api/releases/download/v$GATEWAY_API_VERSION/standard-install.yaml" |
+    sed 's/^/  /'
+  printf -- '---\napiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
   helm template cilium cilium --repo https://helm.cilium.io --version "$CILIUM_VERSION" \
     --namespace kube-system --kube-version "$kubernetes_version" \
     --values "$here/cilium-values.yaml" | sed 's/^/  /'
@@ -358,6 +366,52 @@ expect_limits() {
 }
 expect_limits hello-world "128Mi 128Mi 500m"
 expect_limits hello-again "16Mi 64Mi 250m"
+finish_step
+
+# --- The entrances ---
+
+start_step "Open the apps by name"
+wait_for_job flux-system cert-manager "$commit"
+wait_for_job flux-system entrances "$commit"
+# Without a port on the machine, only something inside the cluster can connect
+ports=$(kubectl -n entrances get services -o jsonpath='{.items[*].spec.ports[*].nodePort}')
+[ -z "$ports" ] || fail "the entrances also open on the machine itself, on port $ports"
+# Made by the fake admin repo, so nobody trusts it without being told to
+certificate=$(kubectl -n entrances get secret wildcard -o jsonpath='{.data.tls\.crt}' | base64 -d)
+# A pod of the platform, which may reach everything
+kubectl -n flux-system run platform \
+  --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
+kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
+
+# Runs a command in an app, or in the platform's pod
+run_in() {
+  local pod=(-n "$1" deployment/app)
+  [ "$1" != platform ] || pod=(-n flux-system pod/platform)
+  kubectl exec "${pod[@]}" -- "${@:2}"
+}
+
+# Opens https://<name>.example.com<path> like a browser would, from an app or the
+# platform, at an entrance. On the real cluster, DNS leads to the entrance.
+opens() {
+  local from=$1 name=$2 entrance=$3 path=${4:-/}
+  # shellcheck disable=SC2016 # The pod fills these in
+  run_in "$from" sh -c 'echo "$1" >/tmp/certificate && shift && exec curl --cacert /tmp/certificate "$@"' sh \
+    "$certificate" --fail --silent --show-error --max-time 5 \
+    --connect-to "::cilium-gateway-$entrance.entrances:443" "https://$name.example.com$path"
+}
+
+# The entrances need a moment after the last change
+expect_page() {
+  local name=$1 entrance=$2 path=$3 expected=$4 deadline=$((SECONDS + 120)) answer=
+  until answer=$(opens platform "$name" "$entrance" "$path" 2>&1) && [[ $answer == *"$expected"* ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$name did not open on the $entrance entrance: $answer"
+    sleep 3
+  done
+}
+expect_page hello-world shared /env APP_URL=https://hello-world.example.com
+expect_page hello-again shared /env APP_URL=https://hello-again.example.com
+expect_page sample shared / "Hello from sample.example.com"
+expect_page flux.admin admin / "<title>Flux"
 finish_step
 
 # --- What is allowed, and what is refused ---

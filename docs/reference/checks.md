@@ -49,7 +49,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 
 ## Rendering failed
 
-The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample and to every app file. It also makes one Flux job for each folder in `infrastructure/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
+The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample and to every app file. It also makes a Flux job for each folder in `infrastructure/` that has none there. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
 
 | What you see | What to do |
 | --- | --- |

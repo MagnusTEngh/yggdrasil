@@ -131,7 +131,7 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: NotIn
-          values: [kube-system, flux-system]
+          values: [kube-system, flux-system, cert-manager, entrances]
 ---
 # What an app would use to open itself to others. Who may connect to an app, and
 # what it may reach, is written by the platform, as in keep-apart.yaml.
@@ -175,4 +175,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: NotIn
-          values: [kube-system, flux-system]
+          values: [kube-system, flux-system, cert-manager, entrances]
