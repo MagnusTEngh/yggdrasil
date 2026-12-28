@@ -56,17 +56,33 @@ KINDS = {
 }
 
 
+# What can open an app to others
+OPENINGS = {"Service": "v1", "NetworkPolicy": "networking.k8s.io/v1"}
+
+
 def merge(base, change):
     """Changes only the settings that are named. None removes one."""
     if not (isinstance(base, dict) and isinstance(change, dict)):
         return change
-    merged = {**base, **{key: merge(base.get(key), value) for key, value in change.items()}}
-    return {key: value for key, value in merged.items() if value is not None}
+    merged = {**base, **{name: merge(base.get(name), value) for name, value in change.items()}}
+    return {name: value for name, value in merged.items() if value is not None}
 
 
-def key(item: dict) -> tuple[str, str, str]:
+def identity(item: dict) -> tuple[str, str, str]:
     metadata = item["metadata"]
     return item["kind"], metadata.get("namespace", "default"), metadata["name"]
+
+
+def make_specs(safe: dict, change: dict):
+    """Gives the kind, version and content of everything to try for one change."""
+    for kind, api_version in OPENINGS.items():
+        if kind in change:
+            yield kind, api_version, change[kind]
+            return
+    pod = merge(copy.deepcopy(safe), change.get("pod", {}))
+    pod["containers"][0] = merge(pod["containers"][0], change.get("container", {}))
+    for kind, (api_version, make_spec) in KINDS.items():
+        yield kind, api_version, make_spec(pod)
 
 
 def make_examples() -> tuple[list[dict], dict]:
@@ -77,9 +93,7 @@ def make_examples() -> tuple[list[dict], dict]:
     for example in file["examples"]:
         for answer in ("refused", "allowed"):
             change = example[answer]
-            pod = merge(copy.deepcopy(file["safe"]), change.get("pod", {}))
-            pod["containers"][0] = merge(pod["containers"][0], change.get("container", {}))
-            for kind, (api_version, make_spec) in KINDS.items():
+            for kind, api_version, spec in make_specs(file["safe"], change):
                 item = {
                     "apiVersion": api_version,
                     "kind": kind,
@@ -87,30 +101,60 @@ def make_examples() -> tuple[list[dict], dict]:
                         "name": f"{example['name']}-{answer}-{kind.lower()}",
                         "namespace": change.get("namespace", NAMESPACE),
                     },
-                    "spec": make_spec(pod),
+                    "spec": spec,
                 }
                 items.append(item)
-                expected[key(item)] = example["because"] if answer == "refused" else None
+                expected[identity(item)] = example["because"] if answer == "refused" else None
     return items, expected
 
 
 def exempt_namespaces() -> list[str]:
     """The platform parts that the rules leave alone, which both files list."""
-    _, binding = yaml.safe_load_all(RULES.read_text())
-    network = yaml.safe_load(NETWORK_RULES.read_text())
-    selectors = binding["spec"]["matchResources"]["namespaceSelector"], network["spec"]["endpointSelector"]
-    exempt, network_exempt = (selector["matchExpressions"][0]["values"] for selector in selectors)
-    if exempt != network_exempt:
+    selectors = [yaml.safe_load(NETWORK_RULES.read_text())["spec"]["endpointSelector"]]
+    for rule in yaml.safe_load_all(RULES.read_text()):
+        if rule["kind"] == "ValidatingAdmissionPolicyBinding":
+            selectors.append(rule["spec"]["matchResources"]["namespaceSelector"])
+    exempt, *others = (selector["matchExpressions"][0]["values"] for selector in selectors)
+    if any(other != exempt for other in others):
         sys.exit(f"error: {RULES.name} and {NETWORK_RULES.name} must leave the same platform parts alone.")
     return exempt
 
 
+def covered_kinds(policy: dict) -> set[str]:
+    """The kinds that a policy is about, which it lists by their plural name."""
+    rules = policy["spec"]["matchConstraints"]["resourceRules"]
+    listed = {name for rule in rules for name in rule["resources"]}
+    kinds = {*KINDS, *OPENINGS}
+    return {kind for kind in kinds if re.sub("y$", "ie", kind.lower()) + "s" in listed}
+
+
 def ask_kyverno(items: list[dict]) -> dict:
     """Gives the message for each item that is refused, and None for the others."""
+    exempt = exempt_namespaces()
+    answers = {}
+    for policy in yaml.safe_load_all(RULES.read_text()):
+        if policy["kind"] != "ValidatingAdmissionPolicy":
+            continue
+        # kyverno fails on the kinds that a policy isn't about
+        kinds = covered_kinds(policy)
+        covered = [item for item in items if item["kind"] in kinds]
+        if not covered:
+            continue
+        results = run_kyverno(covered, policy["metadata"]["name"])
+        for where in map(identity, covered):
+            # kyverno leaves out the exempt namespaces, but must not skip anything else
+            result, message = results.get(where, ("pass" if where[1] in exempt else "no answer", None))
+            if result not in ("pass", "fail"):
+                sys.exit(f"error: kyverno could not judge {' '.join(where)}: {result} {message or ''}")
+            answers[where] = message if result == "fail" else None
+    return answers
+
+
+def run_kyverno(items: list[dict], policy: str) -> dict:
     # Every namespace gets this label from Kubernetes
     namespaces = [
         {"name": name, "labels": {"kubernetes.io/metadata.name": name}}
-        for name in sorted({key(item)[1] for item in items})
+        for name in sorted({identity(item)[1] for item in items})
     ]
     values = {
         "apiVersion": "cli.kyverno.io/v1alpha1",
@@ -119,11 +163,14 @@ def ask_kyverno(items: list[dict]) -> dict:
         "namespaceSelector": namespaces,
     }
     with tempfile.TemporaryDirectory() as folder:
-        items_file, values_file = Path(folder) / "items.yaml", Path(folder) / "values.yaml"
+        policy_file, items_file, values_file = (Path(folder) / f"{name}.yaml" for name in ("policy", "items", "values"))
+        # The policy with its binding
+        rules = yaml.safe_load_all(RULES.read_text())
+        policy_file.write_text(yaml.safe_dump_all(rule for rule in rules if rule["metadata"]["name"] == policy))
         items_file.write_text(yaml.safe_dump_all(items))
         values_file.write_text(yaml.safe_dump(values))
         result = subprocess.run(
-            ["kyverno", "apply", RULES, "--resource", items_file, "--values-file", values_file]
+            ["kyverno", "apply", policy_file, "--resource", items_file, "--values-file", values_file]
             + ["--policy-report", "--output-format", "json"],
             capture_output=True,
             text=True,
@@ -132,16 +179,11 @@ def ask_kyverno(items: list[dict]) -> dict:
         results = json.loads(result.stdout)["results"]
     except (ValueError, KeyError):
         sys.exit(f"error: kyverno gave no answers.\n{result.stdout}{result.stderr}")
-    # kyverno leaves out what the rules don't cover, but must not skip anything else
-    exempt = exempt_namespaces()
-    answers = {where: None if where[1] in exempt else "kyverno gave no answer" for where in map(key, items)}
+    answers = {}
     for item in results:
         resource = item["resources"][0]
         where = resource["kind"], resource["namespace"], resource["name"]
-        if item["result"] not in ("pass", "fail"):
-            answers[where] = f"kyverno could not judge it: {item['result']} {item.get('message', '')}"
-        else:
-            answers[where] = item["message"] if item["result"] == "fail" else None
+        answers[where] = item["result"], item.get("message")
     return answers
 
 
@@ -161,7 +203,7 @@ def ask_cluster(items: list[dict]) -> dict:
         elif error.strip():
             print(error.strip(), file=sys.stderr)
     answers = {}
-    for where in map(key, items):
+    for where in map(identity, items):
         if where[2] in refused:
             answers[where] = refused[where[2]]
         elif where[2] in allowed:
@@ -190,7 +232,7 @@ def check_examples(answers: dict, expected: dict) -> int:
 
 def check_file(path: Path) -> int:
     documents = yaml.safe_load_all(path.read_text())
-    items = [item for item in documents if item and item["kind"] in KINDS]
+    items = [item for item in documents if item and item["kind"] in {*KINDS, *OPENINGS}]
     refused = {where: message for where, message in ask_kyverno(items).items() if message}
     for (kind, namespace, name), message in refused.items():
         print(f"{kind} {name} in {namespace} would be refused: {message}")

@@ -1,11 +1,11 @@
 # Examples of what the cluster refuses, each beside the closest thing it allows.
-# run.py asks both the checks' tool and a real cluster about every example, and
+# run.py asks both the checks' tool and the test cluster about every example, and
 # fails unless both answer as written here.
 #
 # "safe" is allowed. Each example changes it twice: "refused" must be refused with
 # a message that contains "because", and "allowed" must be allowed. A change can
 # have settings for the pod, for its container, and another namespace. null
-# removes a setting.
+# removes a setting. An example can also hold a Service or a NetworkPolicy instead.
 
 safe:
   securityContext:
@@ -200,6 +200,68 @@ examples:
       container: {image: "registry.example.com/app:1.0.0@sha256:0000"}
     allowed:
       container: {image: *image}
+
+  - name: zero-limits
+    because: Set a memory and a CPU limit
+    refused:
+      # Zero means no limit
+      container: {resources: {limits: {memory: 0, cpu: 0}}}
+    allowed:
+      container: {resources: {limits: {memory: 16Mi, cpu: 10m}}}
+
+  - name: health-check-elsewhere
+    because: Remove host from the probes
+    refused:
+      # The machine does the check, and can reach the home network
+      container: {livenessProbe: {httpGet: {port: 8080, host: 192.0.2.7}}}
+    allowed:
+      container: {livenessProbe: {httpGet: {port: 8080}}}
+  - name: start-command-elsewhere
+    because: Remove host from the probes
+    refused:
+      container: {lifecycle: {postStart: {httpGet: {port: 8080, host: 192.0.2.7}}}}
+    allowed:
+      container: {lifecycle: {postStart: {httpGet: {port: 8080}}}}
+
+  - name: no-apparmor
+    because: Remove appArmorProfile
+    refused:
+      container: {securityContext: {appArmorProfile: {type: Unconfined}}}
+    allowed:
+      container: {securityContext: {appArmorProfile: {type: RuntimeDefault}}}
+  - name: other-selinux-type
+    because: Remove appArmorProfile
+    refused:
+      pod: {securityContext: {seLinuxOptions: {type: spc_t}}}
+    allowed:
+      pod: {securityContext: {seLinuxOptions: null}}
+
+  # --- Openings that an app makes itself ---
+  - name: port-on-the-machine
+    because: Services can only be
+    refused:
+      Service: {type: NodePort, ports: [{port: 80}]}
+    allowed:
+      Service: {type: ClusterIP, ports: [{port: 80}]}
+  - name: load-balancer-with-port-on-the-machine
+    because: Services can only be
+    refused:
+      Service: {type: LoadBalancer, ports: [{port: 80}]}
+    allowed:
+      Service: {type: LoadBalancer, allocateLoadBalancerNodePorts: false, ports: [{port: 80}]}
+  - name: address-of-someone-else
+    because: Remove externalIPs
+    refused:
+      Service: {externalIPs: [192.0.2.7], ports: [{port: 80}]}
+    allowed:
+      Service: {ports: [{port: 80}]}
+  - name: own-network-rules
+    because: Only the platform decides
+    refused:
+      NetworkPolicy: {podSelector: {}, policyTypes: [Egress], egress: [{}]}
+    allowed:
+      namespace: kube-system
+      NetworkPolicy: {podSelector: {}, policyTypes: [Egress], egress: [{}]}
 
   # --- Where the rules apply ---
   - name: platform-part

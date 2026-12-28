@@ -1,5 +1,6 @@
-# What apps can reach on the network. Anything not allowed here is refused, and
-# nothing can allow what is under egressDeny.
+# What apps can reach on the network, and who can reach them. Everything else is
+# refused. Rules from other files add up with these, except that nothing can allow
+# what is under egressDeny. refuse-unsafe.yaml keeps apps from adding their own.
 # https://docs.cilium.io/en/stable/security/policy/
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy

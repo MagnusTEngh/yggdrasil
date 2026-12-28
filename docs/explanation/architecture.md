@@ -79,14 +79,14 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 
 ## What keeps apps apart
 
-Two files in `infrastructure/apps/` apply to every namespace, also a new one and one for an app without an app file:
+Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
-- **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. What already runs when a rule is added keeps running until it is changed.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and nobody can connect to it. A file in the app's own namespace can't open the machine, the cluster's controls or the home network.
+- **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and nobody can connect to it. An app's own files can't change that, because the other file refuses network rules and open ports on the machine from them.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 
-Both files name the platform parts that they leave alone, now `kube-system` and `flux-system`. Add a platform part only if it can't work otherwise, and to both files. No app may have that name, so `find-apps.yaml` must refuse it too.
+Both files name the platform parts that they leave alone, now `kube-system` and `flux-system`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
 
 ## Technology Stack
 

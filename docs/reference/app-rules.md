@@ -57,14 +57,15 @@ These are always closed, and no option opens them:
 
 ## What is refused
 
-The checks on the pull request, and the cluster itself, refuse an app that breaks one of these rules. The app file already takes care of all of them except the limits, the user and the image. They matter most for an app whose Kubernetes files are written by hand, such as a game server.
+The checks on the pull request, and the cluster itself, refuse an app that breaks one of these rules. With an app file, you only choose the limits, the user and the image, and the rest is taken care of. They matter most for an app whose Kubernetes files are written by hand, such as a game server.
 
 | Refused | What is allowed |
 | --- | --- |
-| Running as root | Any other user |
+| Running as root | Any other user, with `runAsNonRoot: true` |
 | Special privileges, such as `privileged`, added capabilities or a turned off `seccompProfile` | None |
 | The machine's files, and folders on the home network | The app's own volumes, settings and secrets |
-| The machine's network, ports or processes | The app's own network |
+| The machine's network, ports or processes, also through a health check with a `host` | The app's own network |
+| A `NetworkPolicy`, `externalIPs` or a Service that opens a port on the machine | A Service inside the cluster. The platform decides who can connect |
 | No memory limit or no CPU limit | Both, on every container |
 | An image without an exact version | An image that ends with its fingerprint, `@sha256:…` |
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Renders everything Flux would install from this repo, with fake values, and
-# checks the result, also against the platform's rules. It needs no cluster. People, agents and CI all use this.
+# checks the result, also against the platform's rules. It needs no cluster.
+# People, agents and CI all use this.
 #
 # Usage: nix develop -c tests/render/run.sh
 #

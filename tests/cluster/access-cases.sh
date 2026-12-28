@@ -128,6 +128,19 @@ access_case "another app for an app" 'timed out' \
   allowed connects hello-again app.hello-again 80 \
   refused connects hello-world app.hello-again 80
 
+access_case "an app for anyone else, even the platform" 'timed out' \
+  allowed connects hello-world app.hello-world 80 \
+  refused connects platform app.hello-world 80
+
+# Its DNS server also shows statistics, which nothing else keeps an app from
+access_case "the platform's own parts for an app" 'timed out' \
+  allowed connects platform kube-dns.kube-system 9153 \
+  refused connects hello-world kube-dns.kube-system 9153
+
+access_case "network rules for an app file's job" '^no($| )' \
+  allowed job_may hello-world create deployments --namespace hello-world \
+  refused job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-world
+
 access_case "the cluster's controls for an app" 'timed out' \
   allowed connects platform kubernetes.default 443 \
   refused connects hello-world kubernetes.default 443
@@ -145,6 +158,7 @@ access_case "the home network for an app" 'timed out' \
   allowed connects platform "$HOST" "$PUBLIC_REPO_PORT" \
   refused connects hello-world "$HOST" "$PUBLIC_REPO_PORT"
 
+# Nothing listens there, so without the rule it would say so at once
 access_case "the home network for an app that can reach the internet" 'timed out' \
   allowed connects hello-world github.com 443 \
-  refused connects hello-world "$HOST" "$PUBLIC_REPO_PORT"
+  refused connects hello-world "$HOST" 443

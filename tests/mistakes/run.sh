@@ -179,7 +179,7 @@ expect app-files "The smallest example must be the same" "an example in the docs
 sed -i 's/hostNetwork.orValue(false)/hostNetwork.orValue(false) || true/' infrastructure/apps/refuse-unsafe.yaml
 expect rule-examples "machine-network-refused-deployment should be refused, but was allowed" "a rule that no longer refuses anything"
 
-sed -i "s/c.image.matches(.*)/false/" infrastructure/apps/refuse-unsafe.yaml
+sed -i "s/matches('@/matches('never@/" infrastructure/apps/refuse-unsafe.yaml
 expect rule-examples "should be allowed, but was refused" "a rule that refuses everything"
 
 sed -i 's/kube-system, flux-system/kube-system/' infrastructure/apps/keep-apart.yaml

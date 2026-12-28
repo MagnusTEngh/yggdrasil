@@ -74,7 +74,7 @@ The filled-in files are in `tests/render/output/rendered.yaml`.
 | `should be refused, but was allowed` | Your change made a rule weaker. |
 | `should be allowed, but was refused` | Your change made a rule too strict. |
 | `was refused for another reason` | Another rule refuses the example first. If you only changed a message, update `because` in the example. |
-| `got no answer`, `kyverno gave no answer` or `kyverno could not judge it` | The rule can't be read, or the example isn't a valid file. |
+| `kyverno could not judge` or `got no answer` | The rule can't be read, or the example isn't a valid file. |
 | `must leave the same platform parts alone` | Write the same names in `refuse-unsafe.yaml` and `keep-apart.yaml`. |
 | It passes here and fails only on the test cluster | The two judge a rule differently. Write the rule in a simpler way. |
 

@@ -77,6 +77,11 @@ spec:
       expression: >-
         variables.pod.?securityContext.?sysctls.orValue([]).size() == 0 &&
         variables.containers.all(c, c.?securityContext.?procMount.orValue('Default') == 'Default')
+    - message: It must not ask for special privileges. Remove appArmorProfile and seLinuxOptions.
+      expression: >-
+        ([variables.pod.?securityContext] + variables.containers.map(c, c.?securityContext)).all(s,
+          s.?appArmorProfile.?type.orValue('RuntimeDefault') == 'RuntimeDefault' &&
+          !s.?seLinuxOptions.hasValue())
     # A list of what is allowed, because others, such as nfs, reach the home network
     - message: >-
         It must not use the machine's files. Volumes can only be configMap, csi,
@@ -94,11 +99,18 @@ spec:
       expression: >-
         variables.containers.all(c,
           c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0))
+    # The machine connects to these, so they would get around keep-apart.yaml
+    - message: It must not use the machine's network. Remove host from the probes and lifecycle commands.
+      expression: >-
+        variables.containers.all(c,
+          [c.?livenessProbe, c.?readinessProbe, c.?startupProbe, c.?lifecycle.?postStart, c.?lifecycle.?preStop].all(p,
+            p.?httpGet.?host.orValue('') == '' && p.?tcpSocket.?host.orValue('') == ''))
     - message: It must have limits. Set a memory and a CPU limit on every container.
       expression: >-
         variables.ownContainers.all(c,
           has(c.resources) && has(c.resources.limits) &&
-          'memory' in c.resources.limits && 'cpu' in c.resources.limits)
+          ['memory', 'cpu'].all(r, r in c.resources.limits &&
+            quantity(string(c.resources.limits[r])).isGreaterThan(quantity('0'))))
     - message: "Its image must have an exact version. End it with its fingerprint, @sha256: and 64 letters and numbers."
       expression: >-
         variables.containers.all(c, c.image.matches('@sha256:[0-9a-f]{64}$'))
@@ -113,7 +125,54 @@ spec:
   matchResources:
     # Everywhere except in these platform parts, which need more than an app may
     # have. A new space is covered by itself. An app can't get one of these names,
-    # because find-apps.yaml refuses them. keep-apart.yaml has the same list.
+    # because find-apps.yaml and scripts/app-files.py refuse them. keep-apart.yaml
+    # and the binding below have the same list.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, flux-system]
+---
+# What an app would use to open itself to others. Who may connect to an app, and
+# what it may reach, is written by the platform, as in keep-apart.yaml.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: refuse-openings
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [networkpolicies]
+  validations:
+    # Kubernetes adds up all network rules, so one of these could undo keep-apart.yaml
+    - message: Only the platform decides what an app can reach. Remove the NetworkPolicy.
+      expression: object.kind != 'NetworkPolicy'
+    - message: >-
+        It must not use the machine's network. Services can only be ClusterIP, or
+        LoadBalancer with allocateLoadBalancerNodePorts set to false.
+      expression: >-
+        object.kind != 'Service' || !(object.spec.?type.orValue('ClusterIP') in ['NodePort', 'LoadBalancer']) ||
+        (object.spec.type == 'LoadBalancer' && !object.spec.?allocateLoadBalancerNodePorts.orValue(true))
+    # These could catch what others send to that address
+    - message: It must not take an address from someone else. Remove externalIPs.
+      expression: object.kind != 'Service' || object.spec.?externalIPs.orValue([]).size() == 0
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: refuse-openings
+spec:
+  policyName: refuse-openings
+  validationActions: [Deny]
+  matchResources:
     namespaceSelector:
       matchExpressions:
         - key: kubernetes.io/metadata.name
