@@ -34,6 +34,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Coding agent**
 : An AI agent that writes code and opens pull requests. It works on the test cluster and never connects to the real one.
 
+**Daily health check**
+: A check of the whole cluster every morning. It sends a message only when something needs attention.
+
 **Debugging agent**
 : An AI agent that looks at the real cluster to find out what is wrong. It changes nothing and only suggests what to do.
 
@@ -52,8 +55,14 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Recovery copy**
 : The sealed, printed set of what is needed to recover Yggdrasil after a total loss, kept away from the cluster.
 
+**Shared dashboard**
+: The page with statistics that every user can open. An app instance appears there only if its app owner has turned it on.
+
 **Shared entrance**
 : The one address that leads to everyone's web apps. Reaching it does not give access to an app; access groups decide that.
+
+**Sign of life**
+: A regular ping from the cluster to a machine outside it. When it stays away, that machine warns the platform admin.
 
 **Test cluster**
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.
