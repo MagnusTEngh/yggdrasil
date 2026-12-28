@@ -87,8 +87,12 @@ as_admin() {
 # Opens a direct connection to hello-again
 forward_port() {
   local result
-  # It keeps running once it is connected
-  result=$(timeout 10 "$@" --namespace hello-again port-forward deployment/app :9898 2>&1) || true
+  # It keeps running once it is connected. timeout can't run a function itself.
+  result=$(
+    export -f as_admin as_agent
+    export work
+    timeout 10 bash -c '"$@"' bash "$@" --namespace hello-again port-forward deployment/app :9898 2>&1
+  ) || true
   echo "$result"
   [[ $result == *"Forwarding from"* ]]
 }
@@ -159,6 +163,10 @@ access_case "a list of all secrets for a debugging agent" 'cannot list resource 
 access_case "ConfigMaps for a debugging agent" 'cannot get resource "configmaps"' \
   allowed as_admin --namespace sample get configmap app-values \
   refused as_agent --namespace sample get configmap app-values
+
+access_case "secret web addresses in Flux for a debugging agent" 'cannot list resource "providers"' \
+  allowed as_agent get alerts.notification.toolkit.fluxcd.io --all-namespaces \
+  refused as_agent get providers.notification.toolkit.fluxcd.io --all-namespaces
 
 access_case "running commands for a debugging agent" 'cannot (get|create) resource "pods/exec"' \
   allowed as_admin --namespace hello-again exec deployment/app -- true \
