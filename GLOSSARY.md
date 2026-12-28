@@ -22,6 +22,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Always-on node**
 : A machine that is never powered off to save energy. Only always-on nodes run the control plane or hold storage volumes.
 
+**App file**
+: The one file that describes an app instance: its image, limits, access groups, backup choice and the internet names it may reach.
+
 **App instance**
 : One running copy of an app, with its own address, data and access groups. Two instances of the same app share nothing.
 
@@ -61,6 +64,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Restore check**
 : The weekly proof that a backup works. Each app instance's newest backup is restored into a temporary space and its contents are checked, without starting the app.
 
+**Sandbox**
+: An extra wall between an app and the machine it runs on. Every image runs in it unless it is a well-known image.
+
 **Shared dashboard**
 : The page with statistics that every user can open. An app instance appears there only if its app owner has turned it on.
 
@@ -75,3 +81,6 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **Test cluster**
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.
+
+**Well-known image**
+: An image published by the makers of a widely used open source app. It runs outside the sandbox, whoever asked for the app.

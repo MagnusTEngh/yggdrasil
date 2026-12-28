@@ -1,0 +1,78 @@
+---
+what: The rules every app instance follows, such as the sandbox, resource limits, internet access and removal, and what a friend agrees to
+when: you want to add an app, review one, or need to know what an app may do and who decides
+---
+
+# Rules for Apps
+
+!!! warning "Not built yet"
+    Yggdrasil is still being planned. This page describes what has been decided.
+
+Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
+
+## What you write
+
+You add one app file and choose from its options. You don't write your own Kubernetes files. If your app needs an option that doesn't exist, ask the platform admin.
+
+## Images
+
+| Image | Runs in the sandbox | Patch and minor updates |
+| --- | --- | --- |
+| Well-known: published by the makers of a widely used open source app | No | Merge by themselves after 7 days |
+| Anything else, such as one you built | Yes | Merge by themselves after 7 days |
+
+- The image decides, not the person who asked for the app.
+- For an image you build yourself, the source code and the image are public, and GitHub builds the image from that source.
+- The app file names one exact version of the image, so that it can't be swapped afterwards.
+- Databases run by the platform stay outside the sandbox.
+- If an app can't work in the sandbox, first change its settings, change the app or pick another one. As a last resort, the platform admin can allow it to run outside, with the reason written in the app file.
+
+## Database
+
+Use what the app supports best. SQLite is a good choice for a small app, because a separate Postgres uses more memory. In the sandbox, turn off SQLite's WAL mode if the app lets you, because [damaged files have been reported](https://github.com/gke-labs/kube-agents/issues/610).
+
+## Memory, CPU and storage
+
+Each app states its own limits, database included. There is no fixed maximum: the platform admin approves the numbers, and the pull request shows how much is left on the machine.
+
+| Resource | At the limit | Reserved for the app |
+| --- | --- | --- |
+| Memory | The app is stopped and restarted. | Yes, unless the app file says shared |
+| CPU | The app becomes slower. | No, it is shared up to the limit |
+| Storage | The app can't save more. Other apps are not affected. | Always |
+
+An app with shared memory reserves less than its limit. It fits more easily, but it is among the first to be stopped if the machine runs out.
+
+## Internet access
+
+An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason. The home network, other apps and the cluster's controls are always closed.
+
+## What is refused
+
+The checks on the pull request, and the cluster itself, refuse an app that:
+
+- runs as root or asks for special privileges
+- reads the machine's own files or uses its network directly
+- has no limits, or an image without an exact version
+
+The checks also refuse an app without an app owner, backup choice or access groups.
+
+## Help when something fails
+
+1. Run the app on your own computer with the same limits.
+2. If it works there, ask the platform admin, who sends you the relevant log lines privately.
+3. A debugging agent may look at the logs only if you turned that on in the app file.
+
+## Stopping and removing an app
+
+- The platform admin may stop an app at once if it harms others or is a security risk, and otherwise after 14 days' notice.
+- The app's files and database are kept for 30 days after removal, then deleted by hand. The newest backup is kept for three more months, or deleted at once if you ask. The steps are in [Remove an App](../how-to/remove-an-app.md).
+
+## What you agree to
+
+You accept this with a tick in your first pull request:
+
+- The app's setup is public, and the platform admin can technically read all its data.
+- Up to 24 hours of data can be lost, and there is no promise of uptime.
+- You answer for your app and what is stored in it. Nothing illegal, and no crypto mining.
+- The platform admin may stop the app, as described above.

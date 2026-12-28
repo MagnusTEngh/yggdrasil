@@ -1,30 +1,32 @@
 ---
-what: How to remove an app instance, its database and its backups, and why the last two are deleted by hand
-when: an app instance is no longer wanted, or a database or backup was left behind by a removed app
+what: How to remove an app instance, its files, database and backups, and why the data is deleted by hand
+when: an app instance is no longer wanted, or files, a database or a backup were left behind by a removed app
 ---
 
 # Remove an App
 
-Removing an app instance's folder stops the app but keeps its database. A mistaken merge can therefore be undone without losing data. Deleting the database, and later the backups, are separate steps that only the platform admin can do.
+Removing an app instance's folder stops the app but keeps its files and database for 30 days. A mistaken merge can therefore be undone without losing data. Deleting the files and database, and later the backups, are separate steps that only the platform admin can do.
 
 !!! warning "Not built yet"
     Yggdrasil is still being planned. The exact commands will be added when the first app runs.
 
 ## Stop the app
 
-1. Ask the app owner whether they want a copy of their data, and give it to them first.
-2. Open a pull request that deletes the app instance's folder in `apps/`.
-3. When the platform admin has merged it, check that the app no longer opens. Its database is still there.
+1. If the app owner didn't ask for this, give them 14 days' notice. An app that harms others or is a security risk can be stopped at once.
+2. Ask the app owner whether they want a copy of their data, and give it to them first.
+3. Open a pull request that deletes the app instance's folder in `apps/`.
+4. When the platform admin has merged it, check that the app no longer opens. Its files and database are still there.
+5. The platform admin sets a reminder for 30 days later.
 
-To undo this, put the folder back. The app then uses the same database again.
+To undo this, put the folder back. The app then uses the same files and database again.
 
-## Delete the database
+## Delete the files and database
 
-This cannot be undone, except by restoring a backup while one still exists. Only the platform admin can do it.
+This cannot be undone, except by restoring a backup while one still exists. Only the platform admin can do it, after 30 days or earlier if the app owner asks.
 
 1. Check with the app owner that the data is no longer needed.
-2. Check the name of the app instance. Two instances of the same app have separate databases.
-3. Delete the database and its storage by hand.
+2. Check the name of the app instance. Two instances of the same app have separate files and databases.
+3. Delete the files, the database and their storage by hand.
 4. Check that the storage has been freed.
 5. Remove the app instance's secrets from the admin repo, but keep its backup password. Without it, the backup cannot be opened.
 

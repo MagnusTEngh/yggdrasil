@@ -12,8 +12,9 @@
 - [how-to/customize-appearance.md](how-to/customize-appearance.md): How to add custom styles, scripts and colours to the docs site. Read when you change how the docs site looks.
 - [how-to/development.md](how-to/development.md): Setup, test, lint and docs build commands for each component. Read when you need to run, test or build something in this project.
 - [how-to/recover-yggdrasil.md](how-to/recover-yggdrasil.md): How to rebuild Yggdrasil or get people's data out after a total loss. Read when the cluster or its disk is gone, or the platform admin is unavailable for a long time.
-- [how-to/remove-an-app.md](how-to/remove-an-app.md): How to remove an app instance, its database and its backups, and why the last two are deleted by hand. Read when an app instance is no longer wanted, or a database or backup was left behind by a removed app.
+- [how-to/remove-an-app.md](how-to/remove-an-app.md): How to remove an app instance, its files, database and backups, and why the data is deleted by hand. Read when an app instance is no longer wanted, or files, a database or a backup were left behind by a removed app.
 - [how-to/send-an-app-secret.md](how-to/send-an-app-secret.md): How an app owner gives the platform admin a secret that their app needs. Read when your app needs a password or key from an outside service.
+- [how-to/test-an-app-on-your-computer.md](how-to/test-an-app-on-your-computer.md): How to try an app with Docker on your own computer, with the same kind of limits as in Yggdrasil. Read when you want to add an app, or your app works for you but not in Yggdrasil.
 
 ## Explanation
 
@@ -23,6 +24,7 @@
 
 - [reference/api/index.md](reference/api/index.md): Overview of the generated API reference per language. Read when you need to find the API reference for a language.
 - [reference/api/nix.md](reference/api/nix.md): Nix API reference, generated from the doc comments in flake.nix. Read when you use or document a Nix function.
+- [reference/app-rules.md](reference/app-rules.md): The rules every app instance follows, such as the sandbox, resource limits, internet access and removal, and what a friend agrees to. Read when you want to add an app, review one, or need to know what an app may do and who decides.
 - [reference/backups.md](reference/backups.md): What an app owner can choose for backups, how long they are kept, how they are checked and how to ask for a restore. Read when you add an app, want data back, or need to know how long deleted data survives.
 - [reference/documentation-rules.md](reference/documentation-rules.md): Rules for where documents go and how they are written. Read when you add or change a page in docs/.
 - [reference/glossary.md](reference/glossary.md): Project terms and their meaning, included from the root GLOSSARY.md. Read when you meet an unfamiliar term or have to name something.
@@ -32,6 +34,7 @@
 - [adr/0001-one-public-repo-and-one-private-repo.md](adr/0001-one-public-repo-and-one-private-repo.md): Why everyone's apps live in one public repo, with secrets in a separate private repo. Read when you decide where a file belongs, or consider separate tenants or a repo per friend.
 - [adr/0002-one-postgres-per-app-instance.md](adr/0002-one-postgres-per-app-instance.md): Why every app instance that needs Postgres gets its own instead of sharing one. Read when you give an app a database, restore one, or consider a shared database server.
 - [adr/0003-backups-in-a-paid-store.md](adr/0003-backups-in-a-paid-store.md): Why nightly backups go to pay-as-you-go cloud storage instead of Jottacloud. Read when you change where backups are stored, or consider Jottacloud, Longhorn backups or a home machine for them.
+- [adr/0004-fixed-size-volumes-with-lvm.md](adr/0004-fixed-size-volumes-with-lvm.md): Why apps get storage volumes of a fixed size from OpenEBS LVM instead of plain folders on the disk. Read when you set up storage on a node, change how storage limits work, or consider TopoLVM, ZFS or Longhorn.
 
 ## Agent configuration
 
