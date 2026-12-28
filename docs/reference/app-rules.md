@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Not built yet"
-    Yggdrasil is still being planned. This page describes what has been decided.
+    Yggdrasil is still being planned. This page describes what has been decided. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 

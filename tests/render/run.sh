@@ -17,7 +17,7 @@ fail() {
   exit 1
 }
 
-for tool in flate flux-schema talosctl; do
+for tool in flate flux flux-schema helm talosctl; do
   command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
 done
 
@@ -31,6 +31,31 @@ trap 'rm -rf "$work"' EXIT
 repo=$work/repo
 GIT_INDEX_FILE=$work/index git add --all
 GIT_INDEX_FILE=$work/index git checkout-index --all --prefix="$repo/"
+
+# --- Tell Flux which apps there are, because only a cluster can list them ---
+
+apps=(tests/cluster/apps/*/ apps/*/)
+apps=("${apps[@]%/}")
+{
+  cat <<YAML
+patches:
+  - target:
+      kind: ResourceSet
+    patch: |
+      - op: remove
+        path: /spec/inputsFrom
+      - op: add
+        path: /spec/inputs
+        value:
+YAML
+  for app in "${apps[@]}"; do
+    # The fake admin repo looks only in the test cluster's folder
+    [ "${app%/*}" = tests/cluster/apps ] || cp -R "$app" "$repo/tests/cluster/apps/"
+    echo "          - {name: app, namespace: ${app##*/}}"
+  done
+} >>"$repo/infrastructure/apps/kustomization.yaml"
+
+# flate reads the last commit
 git init --quiet -b main "$repo"
 git -C "$repo" add --all
 git -C "$repo" -c user.name=test -c user.email=test@example.com commit --quiet -m "Copy to render"
@@ -45,11 +70,14 @@ sed -i \
   -e "s#COMMIT_BEING_TESTED#$(git -C "$repo" rev-parse HEAD)#" \
   "$admin_repo"/cluster/*.yaml
 
-# --- Add a Flux job for every platform part and app instance ---
+# --- Add a Flux job for every other platform part ---
 
-parts=(infrastructure/*/ apps/*/)
-for part in "${parts[@]}"; do
+parts=()
+for part in infrastructure/*/; do
   part=${part%/}
+  # The fake admin repo already has the job that finds the apps
+  [ "$part" != infrastructure/apps ] || continue
+  parts+=("$part")
   cat >"$admin_repo/cluster/${part//\//-}.yaml" <<YAML
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -72,7 +100,7 @@ spec:
         name: platform-values
 YAML
 done
-printf 'Rendering %s\n' "the fake admin repo and the sample" "${parts[@]%/}"
+printf 'Rendering %s\n' "the fake admin repo and the sample" "${apps[@]}" "${parts[@]}"
 
 # --- Render ---
 
@@ -93,9 +121,16 @@ flate build all --path "$admin_repo/cluster" \
 
 # Parts can bring their own kinds, so take the schemas of those from the result
 flux-schema extract crd "$output/rendered.yaml" --output-dir "$output/schemas" >/dev/null
+# Flux's own kinds are newer than the ones that flux-schema brings
+flux install --export --components-extra=source-watcher >"$work/flux.yaml"
+operator_version=$(sed -n 's/^FLUX_OPERATOR_VERSION=//p' tests/cluster/run.sh)
+helm template flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
+  --version "$operator_version" --include-crds >"$work/flux-operator.yaml" ||
+  fail "could not download the Flux Operator's chart, see above."
+flux-schema extract crd "$work/flux.yaml" "$work/flux-operator.yaml" --output-dir "$output/schemas" >/dev/null
 
 flux-schema validate "$output/rendered.yaml" \
-  --schema-location "$FLUX_SCHEMA_CATALOG" --schema-location "$output/schemas" |
+  --schema-location "$output/schemas" --schema-location "$FLUX_SCHEMA_CATALOG" |
   tee "$output/result.txt" ||
   fail "some rendered files are invalid, see above."
 

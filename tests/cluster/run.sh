@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts a test cluster, lets Flux start from a fake admin repo and deploy the
-# sample from the commit being tested, and removes the cluster again. People,
+# sample and the apps from the commit being tested, and removes the cluster again. People,
 # agents and CI all use this.
 #
 # Usage: nix develop -c tests/cluster/run.sh
@@ -205,18 +205,22 @@ kubectl apply -f "$admin_repo/cluster/flux-instance.yaml"
 kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 finish_step
 
-# --- The sample, from the commit being tested ---
+# --- The sample and the app files, from the commit being tested ---
 
 wait_for_job() {
   kubectl -n "$1" wait "kustomization/$2" --for=create --timeout=2m
   kubectl -n "$1" wait "kustomization/$2" --for=condition=Ready --timeout=4m
 }
 
-start_step "Deploy the sample"
-for job in flux-system platform-values apps app-secrets; do
+start_step "Deploy the sample and the apps"
+for job in flux-system platform-values apps sample app-secrets; do
   wait_for_job flux-system "$job"
 done
 wait_for_job sample sample
+for app in hello-world hello-again; do
+  kubectl -n "$app" wait helmrelease/app --for=create --timeout=2m
+  kubectl -n "$app" wait helmrelease/app --for=condition=Ready --timeout=4m
+done
 finish_step
 
 start_step "Check the sample"
@@ -228,6 +232,32 @@ answer=$(kubectl get --raw "$sample/")
 environment=$(kubectl get --raw "$sample/env")
 [[ $environment == *FROM_ADMIN_REPO=fake-value-for-sample* ]] ||
   fail "the sample did not get its secret from the admin repo"
+finish_step
+
+start_step "Check the apps from app files"
+revision=$(kubectl -n flux-system get gitrepository yggdrasil -o jsonpath='{.status.artifact.revision}')
+[[ $revision == *"$commit" ]] || fail "Flux found the apps in $revision instead of $commit"
+
+# Prints a page of an app: its folder name, and the path
+open_app() {
+  kubectl get --raw "/api/v1/namespaces/$1/services/app:http/proxy$2"
+}
+answer=$(open_app hello-world /env)
+[[ $answer == *APP_URL=https://hello-world.example.com* ]] || fail "hello-world has the wrong address: $answer"
+[[ $answer != *FROM_ADMIN_REPO* ]] || fail "hello-world got the secret of hello-again"
+answer=$(open_app hello-again /env)
+[[ $answer == *FROM_ADMIN_REPO=fake-value-for-hello-again* ]] || fail "hello-again did not get its secret"
+answer=$(open_app hello-again /)
+[[ $answer == *"Hello from https://hello-again.example.com"* ]] || fail "hello-again did not get its settings: $answer"
+
+expect_limits() {
+  local app=$1 expected=$2 actual
+  actual=$(kubectl -n "$app" get pods -l "app=$app" -o jsonpath='{range .items[*].spec.containers[*].resources}{.requests.memory} {.limits.memory} {.limits.cpu}{end}')
+  [ "$actual" = "$expected" ] ||
+    fail "$app should have reserved memory, memory limit and CPU limit $expected, but has $actual"
+}
+expect_limits hello-world "128Mi 128Mi 500m"
+expect_limits hello-again "16Mi 64Mi 250m"
 finish_step
 
 # --- What must not work. The sample above is the allowed case for each. ---
@@ -273,9 +303,15 @@ expect_refusal "the admin repo in an app's job" sample \
   '{"spec":{"sourceRef":{"name":"flux-system","namespace":"flux-system"}}}' \
   'cross-namespace'
 
+# Whether the Flux job of one space can read the secrets in another
 job_can_read_secrets() {
-  kubectl auth can-i get secrets --as system:serviceaccount:sample:flux -n "$1" || true
+  kubectl auth can-i get secrets --as "system:serviceaccount:$1:flux" -n "$2" 2>/dev/null || true
 }
-[ "$(job_can_read_secrets sample)" = yes ] || fail "the sample's job cannot read its own secrets"
-[ "$(job_can_read_secrets flux-system 2>/dev/null)" = no ] || fail "the sample's job can read the platform's secrets"
+for app in sample hello-world hello-again; do
+  [ "$(job_can_read_secrets "$app" "$app")" = yes ] || fail "the job of $app cannot read its own secrets"
+  for other in flux-system sample hello-world hello-again; do
+    [ "$app" = "$other" ] || [ "$(job_can_read_secrets "$app" "$other")" = no ] ||
+      fail "the job of $app can read the secrets of $other"
+  done
+done
 finish_step

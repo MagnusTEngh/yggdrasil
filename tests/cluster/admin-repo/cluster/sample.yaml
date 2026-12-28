@@ -1,0 +1,36 @@
+# Only for tests: makes the space for the sample, an app without an app file
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: sample
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: platform-values
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  path: ./tests/cluster/sample/space
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    # Fail on a missing value, even when there are no values at all
+    substituteStrategy: Always
+    substituteFrom:
+      - kind: Secret
+        name: platform-values
+  # The sample comes from the commit being tested instead of main
+  patches:
+    - target:
+        kind: GitRepository
+      patch: |
+        - op: replace
+          path: /spec/url
+          value: PUBLIC_REPO_URL
+        - op: replace
+          path: /spec/ref
+          value:
+            commit: COMMIT_BEING_TESTED

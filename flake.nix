@@ -132,6 +132,7 @@
           kubectl
           fluxcd
           kubernetes-helm
+          crane
           sops
           age
           openssh

@@ -22,8 +22,8 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 
 | Folder | What belongs there |
 | --- | --- |
-| `apps/` (planned) | One folder per app instance |
-| `infrastructure/` (planned) | One folder per platform part, such as network, storage and login |
+| `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far only `apps/`, which runs the app files |
 | `nodes/` (planned) | One file per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -47,21 +47,33 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 The platform admin installs the Flux Operator, and makes two secrets by hand: the cluster key and a login that can only read the admin repo. Then they apply `cluster/flux-instance.yaml` from the admin repo. Flux does the rest, in this order:
 
 1. **`platform-values`** decrypts the values in the admin repo's `infrastructure/`.
-2. **`apps`** fills those values into this repo's files, and makes a space for each app with a Flux job of its own.
+2. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
 3. **`app-secrets`** decrypts each app's secrets into that app's space.
 4. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
+## From app file to running app
+
+A new folder in `apps/` is found by itself. Nothing else has to be edited.
+
+1. `find-apps.yaml` finds each folder and makes a namespace with the folder's name. In it, it puts a copy of the chart in `infrastructure/apps/chart/` together with the app file. This is one of Flux's [ArtifactGenerators](https://fluxcd.io/flux/components/source/artifactgenerators/).
+2. `run-apps.yaml` gives each namespace a service account and a Flux job, here a `HelmRelease`, which installs that chart.
+3. The chart checks the app file and turns it into Kubernetes files. A mistake stops only that app. The check on pull requests uses the same chart, so both give the same messages.
+
+When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake.
+
+An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space.
+
 ## What an app's Flux job can reach
 
-Each app has its own namespace, with its own Flux job and its own copy of the address of this repo. The job:
+Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
 - changes things only in its own namespace, because it uses a service account that has no rights elsewhere
 - can't use the admin repo as a source
 
-This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/). `tests/cluster/sample/space/` shows the files that make up such a space.
+This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
 
 ## Technology Stack
 

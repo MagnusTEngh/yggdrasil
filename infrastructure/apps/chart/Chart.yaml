@@ -1,0 +1,5 @@
+# Turns one app file into Kubernetes files. docs/reference/app-file.md
+# describes the options. The app file is added next to this file as app.yaml.
+apiVersion: v2
+name: app
+version: 0.0.0

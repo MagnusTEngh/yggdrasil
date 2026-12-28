@@ -88,6 +88,62 @@ git rm --quiet planted.yaml
 git -c user.name=test -c user.email=test@example.com commit --quiet --no-verify -m "Remove it again"
 expect gitleaks "github-pat" "a secret that a later commit removed"
 
+# --- App files ---
+
+# Copies the example app to apps/<name>/ and changes it with a sed command
+plant_app() {
+  mkdir -p "apps/$1"
+  sed "$2" tests/cluster/apps/hello-world/app.yaml >"apps/$1/app.yaml"
+}
+
+plant_app planted '$a statistic: true'
+expect app-files "statistic isn't an option" "a misspelled option in a new folder"
+
+plant_app planted '$a database: {postgres: 17}'
+expect app-files "database isn't built yet" "an option that isn't built yet"
+
+plant_app planted '/^access:/d'
+expect app-files "access is missing" "no access groups"
+
+plant_app planted '/^owner:/d'
+expect app-files "owner is missing" "no app owner"
+
+plant_app planted '/^backup:/,$d'
+expect app-files "backup is missing" "no backup choice"
+
+plant_app planted '/^outsideSandbox:/d'
+expect app-files "outsideSandbox needs a reason" "no reason to run outside the sandbox"
+
+plant_app planted 's/^port:.*/port: 80/'
+expect app-files "port must be a number from 1024" "a port only root can use"
+
+plant_app planted 's/^memory:.*/memory: 128/'
+expect app-files "memory must be a whole number with Mi or Gi" "memory without a unit"
+
+plant_app planted '$a user: 0'
+expect app-files "An app can't run as root" "an app that runs as root"
+
+plant_app planted '$a settings: {HOST: $(DB_HOST)}'
+expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a value the platform doesn't fill in"
+
+plant_app planted 's/^image: .*/image: ghcr.io\/stefanprodan\/podinfo:latest/'
+expect app-files "image must name one exact version" "an image without an exact version"
+
+plant_app planted 's/@sha256:.*//'
+expect app-files "$(grep '^image: ' tests/cluster/apps/hello-world/app.yaml)" "an image without its fingerprint"
+
+for name in Planted kube-planted apps; do
+  plant_app "$name" ''
+  expect app-files "The folder name" "an app folder named $name"
+done
+
+mkdir -p apps/planted
+touch apps/planted/app.yml
+expect app-files "no file named app.yaml" "an app file with the wrong name"
+
+sed -i 's/^memory: 128Mi$/memory: 256Mi/' docs/reference/app-file.md
+expect app-files "The smallest example must be the same" "an example in the docs that isn't tested"
+
 # --- Rendering ---
 
 # shellcheck disable=SC2016 # Flux fills this in, not the shell
@@ -103,11 +159,16 @@ expect render "could not render everything" "a file that isn't valid YAML"
 sed -i 's/^kind: Service$/kind: Servce/' "$sample"
 expect render "Servce" "a kind that doesn't exist"
 
-for folder in apps infrastructure; do
-  mkdir -p "$folder/planted"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: planted\ndata: wrong\n' >"$folder/planted/planted.yaml"
-  expect render "ConfigMap/planted is invalid" "an invalid file in a new folder in $folder/"
-done
+mkdir -p infrastructure/planted
+printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: planted\ndata: wrong\n' >infrastructure/planted/planted.yaml
+expect render "ConfigMap/planted is invalid" "an invalid file in a new folder in infrastructure/"
+
+sed -i 's/runAsNonRoot/runAsNonRot/' infrastructure/apps/chart/templates/app.yaml
+expect render "'runAsNonRot' not allowed" "a misspelled setting in the chart for app files"
+
+# shellcheck disable=SC2016 # Flux fills this in, not the shell
+sed -i 's/${domain}/${missing_value}/' infrastructure/apps/run-apps.yaml
+expect render 'variable not set (strict mode): "missing_value"' "a value that app files need but doesn't exist"
 
 [ "$failures" -eq 0 ] || {
   echo "error: $failures mistakes were not caught as expected." >&2

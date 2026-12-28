@@ -19,7 +19,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `crane` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
@@ -65,8 +65,8 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 
 1. The script copies the fake admin repo in `tests/cluster/admin-repo/`, fills in the names in capitals, such as `COMMIT_BEING_TESTED`, and encrypts its values with a key made for this run.
 2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read.
-3. Flux starts from that repo, which points it to the commit being tested here and the sample in `tests/cluster/sample/`.
-4. The script checks that the sample got its value and its secret. Then it checks that Flux refuses a missing value, and that the sample's Flux job can't use the platform's values or the admin repo.
+3. Flux starts from that repo, which points it to the commit being tested here, the sample in `tests/cluster/sample/` and the app files in `tests/cluster/apps/`.
+4. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits. Then it checks that Flux refuses a missing value, that the sample's Flux job can't use the platform's values or the admin repo, and that no app's job can read another's secrets.
 
 ### Start a run
 
