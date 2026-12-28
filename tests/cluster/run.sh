@@ -168,7 +168,7 @@ talosctl gen secrets --output-file "$work/private/secrets.yaml"
   cd "$work"
   talos_root timeout --foreground 10m talosctl cluster create qemu --name "$CLUSTER" \
     --presets iso,maintenance --workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB \
-    --disks virtio:40GiB
+    --disks virtio:60GiB
 )
 own_work_files
 export TALOSCONFIG=$work/settings/talosconfig
@@ -200,6 +200,8 @@ age-keygen -o "$work/cluster.agekey" 2>/dev/null
 ssh-keygen -q -t ed25519 -N '' -f "$work/login"
 ssh-keygen -q -t ed25519 -N '' -f "$work/server"
 
+as_test=(-c user.name=test -c user.email=test@example.com)
+
 # Makes the fake admin repo look as it does in a commit of this repo, and
 # points Flux to that commit
 fill_admin_repo() {
@@ -220,7 +222,7 @@ fill_admin_repo() {
     ! grep -rnE --exclude-dir=.git 'example\.com|fake-value' . ||
       fail "the fake admin repo has a value that is not encrypted."
     git add --all
-    git -c user.name=test -c user.email=test@example.com commit -q -m "Use $version"
+    git "${as_test[@]}" commit -q -m "Use $version"
   )
 }
 fill_admin_repo "$main_commit"
@@ -378,10 +380,18 @@ in_app hello-again 'echo saved >/data/note && sync /data/note && grep -q saved /
   fail "hello-again could not save while the storage of saves-files was full"
 finish_step
 
+start_step "Fill the rest of the disk from an app"
+pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
+in_app saves-files 'dd if=/dev/zero of=/tmp/filler bs=1M count=1500' 2>/dev/null || true
+kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
+  fail "saves-files could fill the disk that everything shares"
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+finish_step
+
 # Lets Flux go from one commit of this repo to another
 switch_commit() {
   grep -rl "$1" "$admin_repo/cluster" | xargs sed -i "s/$1/$2/"
-  git -C "$admin_repo" -c user.name=test -c user.email=test@example.com commit -q -a -m "Use $2"
+  git -C "$admin_repo" "${as_test[@]}" commit -q -a -m "Use $2"
   flux reconcile source git flux-system
   wait_for_commit "$2"
 }
@@ -393,7 +403,7 @@ commit_without() {
   git read-tree "$commit"
   git rm -r -q --cached "tests/cluster/apps/$1"
   tree=$(git write-tree)
-  git -c user.name=test -c user.email=test@example.com commit-tree "$tree" -p "$commit" -m "Remove $1"
+  git "${as_test[@]}" commit-tree "$tree" -p "$commit" -m "Remove $1"
 }
 
 start_step "Remove an app"
@@ -421,13 +431,6 @@ start_step "Put the app back"
 switch_commit "$removed_commit" "$commit"
 wait_for_app saves-files
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
-finish_step
-
-start_step "Temporary: grow and shrink storage"
-kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"600Mi"}}}}'
-retry 180 sh -c 'kubectl -n hello-again exec deployment/app -- df -m /data | awk "END {exit !(\$2 > 450)}"'
-in_app hello-again 'df -m /data; cat /data/note'
-! kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"300Mi"}}}}' || fail "shrinking worked"
 finish_step
 
 # --- What is allowed, and what is refused ---

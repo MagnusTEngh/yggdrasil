@@ -2,7 +2,7 @@
 model: Virtual machine
 cores: 4
 memoryGB: 8
-storageGB: 40
+storageGB: 60
 idleWatts: 1
 maxWatts: 2
 role: control-plane

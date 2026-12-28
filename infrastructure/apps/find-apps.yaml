@@ -30,7 +30,7 @@ spec:
   managedNamespaces:
     # scripts/app-files.py refuses these names too
     allowedNames:
-      - "!ns.matches('^(default$|kube-|flux-|cilium-)')"
+      - "!ns.matches('^(default$|storage$|kube-|flux-|cilium-)')"
     # A folder removed by mistake must not take the app's data with it
     prune: false
     metadata:

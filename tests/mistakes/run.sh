@@ -78,7 +78,7 @@ sed -i '/^taints:/,$d' nodes/shared/control-plane.yaml
 expect node-tests "test_control_plane_also_runs_apps" "a control plane that can't run apps"
 
 sed -i 's/"r-apps"/"r-app"/' nodes/shared/control-plane.yaml
-expect node-tests "test_only_control_plane_holds_storage" "storage on a partition that doesn't exist"
+expect node-tests "test_storage_uses_its_own_partition" "storage on a partition that doesn't exist"
 
 # --- Nix ---
 

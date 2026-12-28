@@ -18,5 +18,5 @@ Everyone's apps share one disk, and the simplest local storage [ignores size lim
 
 - Space is reserved even when an app doesn't use it. Sharing unused space is possible, but then the disk can fill up for everyone again.
 - Volumes can grow later. Making one smaller means restoring the app into a new volume.
-- Part of the disk must be set aside when the machine is installed. Talos can [set this up itself](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/storage-and-disk-management/lvm). Its examples use a separate disk, but the test cluster proves that it also works on [our single disk](../reference/machine-file.md#disk-layout).
+- Part of the disk must be set aside when the machine is installed. Talos can [set this up itself](https://docs.siderolabs.com/talos/v1.15/configure-your-talos-cluster/storage-and-disk-management/lvm). Its examples use a separate disk, but the test cluster proves that it also works on [our single disk](../reference/machine-file.md#disk-layout).
 - Volumes stay on one machine, as with any local storage. Backups hold files and not disk images, so moving to other storage is a normal restore.

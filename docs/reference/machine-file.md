@@ -1,6 +1,6 @@
 ---
-what: Every option in a machine file, the command that makes Talos settings from it, and where private values go
-when: you add, change or remove a machine, or change the Talos settings of a node
+what: Every option in a machine file, the command that makes Talos settings from it, where private values go, and how the disk is divided
+when: you add, change or remove a machine, install Talos, or change the Talos settings of a node
 ---
 
 # Machine File
@@ -98,7 +98,7 @@ talosctl --nodes <address> get volumestatus
 talosctl --nodes <address> get vgs
 ```
 
-A `worker` gets no storage for apps, because only always-on nodes hold it.
+A `worker` gets no storage for apps, because it may be an on-demand node, and those hold none.
 
 ## Update the node table
 

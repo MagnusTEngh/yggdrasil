@@ -12,7 +12,7 @@ storage:
   /data: 300Mi
   /home/app/.cache: 1Gi
 backup:
-  none: It saves nothing
+  none: It saves nothing of value
 secrets: [FROM_ADMIN_REPO]
 settings:
   PODINFO_UI_MESSAGE: Hello from $(APP_URL)
