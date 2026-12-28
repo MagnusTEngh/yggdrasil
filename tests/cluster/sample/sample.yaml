@@ -34,7 +34,7 @@ spec:
               value: Hello from sample.${domain}
           ports:
             - name: http
-              containerPrt: 9898
+              containerPort: 9898
           readinessProbe:
             httpGet:
               path: /readyz
