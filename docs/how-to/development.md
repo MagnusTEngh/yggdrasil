@@ -1,6 +1,6 @@
 ---
-what: Setup, test, lint and docs build commands for each component
-when: you need to run, test or build something in this project
+what: The tools, the test cluster, and the lint and docs build commands
+when: you need to run, test or build something in this project, or a test cluster run failed
 ---
 
 # Development
@@ -15,13 +15,76 @@ Enter the Nix development shell:
 nix develop
 ```
 
-This provides all the tools and dependencies defined in `flake.nix`.
+This provides all the tools defined in `flake.nix`. People, agents and the test cluster use the same versions:
+
+| Purpose | Tools |
+| --- | --- |
+| Checks | `prek`, `statix`, `deadnix` |
+| Python | `uv` |
+| Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
+| GitHub | `gh` |
+
+`flake.lock` fixes the versions. The exception is `talosctl`, which has its version and checksums in `flake.nix`. That version also decides which Talos and Kubernetes versions the test cluster runs.
 
 Nix tools:
 
 - **Format**: `nix fmt`
 - **Lint**: `nix run nixpkgs#statix -- check`
 - **Dead code check**: `nix run nixpkgs#deadnix -- --fail .`
+
+## Test Cluster
+
+`tests/cluster/run.sh` starts a one-node Talos cluster with Cilium and Flux, lets Flux deploy the sample in `tests/cluster/sample/` from the commit being tested, and removes everything afterwards. It uses only fake values, such as `example.com`.
+
+### Start a run
+
+Push your branch first, because Flux fetches the commit from GitHub. Then open [Test Cluster](https://github.com/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml), choose **Run workflow** and pick the branch. Or start it from a terminal:
+
+```bash
+gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches -f ref=<branch>
+```
+
+A run takes about four minutes. Its page shows how long each step took and the most memory in use.
+
+GitHub's runners are the only supported place for now. The script should also work on a Linux computer with `/dev/kvm`, `sudo`, QEMU and about 10 GB of free memory:
+
+```bash
+nix develop -c tests/cluster/run.sh
+```
+
+### Read a failed run
+
+1. Find the run and its number:
+
+    ```bash
+    gh api 'repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/runs?branch=<branch>' \
+      --jq '.workflow_runs[] | [.id, .status, .conclusion, .head_sha] | @tsv'
+    ```
+
+2. Read the log. The line starting with `FAILED during` names the step, and the pods, Flux's status and the latest events follow it:
+
+    ```bash
+    job=$(gh api repos/MagnusTEngh/yggdrasil/actions/runs/<run>/jobs --jq '.jobs[0].id')
+    gh api "repos/MagnusTEngh/yggdrasil/actions/jobs/$job/logs"
+    ```
+
+3. If that isn't enough, download the saved files, which are kept for seven days:
+
+    ```bash
+    artifact=$(gh api repos/MagnusTEngh/yggdrasil/actions/runs/<run>/artifacts --jq '.artifacts[0].id')
+    gh api "repos/MagnusTEngh/yggdrasil/actions/artifacts/$artifact/zip" > test-cluster.zip
+    ```
+
+| File | What it holds |
+| --- | --- |
+| `summary.txt` | The time of each step, the failed step and the most memory in use |
+| `state.txt` | Pods, Flux's status and the latest events, as in the log |
+| `flux.log` | Logs from Flux |
+| `kubernetes/` | Every pod's log and description, one folder per namespace |
+| `talos-support.zip` | Logs and state from Talos |
+| `yggdrasil-test-*.log` | What the machine printed while starting |
+
+A run on your own computer puts the same files in `tests/cluster/output/`.
 
 ## Git Configuration
 
@@ -34,13 +97,19 @@ These files are automatically included when you initialize a git repository.
 
 ## Agent Skills and Plugins
 
-Neither is bundled with this project; add what you need. Review them first, because they run with your agent's permissions.
+Review a skill or plugin before you add it, because it runs with your agent's permissions.
 
 ### Skills
 
 A skill is a folder with a `SKILL.md`. Skills are kept in `.agents/skills/`. `.claude` is a symlink to `.agents`, so Claude Code finds them too.
 
-Install skills from a GitHub repository with the [skills](https://skills.sh) CLI:
+This repo has two of [Flux's official skills](https://fluxcd.io/flux/agent-skills/), `gitops-knowledge` and `gitops-repo-audit`. Update them with the command below, which also checks that the Flux team signed them. Don't edit them by hand:
+
+```bash
+nix run nixpkgs#fluxcd-operator -- skills update
+```
+
+Install other skills from a GitHub repository with the [skills](https://skills.sh) CLI:
 
 ```bash
 npx skills@latest add <owner>/<repo>

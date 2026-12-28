@@ -1,0 +1,14 @@
+# Cilium replaces both Flannel and kube-proxy
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+---
+# Apps must be able to run on the only node
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  $patch: delete
