@@ -40,6 +40,7 @@ Each app states its own limits, database included. There is no fixed maximum: th
 | Memory | The app is stopped and restarted. | Yes, unless the app file says shared |
 | CPU | The app becomes slower. | No, it is shared up to the limit |
 | Storage | The app can't save more. Other apps are not affected. | Always |
+| Temporary files, 1 GB for every app | The app is restarted without them. | No |
 
 An app with shared memory reserves less than its limit. It fits more easily, but it is among the first to be stopped if the machine runs out.
 

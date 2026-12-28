@@ -75,7 +75,7 @@ What these choices mean is in the [Rules for Apps](app-rules.md).
 
 ## Storage
 
-Everything an app saves outside these folders is gone when it restarts.
+Everything an app saves outside these folders is gone when it restarts. That is meant for temporary files, and an app with more than 1 GB of them, its logs included, is stopped and started again without them.
 
 ```yaml
 storage:
