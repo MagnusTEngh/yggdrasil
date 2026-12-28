@@ -1,0 +1,48 @@
+---
+what: What an app owner can choose for backups, how long they are kept, how they are checked and how to ask for a restore
+when: you add an app, want data back, or need to know how long deleted data survives
+---
+
+# Backups
+
+!!! warning "Not built yet"
+    Yggdrasil is still being planned. This page describes what has been decided.
+
+## Choices
+
+Every app instance states one of these. Without it, the checks on the pull request fail.
+
+| Choice | Meaning |
+| --- | --- |
+| Nightly | Files and database are backed up every night. |
+| None | Nothing is backed up. A written reason is required, such as "can be downloaded again". |
+
+An app with nightly backups can also have a second copy on a machine outside the cluster. It is off by default, and the platform admin sets it up.
+
+## During the backup
+
+The app stops for a few minutes at night, so that its files and database match. An app stays up only if it has a proven safe way to be copied while running.
+
+## How long backups are kept
+
+- One per day for the last 7 days.
+- One per week for the last month.
+- One per month for the last 6 months.
+
+Data you delete in an app disappears from the backups after about seven months: six months of backups, and 30 days before the store erases them.
+
+## Who can read them
+
+Backups are encrypted before they leave the cluster, so the company storing them cannot read them. The platform admin can.
+
+## Checks
+
+Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
+
+## Getting data back
+
+The app owner asks the platform admin. The app's files and database go back together to one night, and everyone using the app loses what they added since. Up to 24 hours can be lost even with the newest backup. Bringing back a single deleted item is not promised.
+
+## When an app is removed
+
+The newest backup is kept for three months after the app's data is deleted, or deleted at once if the app owner asks. The steps are in [Remove an App](../how-to/remove-an-app.md).

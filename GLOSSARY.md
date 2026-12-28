@@ -28,6 +28,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **App owner**
 : The person who asked for an app instance and answers for it. Owning an app gives no access to the cluster.
 
+**Backup choice**
+: What an app instance states about its backups: nightly, or none with a written reason.
+
 **Cluster key**
 : The key the cluster uses to read its own secrets. It cannot open the secrets that control the machines.
 
@@ -54,6 +57,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **Recovery copy**
 : The sealed, printed set of what is needed to recover Yggdrasil after a total loss, kept away from the cluster.
+
+**Restore check**
+: The weekly proof that a backup works. Each app instance's newest backup is restored into a temporary space and its contents are checked, without starting the app.
 
 **Shared dashboard**
 : The page with statistics that every user can open. An app instance appears there only if its app owner has turned it on.
