@@ -51,6 +51,7 @@
       commonPackages =
         pkgs: with pkgs; [
           uv
+          (python3.withPackages (python: [ python.pyyaml ]))
           prek
           statix
           deadnix
@@ -58,6 +59,8 @@
           kubectl
           fluxcd
           kubernetes-helm
+          sops
+          age
           gh
         ];
 

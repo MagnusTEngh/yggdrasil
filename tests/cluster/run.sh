@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts a test cluster, lets Flux deploy the sample from the commit being
+# Starts a test cluster on a machine set up with scripts/nodes.py, lets Flux deploy the sample from the commit being
 # tested, and removes the cluster again. People, agents and CI all use this.
 #
 # Usage: nix develop -c tests/cluster/run.sh
@@ -15,6 +15,7 @@ FLUX_VERSION=2.10.2
 
 CLUSTER=yggdrasil-test
 NODE=10.5.0.2
+MACHINE=test-node
 FAKE_DOMAIN=example.com
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,7 +28,7 @@ fail() {
 
 # --- Checks before anything is started ---
 
-for tool in talosctl kubectl flux helm; do
+for tool in talosctl kubectl flux helm python3; do
   command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
 done
 for tool in qemu-system-x86_64 qemu-img; do
@@ -66,6 +67,17 @@ record_memory() {
     free -m | awk '/^Mem:/ {print $3}'
     sleep 3
   done >"$work/memory"
+}
+
+# Repeats a command until it succeeds. Shows only the last attempt's output.
+retry() {
+  local deadline=$((SECONDS + $1)) result
+  shift
+  until result=$(timeout 30 "$@" 2>&1); do
+    [ "$SECONDS" -lt "$deadline" ] || fail "gave up on: $*"$'\n'"$result"
+    sleep 3
+  done
+  echo "$result"
 }
 
 start_step() {
@@ -139,12 +151,38 @@ kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubern
     --values "$here/cilium-values.yaml" | sed 's/^/  /'
 } >"$work/cilium-patch.yaml"
 
-talos_root timeout --foreground 15m talosctl cluster create qemu --name "$CLUSTER" \
-  --workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB \
-  --config-patch-controlplanes "@$here/talos-patch.yaml" \
-  --config-patch-controlplanes "@$work/cilium-patch.yaml"
+# The same command as for a real machine, with fake private values
+cp -r "$here/private" "$work/private"
+talosctl gen secrets --output-file "$work/private/secrets.yaml"
+"$here/../../scripts/nodes.py" settings "$here/nodes/$MACHINE.yaml" \
+  --private "$work/private" --patch "$work/cilium-patch.yaml" --output "$work/settings"
+
+# The machine starts without settings, like a new one at home. talosctl also
+# writes settings of its own to the current folder, which are not used.
+(
+  cd "$work"
+  talos_root timeout --foreground 10m talosctl cluster create qemu --name "$CLUSTER" \
+    --presets iso,maintenance --workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB
+)
 own_work_files
+export TALOSCONFIG=$work/settings/talosconfig
+
+retry 120 talosctl apply-config --insecure --nodes "$NODE" --file "$work/settings/$MACHINE.yaml"
+# Works once Talos is installed and has restarted
+retry 420 talosctl --nodes "$NODE" --endpoints "$NODE" bootstrap
+retry 60 talosctl --nodes "$NODE" --endpoints "$NODE" kubeconfig --force "$KUBECONFIG"
+retry 180 kubectl -n kube-system get daemonset/cilium
 kubectl -n kube-system rollout status daemonset/cilium --timeout=5m
+kubectl wait "node/$MACHINE" --for=condition=Ready --timeout=3m
+finish_step
+
+start_step "Check the node's labels"
+node_labels=$(kubectl get node "$MACHINE" -o jsonpath='{.metadata.labels}')
+for option in availability cost; do
+  value=$(sed -n "s/^$option: //p" "$here/nodes/$MACHINE.yaml")
+  [[ $node_labels == *"\"yggdrasil/$option\":\"$value\""* ]] ||
+    fail "the node should have yggdrasil/$option=$value, but has $node_labels"
+done
 finish_step
 
 # --- Flux ---

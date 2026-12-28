@@ -1,0 +1,2 @@
+# Fake values in place of nodes/ in the admin repo. run.sh adds throwaway secrets.
+endpoint: https://10.5.0.2:6443

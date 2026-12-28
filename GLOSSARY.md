@@ -46,6 +46,12 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Debugging agent**
 : An AI agent that looks at the real cluster to find out what is wrong. It changes nothing and only suggests what to do.
 
+**Machine file**
+: The one public file that describes a machine: its hardware, wattage and labels. Its Talos settings and its row in the node table are made from it.
+
+**Node table**
+: The generated page that lists every machine from the machine files, without addresses.
+
 **On-demand node**
 : A worker-only machine that is powered on when work needs it and off when idle.
 

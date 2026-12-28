@@ -20,8 +20,9 @@ This provides all the tools defined in `flake.nix`. People, agents and the test 
 | Purpose | Tools |
 | --- | --- |
 | Checks | `prek`, `statix`, `deadnix` |
-| Python | `uv` |
+| Python | `python3` with PyYAML, `uv` |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
+| Secrets | `sops`, `age` |
 | GitHub | `gh` |
 
 `flake.lock` fixes the versions. The exception is `talosctl`, which has its version and checksums in `flake.nix`. That version also decides which Talos and Kubernetes versions the test cluster runs.
@@ -35,6 +36,8 @@ Nix tools:
 ## Test Cluster
 
 `tests/cluster/run.sh` starts a one-node Talos cluster with Cilium and Flux, lets Flux deploy the sample in `tests/cluster/sample/` from the commit being tested, and removes everything afterwards. It uses only fake values, such as `example.com`.
+
+The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/private/`, and the secrets are new for every run.
 
 ### Start a run
 
@@ -85,6 +88,14 @@ nix develop -c tests/cluster/run.sh
 | `yggdrasil-test-*.log` | What the machine printed while starting |
 
 A run on your own computer puts the same files in `tests/cluster/output/`.
+
+## Machine Files
+
+`scripts/nodes.py` makes the Talos settings and the node table from the [machine files](../reference/machine-file.md). Its tests need no cluster and take a few seconds:
+
+```bash
+nix develop -c tests/nodes/test_nodes.py
+```
 
 ## Git Configuration
 

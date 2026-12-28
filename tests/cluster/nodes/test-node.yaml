@@ -1,0 +1,11 @@
+# The test cluster's virtual machine. The wattage is made up.
+model: Virtual machine
+cores: 4
+memoryGB: 8
+storageGB: 10
+idleWatts: 1
+maxWatts: 2
+role: control-plane
+availability: always-on
+cost: low
+installDisk: /dev/vda
