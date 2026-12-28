@@ -1,0 +1,63 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# docs/reference/checks.md explains each job and how to fix a failure.
+# Every tool comes from flake.nix, so the results are the same on any computer.
+jobs:
+  hooks:
+    name: Hooks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the scan for leaked secrets reads every commit
+          persist-credentials: false
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Run every hook
+        run: nix develop -c prek run --all-files --show-diff-on-failure
+
+  mistakes:
+    name: Checks catch mistakes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Plant mistakes and see them caught
+        run: nix develop -c tests/mistakes/run.sh
+
+  docs:
+    name: Docs build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Build docs
+        run: nix develop -c scripts/build-docs.sh
+
+  # The only check a branch rule needs. GitHub counts a skipped job as passed,
+  # so this one always runs and looks at the others itself.
+  all-checks:
+    name: All checks
+    if: always()
+    needs: [hooks, mistakes, docs]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every other job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'map_values(.result) | ., (all(. == "success") or error("not every job passed"))' <<<"$RESULTS"

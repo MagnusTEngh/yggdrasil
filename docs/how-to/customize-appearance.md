@@ -49,4 +49,4 @@ To force one scheme instead of offering a toggle, set `scheme = "slate"` or `sch
 
 ## Preview
 
-Run `uvx zensical serve` and check the result before committing.
+Run `nix develop -c zensical serve` and check the result before committing.

@@ -1,0 +1,79 @@
+---
+what: What each check on a pull request means and how to fix a failure
+when: a check failed on a pull request or on your computer, or you add or change a check
+---
+
+# Checks
+
+These cheap checks run on every pull request, drafts included. They need no cluster and no secrets. Run the hooks yourself before you push:
+
+```bash
+nix develop -c prek run -a
+```
+
+It prints `Passed` or `Failed` for each hook. The versions come from `flake.nix`, so the result is the same as on GitHub.
+
+## On GitHub
+
+Open the failed job and read its log from the bottom.
+
+| Job | What it means | How to fix a failure |
+| --- | --- | --- |
+| **Hooks** | Every hook in the table below passed. | Find the hook marked `Failed` and look it up below. |
+| **Checks catch mistakes** | Every check still fails on a mistake planted for it. | See [A check doesn't catch its mistake](#a-check-doesnt-catch-its-mistake). |
+| **Docs build** | The docs site can be built and has no broken links. | Fix the page and line it names. Try it with `nix develop -c scripts/build-docs.sh`. |
+| **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped. | Fix the other job. If one was cancelled, run it again. |
+
+## Hooks
+
+Run one hook with `nix develop -c prek run -a <hook>`.
+
+| Hook | What it means | How to fix a failure |
+| --- | --- | --- |
+| `markdownlint` | Markdown files follow the same style. | Fix the line it names. The [list of rules](https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md) explains codes such as `MD018`. |
+| `llms-txt` | `docs/llms.txt` matches the pages in `docs/`. | The hook has already updated the file, so commit it. If a page has no `what` or `when`, add them. |
+| `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
+| `render` | Everything Flux would install can be filled in with fake values, and every file is valid. | See [Rendering failed](#rendering-failed). |
+| `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
+| `statix` | Nix files avoid known bad patterns. | Follow its suggestion, or run `nix develop -c statix fix`. |
+| `deadnix` | Nix files have no unused code. | Remove what it names. |
+
+## Rendering failed
+
+The hook makes one Flux job for each folder in `infrastructure/` and `apps/`, and for the test cluster's sample. It fills in the values from `tests/render/fake-values.yaml`, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
+
+| What you see | What to do |
+| --- | --- |
+| `variable not set (strict mode): "name"` | A file uses `${name}`, but no such value exists. Fix a spelling mistake, or add a fake value to `tests/render/fake-values.yaml`. The platform admin must add the real one to the admin repo before merging. |
+| `additional properties 'name' not allowed` | The setting is misspelled or in the wrong place. The line above it names the file's kind and name. |
+| `missing property 'name'` | Add the required setting. |
+| A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
+| `could not render everything` | Read the lines above it. Usually a file isn't valid YAML, or a Helm chart or its version doesn't exist. |
+
+To write a `$` that Flux must leave alone, write `$${name}`.
+
+The filled-in files are in `tests/render/output/rendered.yaml`.
+
+## A secret was found
+
+The scan reads every commit, so removing the secret in a new commit is not enough.
+
+If it is a real secret that was pushed:
+
+1. **Replace it where it is used, now.** This repo is public, so treat it as stolen.
+2. Tell the platform admin.
+3. Remove it from the branch's commits, or start a new branch without it.
+
+If it was never pushed, step 3 is enough.
+
+If it is only an example, write it so that it doesn't look real, such as `<token>`. If you can't change the file, add a narrow exception to `.gitleaks.toml` and say why in the pull request.
+
+## A check doesn't catch its mistake
+
+`tests/mistakes/run.sh` plants one mistake at a time in a copy of the repo.
+
+| What you see | What to do |
+| --- | --- |
+| `NOT CAUGHT` | The check passed although it should fail. Your change probably turned it off or made it skip files. |
+| `WRONG ERROR` | The check failed for another reason, shown below it. If a tool only changed its wording, update the expected text in the script. |
+| `already fail without a planted mistake` | Fix the **Hooks** or **Docs build** job first. |

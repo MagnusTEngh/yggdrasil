@@ -1,5 +1,5 @@
 ---
-what: The tools, the test cluster, and the lint and docs build commands
+what: The tools, the checks, the test cluster, and the lint and docs build commands
 when: you need to run, test or build something in this project, or a test cluster run failed
 ---
 
@@ -15,24 +15,47 @@ Enter the Nix development shell:
 nix develop
 ```
 
-This provides all the tools defined in `flake.nix`. People, agents and the test cluster use the same versions:
+This provides all the tools defined in `flake.nix`. People, agents, the checks and the test cluster use the same versions:
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix` |
-| Python | `uv` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema` |
+| Docs | `zensical`, `nixdoc` |
+| Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
 | Secrets | `sops`, `age` |
 | Serving the fake admin repo | `openssh` |
 | GitHub | `gh` |
 
-`flake.lock` fixes the versions. The exception is `talosctl`, which has its version and checksums in `flake.nix`. That version also decides which Talos and Kubernetes versions the test cluster runs.
+`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` also decides which Talos and Kubernetes versions the test cluster runs.
 
 Nix tools:
 
 - **Format**: `nix fmt`
-- **Lint**: `nix run nixpkgs#statix -- check`
-- **Dead code check**: `nix run nixpkgs#deadnix -- --fail .`
+- **Lint**: `nix develop -c statix check`
+- **Dead code check**: `nix develop -c deadnix --fail .`
+
+## Checks
+
+Run the hooks before you push:
+
+```bash
+nix develop -c prek run -a
+```
+
+[Checks](../reference/checks.md) explains each one and how to fix a failure.
+
+To see the files that Flux would install, with fake values filled in, open `tests/render/output/rendered.yaml` after running:
+
+```bash
+nix develop -c tests/render/run.sh
+```
+
+When you add or change a check, plant a mistake for it in `tests/mistakes/run.sh`. That script proves that every check fails when it should:
+
+```bash
+nix develop -c tests/mistakes/run.sh
+```
 
 ## Test Cluster
 
@@ -143,19 +166,19 @@ This records the plugin in `.claude/settings.json`. Commit that file.
 The docs are built with [Zensical](https://zensical.org/) and organized by [Diataxis](https://diataxis.fr/). Preview the site locally:
 
 ```bash
-uvx zensical serve
+nix develop -c zensical serve
 ```
 
-Build the site to `site/`:
+Build the site to `site/`. This fails on a broken link:
 
 ```bash
-uvx zensical build --clean
+nix develop -c scripts/build-docs.sh
 ```
 
 `docs/llms.txt` is the docs index for LLMs, built from the `what` and `when` frontmatter of every page. Commit it after regenerating it:
 
 ```bash
-prek run -a llms-txt
+nix develop -c prek run -a llms-txt
 ```
 
 Follow [Documentation Rules](../reference/documentation-rules.md) before adding or changing docs.

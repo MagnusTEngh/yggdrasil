@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Proves that every check works: plants one mistake at a time in a copy of the
+# repo and checks that the check meant for it fails, for the right reason.
+#
+# Usage: nix develop -c tests/mistakes/run.sh
+#
+# Files that Git doesn't know yet are left out, so `git add` new ones first.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+# A stash commit holds changes that aren't committed, and is empty without any
+commit=$(git stash create)
+work=$(mktemp -d)
+copy=$work/copy
+trap 'git worktree remove --force "$copy"; rm -rf "$work"' EXIT
+git worktree add --quiet --detach "$copy" "${commit:-HEAD}"
+cd "$copy"
+planted_at=$(git rev-parse HEAD)
+
+sample=tests/cluster/sample/sample.yaml
+failures=0
+
+# expect <hook, or "docs" for the docs build> <text it must print> <what the mistake is>
+# Plant the mistake first. This checks it and then removes it.
+expect() {
+  local hook=$1 text=$2 mistake=$3
+  local command=(prek run --all-files "$hook")
+  [ "$hook" != docs ] || command=(scripts/build-docs.sh)
+  git add --all
+  if "${command[@]}" >"$work/log" 2>&1; then
+    echo "NOT CAUGHT  $hook: $mistake"
+  elif ! grep -qF -- "$text" "$work/log"; then
+    echo "WRONG ERROR $hook: $mistake (expected: $text)"
+    cat "$work/log"
+  else
+    echo "caught      $hook: $mistake"
+    text=
+  fi
+  [ -z "$text" ] || failures=$((failures + 1))
+  git reset --quiet --hard "$planted_at"
+}
+
+# --- Without a mistake everything passes, or the rest proves nothing ---
+
+if ! prek run --all-files >"$work/log" 2>&1; then
+  cat "$work/log"
+  echo "error: the hooks already fail without a planted mistake." >&2
+  exit 1
+fi
+if ! scripts/build-docs.sh >"$work/log" 2>&1; then
+  cat "$work/log"
+  echo "error: the docs build already fails without a planted mistake." >&2
+  exit 1
+fi
+
+# --- Docs ---
+
+echo '#No space after the hash' >>README.md
+expect markdownlint MD018 "a heading without a space"
+
+sed -i 's/^what: .*/what: Something else/' docs/reference/backups.md
+expect llms-txt "files were modified by this hook" "a page that changed without its index"
+
+echo '[A page](planted.md)' >>docs/reference/backups.md
+expect docs "page does not exist" "a link to a page that doesn't exist"
+
+# --- Nix ---
+
+echo '{ a  =  1; }' >planted.nix
+expect nixfmt "files were modified by this hook" "a badly formatted file"
+
+echo '{ a = if true == true then 1 else 2; }' >planted.nix
+expect statix "planted.nix" "an unneeded comparison"
+
+echo 'let unused = 1; in 2' >planted.nix
+expect deadnix "Unused let binding" "a value nobody uses"
+
+# --- Secrets. Split in two here, so that this file isn't a leak itself ---
+
+echo "token: ghp_""R7kQ2vXw9LmZ4tBn8YcH3dFs6JgP1aUe5TxV" >planted.yaml
+expect gitleaks "github-pat" "a secret about to be committed"
+
+echo "token: ghp_""R7kQ2vXw9LmZ4tBn8YcH3dFs6JgP1aUe5TxV" >planted.yaml
+git add planted.yaml
+git -c user.name=test -c user.email=test@example.com commit --quiet --no-verify -m "Add a secret"
+git rm --quiet planted.yaml
+git -c user.name=test -c user.email=test@example.com commit --quiet --no-verify -m "Remove it again"
+expect gitleaks "github-pat" "a secret that a later commit removed"
+
+# --- Rendering ---
+
+# shellcheck disable=SC2016 # Flux fills this in, not the shell
+sed -i 's/${domain}/${missing_value}/' "$sample"
+expect render 'variable not set (strict mode): "missing_value"' "a value that doesn't exist"
+
+sed -i 's/containerPort:/containerPrt:/' "$sample"
+expect render "'containerPrt' not allowed" "a misspelled setting"
+
+sed -i 's/^spec:$/spec: [/' "$sample"
+expect render "could not render everything" "a file that isn't valid YAML"
+
+sed -i 's/^kind: Service$/kind: Servce/' "$sample"
+expect render "Servce" "a kind that doesn't exist"
+
+for folder in apps infrastructure; do
+  mkdir -p "$folder/planted"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: planted\ndata: wrong\n' >"$folder/planted/planted.yaml"
+  expect render "ConfigMap/planted is invalid" "an invalid file in a new folder in $folder/"
+done
+
+[ "$failures" -eq 0 ] || {
+  echo "error: $failures mistakes were not caught as expected." >&2
+  exit 1
+}

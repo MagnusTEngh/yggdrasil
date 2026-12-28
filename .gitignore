@@ -226,3 +226,6 @@ __marimo__/
 
 # Results of a test cluster run
 /tests/cluster/output/
+
+# What the render check made
+/tests/render/output/

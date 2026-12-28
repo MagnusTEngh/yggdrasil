@@ -14,6 +14,14 @@
       ];
       forEachSystem = nixpkgs.lib.genAttrs systems;
 
+      # What GitHub releases call each system
+      releaseNames = {
+        x86_64-linux = "linux_amd64";
+        aarch64-linux = "linux_arm64";
+        x86_64-darwin = "darwin_amd64";
+        aarch64-darwin = "darwin_arm64";
+      };
+
       # nixpkgs is behind on talosctl, so take the official release.
       # Its version also decides the Talos and Kubernetes versions of the test cluster.
       talosctlVersion = "1.15.0";
@@ -48,12 +56,78 @@
           install -D -m 0755 ${binary} $out/bin/talosctl
         '';
 
+      # flate and flux-schema are not in nixpkgs, so take the official releases
+      flateVersion = "0.8.2";
+      flateHashes = {
+        x86_64-linux = "04ace7eae3a7f4ed3b3636ce08aeb5f5146866476501005c820efbde0656f2a1";
+        aarch64-linux = "f7397ec4f0bc5dd490619497338c04b0771a59814c875be104def7dc3c26e741";
+        x86_64-darwin = "1d7722dc35bbc735b33ba88a90ce2e4123c25d16f5083ea5c69eb009c9a16c24";
+        aarch64-darwin = "cc64c10e315d163066719a962e3284d946ea7c794f093cc06e47464c056429ab";
+      };
+      flate =
+        pkgs:
+        let
+          inherit (pkgs.stdenv.hostPlatform) system;
+          archive = pkgs.fetchurl {
+            url = "https://github.com/home-operations/flate/releases/download/v${flateVersion}/flate_${flateVersion}_${releaseNames.${system}}.tar.gz";
+            sha256 = flateHashes.${system};
+          };
+        in
+        pkgs.runCommand "flate-${flateVersion}" { } ''
+          tar -xzf ${archive} flate
+          install -D -m 0755 flate $out/bin/flate
+        '';
+
+      fluxSchemaVersion = "0.9.0";
+      fluxSchemaHashes = {
+        x86_64-linux = "104b764a53bcec30ec856a6a3efaecd13abf606099f0b057932027d755313cdb";
+        aarch64-linux = "9fd66772ccc834647f01228b71ff49fab3afe707e792f5ca0532f0d35f7697c6";
+        x86_64-darwin = "6463b8207b8bf802d1413a02699357d8fee6bf0a522cdff364d5f32db6c633de";
+        aarch64-darwin = "46d565350421303e476168580648903b677e58ccd3bf038ef180d2856e92642b";
+      };
+      fluxSchemaRelease =
+        pkgs: file: sha256:
+        pkgs.fetchurl {
+          url = "https://github.com/fluxcd/flux-schema/releases/download/v${fluxSchemaVersion}/flux-schema_${fluxSchemaVersion}_${file}.tar.gz";
+          inherit sha256;
+        };
+      fluxSchema =
+        pkgs:
+        let
+          inherit (pkgs.stdenv.hostPlatform) system;
+          archive = fluxSchemaRelease pkgs releaseNames.${system} fluxSchemaHashes.${system};
+        in
+        pkgs.runCommand "flux-schema-${fluxSchemaVersion}" { } ''
+          tar -xzf ${archive} flux-schema
+          install -D -m 0755 flux-schema $out/bin/flux-schema
+        '';
+      # flux-schema fetches its newest schemas from the internet unless it is given a folder,
+      # so take the ones that belong to the release
+      fluxSchemaCatalog =
+        pkgs:
+        let
+          source =
+            fluxSchemaRelease pkgs "source_code"
+              "e5b39e360cf11ba81c10aa906a77fc52e6ffd56e5a1e010d31e88c7808a3b1ed";
+        in
+        pkgs.runCommand "flux-schema-catalog-${fluxSchemaVersion}" { } ''
+          mkdir $out
+          tar -xzf ${source} --strip-components=2 -C $out catalog/latest
+        '';
+
       commonPackages =
         pkgs: with pkgs; [
           uv
           prek
           statix
           deadnix
+          markdownlint-cli
+          gitleaks
+          (python3.withPackages (python: [ python.pyyaml ]))
+          (flate pkgs)
+          (fluxSchema pkgs)
+          nixdoc
+          zensical
           (talosctl pkgs)
           kubectl
           fluxcd
@@ -93,6 +167,8 @@
             packages = commonPackages pkgs;
 
             # Environment variables
+            FLUX_SCHEMA_CATALOG = fluxSchemaCatalog pkgs;
+
             shellHook = ''
               echo "Welcome to Yggdrasil development environment!"
               echo "uv is available for Python package management"
