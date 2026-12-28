@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Starts a test cluster, lets Flux start from a fake admin repo and deploy the
-# sample from the commit being tested, and removes the cluster again. People,
-# agents and CI all use this.
+# Starts a test cluster, lets Flux start from a fake admin repo and install main,
+# switches it to the commit being tested like a merge would, and removes the
+# cluster again. People, agents and CI all use this.
 #
 # Usage: nix develop -c tests/cluster/run.sh
 #
@@ -46,6 +46,9 @@ repo_url=$(git -C "$here" remote get-url origin |
   fail "commit $commit is not pushed, so Flux cannot fetch it."
 [ -z "$(git -C "$here" status --porcelain)" ] ||
   echo "warning: uncommitted changes are not tested, only commit $commit"
+# The version of main that the commit builds on
+main_commit=$(git -C "$here" merge-base origin/main "$commit") ||
+  fail "cannot find where commit $commit left main. Run 'git fetch origin main' first."
 
 # --- Everything the cluster leaves on this machine goes in one folder ---
 
@@ -130,7 +133,7 @@ memory_recorder=$!
 trap clean_up EXIT
 trap 'exit 130' INT TERM
 
-echo "Testing commit $commit" | tee "$output/summary.txt"
+echo "Testing an update from main ($main_commit) to $commit" | tee "$output/summary.txt"
 
 # --- Talos with Cilium ---
 
@@ -156,24 +159,33 @@ finish_step
 
 start_step "Make the fake admin repo"
 admin_repo=$work/admin-repo
-cp -R "$here/admin-repo" "$admin_repo"
+git init -q -b main "$admin_repo"
 age-keygen -o "$work/cluster.agekey" 2>/dev/null
 ssh-keygen -q -t ed25519 -N '' -f "$work/login"
 ssh-keygen -q -t ed25519 -N '' -f "$work/server"
 
-grep -rlE 'ADMIN_REPO_URL|PUBLIC_REPO_URL|COMMIT_BEING_TESTED|CLUSTER_KEY' "$admin_repo" | xargs sed -i \
-  -e "s#ADMIN_REPO_URL#ssh://$(id -un)@$HOST:$ADMIN_REPO_PORT/admin-repo#" \
-  -e "s#PUBLIC_REPO_URL#$repo_url#" \
-  -e "s#COMMIT_BEING_TESTED#$commit#" \
-  -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
-(
-  cd "$admin_repo"
-  find infrastructure apps -name '*.yaml' -exec sops encrypt --in-place {} \;
-  ! grep -rnE 'example\.com|fake-value' . || fail "the fake admin repo has a value that is not encrypted."
-  git init -q -b main
-  git add .
-  git -c user.name=test -c user.email=test@example.com commit -q -m "Fake admin repo"
-)
+# Makes the fake admin repo look as it does in a commit of this repo, and
+# points Flux to that commit
+fill_admin_repo() {
+  local commit=$1
+  find "$admin_repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -r {} +
+  git -C "$here" archive "$commit" admin-repo | tar -x -C "$admin_repo" --strip-components=1
+  grep -rlE --exclude-dir=.git 'ADMIN_REPO_URL|PUBLIC_REPO_URL|COMMIT_BEING_TESTED|CLUSTER_KEY' "$admin_repo" |
+    xargs sed -i \
+      -e "s#ADMIN_REPO_URL#ssh://$(id -un)@$HOST:$ADMIN_REPO_PORT/admin-repo#" \
+      -e "s#PUBLIC_REPO_URL#$repo_url#" \
+      -e "s#COMMIT_BEING_TESTED#$commit#" \
+      -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
+  (
+    cd "$admin_repo"
+    find infrastructure apps -name '*.yaml' -exec sops encrypt --in-place {} \;
+    ! grep -rnE --exclude-dir=.git 'example\.com|fake-value' . ||
+      fail "the fake admin repo has a value that is not encrypted."
+    git add --all
+    git -c user.name=test -c user.email=test@example.com commit -q -m "Use $commit"
+  )
+}
+fill_admin_repo "$main_commit"
 
 # Serves only this repo, read-only, and only to the key that Flux gets
 cat >"$work/sshd_config" <<CONFIG
@@ -205,23 +217,47 @@ kubectl apply -f "$admin_repo/cluster/flux-instance.yaml"
 kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 finish_step
 
-# --- The sample, from the commit being tested ---
+# --- Install main ---
 
+# Waits until a Flux job has installed a commit and everything in it is ready
 wait_for_job() {
-  kubectl -n "$1" wait "kustomization/$2" --for=create --timeout=2m
-  kubectl -n "$1" wait "kustomization/$2" --for=condition=Ready --timeout=4m
+  local namespace=$1 job=$2 commit=$3 deadline=$((SECONDS + 240)) installed=
+  kubectl -n "$namespace" wait "kustomization/$job" --for=create --timeout=2m
+  until [[ $installed == *"$commit" ]]; do
+    [ "$SECONDS" -lt "$deadline" ] ||
+      fail "Flux job $namespace/$job did not install $commit. It is at ${installed:-nothing}."
+    sleep 2
+    installed=$(kubectl -n "$namespace" get kustomization "$job" -o jsonpath='{.status.lastAppliedRevision}')
+  done
+  kubectl -n "$namespace" wait "kustomization/$job" --for=condition=Ready --timeout=4m
 }
 
-start_step "Deploy the sample"
-for job in flux-system platform-values apps app-secrets; do
-  wait_for_job flux-system "$job"
-done
-wait_for_job sample sample
+# Waits until everything runs a commit of this repo
+wait_for_commit() {
+  local commit=$1 admin_commit job
+  admin_commit=$(git -C "$admin_repo" rev-parse HEAD)
+  for job in flux-system platform-values app-secrets; do
+    wait_for_job flux-system "$job" "$admin_commit"
+  done
+  wait_for_job flux-system apps "$commit"
+  wait_for_job sample sample "$commit"
+}
+
+start_step "Install main"
+wait_for_commit "$main_commit"
+finish_step
+
+# --- Switch to the commit being tested, as the real cluster does after a merge ---
+
+start_step "Switch to the tested commit"
+if [ "$commit" != "$main_commit" ]; then
+  fill_admin_repo "$commit"
+  flux reconcile source git flux-system
+fi
+wait_for_commit "$commit"
 finish_step
 
 start_step "Check the sample"
-revision=$(kubectl -n sample get kustomization sample -o jsonpath='{.status.lastAppliedRevision}')
-[[ $revision == *"$commit" ]] || fail "Flux deployed $revision instead of $commit"
 sample=/api/v1/namespaces/sample/services/sample:http/proxy
 answer=$(kubectl get --raw "$sample/")
 [[ $answer == *"Hello from sample.example.com"* ]] || fail "the sample gave an unexpected answer: $answer"
@@ -230,52 +266,9 @@ environment=$(kubectl get --raw "$sample/env")
   fail "the sample did not get its secret from the admin repo"
 finish_step
 
-# --- What must not work. The sample above is the allowed case for each. ---
+# --- What is allowed, and what is refused ---
 
-# Starts a copy of the sample's Flux job with one change, and expects it to
-# fail with a certain message
-expect_refusal() {
-  local what=$1 namespace=$2 change=$3 expected=$4 message
-  kubectl create --dry-run=client -o json -f - <<YAML |
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: refused
-  namespace: $namespace
-spec:
-  serviceAccountName: flux
-  interval: 10m
-  timeout: 1m
-  prune: true
-  path: ./tests/cluster/sample/app
-  sourceRef:
-    kind: GitRepository
-    name: yggdrasil
-YAML
-    kubectl patch --local -f - --type merge -p "$change" -o json | kubectl apply -f -
-  kubectl -n "$namespace" wait kustomization/refused --for=condition=Ready=False --timeout=2m ||
-    fail "$what was not refused"
-  message=$(kubectl -n "$namespace" get kustomization refused \
-    -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')
-  [[ $message =~ $expected ]] || fail "$what was refused for another reason: $message"
-  kubectl -n "$namespace" delete kustomization refused
-  echo "refused, as it should be: $what ($message)"
-}
-
-start_step "Check what is refused"
-expect_refusal "a missing value" sample \
-  '{"spec":{"postBuild":{"substituteStrategy":"Always"}}}' \
-  'domain'
-expect_refusal "the platform's values in an app's job" sample \
-  '{"spec":{"postBuild":{"substituteFrom":[{"kind":"Secret","name":"platform-values"}]}}}' \
-  'platform-values.*not found'
-expect_refusal "the admin repo in an app's job" sample \
-  '{"spec":{"sourceRef":{"name":"flux-system","namespace":"flux-system"}}}' \
-  'cross-namespace'
-
-job_can_read_secrets() {
-  kubectl auth can-i get secrets --as system:serviceaccount:sample:flux -n "$1" || true
-}
-[ "$(job_can_read_secrets sample)" = yes ] || fail "the sample's job cannot read its own secrets"
-[ "$(job_can_read_secrets flux-system 2>/dev/null)" = no ] || fail "the sample's job can read the platform's secrets"
+start_step "Check the access cases"
+# shellcheck source=tests/cluster/access-cases.sh
+source "$here/access-cases.sh"
 finish_step

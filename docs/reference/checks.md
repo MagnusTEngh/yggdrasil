@@ -5,7 +5,9 @@ when: a check failed on a pull request or on your computer, or you add or change
 
 # Checks
 
-These cheap checks run on every pull request, drafts included. They need no cluster and no secrets. Run the hooks yourself before you push:
+The cheap checks run on every pull request, drafts included. They need no cluster and no secrets. The test cluster runs once a pull request is ready for review. A pull request can only merge when **All checks** has passed on a branch that is up to date with `main`.
+
+Run the hooks yourself before you push:
 
 ```bash
 nix develop -c prek run -a
@@ -22,7 +24,10 @@ Open the failed job and read its log from the bottom.
 | **Hooks** | Every hook in the table below passed. | Find the hook marked `Failed` and look it up below. |
 | **Checks catch mistakes** | Every check still fails on a mistake planted for it. | See [A check doesn't catch its mistake](#a-check-doesnt-catch-its-mistake). |
 | **Docs build** | The docs site can be built and has no broken links. | Fix the page and line it names. Try it with `nix develop -c scripts/build-docs.sh`. |
-| **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped. | Fix the other job. If one was cancelled, run it again. |
+| **Test cluster needed** | It found out whether the test cluster has to run. Drafts and changes to only `docs/`, `research/` or Markdown files in the top folder don't need it. | Run it again. |
+| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, and everything that must be refused was refused. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed while installing `main`, tell the platform admin. |
+| **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped, except a test cluster that wasn't needed. | Fix the other job. If one was cancelled, run it again. |
+| **All cheap checks** | The same on a draft, without the test cluster. It doesn't allow merging. | Fix the other job. |
 
 ## Hooks
 

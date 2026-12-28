@@ -7,6 +7,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : What it means in this project.
 -->
 
+**Access case**
+: A test on the test cluster that something is refused where it should be, paired with the same thing where it is allowed.
+
 **Access group**
 : A named set of people who may open an app instance, such as "family". One person can be in several groups.
 
