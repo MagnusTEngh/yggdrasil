@@ -71,11 +71,11 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
 5. The script checks that the sample got its value and its secret, and then runs the access cases.
 
+The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
+
 ### Add an access case
 
 An access case proves that something is refused where it should be. All of them are in `tests/cluster/access-cases.sh`, and the top of that file explains how to add one. Each has an allowed command and a refused one, which should differ in one thing only. If the allowed one fails, so does the run, because then a refusal proves nothing.
-
-The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
 ### Start a run
 
