@@ -1,12 +1,5 @@
 # A tiny web app that shows Flux can deploy from this repo.
-# Flux fills in ${domain}, the way real values will come from the admin repo.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: sample
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
+# ${domain} and the secret come from the admin repo.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -32,6 +25,11 @@ spec:
           env:
             - name: PODINFO_UI_MESSAGE
               value: Hello from sample.${domain}
+            - name: FROM_ADMIN_REPO
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: FROM_ADMIN_REPO
           ports:
             - name: http
               containerPort: 9898

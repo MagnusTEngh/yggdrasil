@@ -1,0 +1,11 @@
+# Points Flux to the public repo. The real admin repo follows its main branch.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: yggdrasil
+  namespace: flux-system
+spec:
+  interval: 10m
+  url: PUBLIC_REPO_URL
+  ref:
+    commit: COMMIT_BEING_TESTED

@@ -18,7 +18,7 @@
 
 ## Explanation
 
-- [explanation/architecture.md](explanation/architecture.md): Purpose, high-level architecture and technology stack. Read when you need to know how the parts of the project fit together.
+- [explanation/architecture.md](explanation/architecture.md): How Flux starts from the admin repo, what each folder in both repos is for, and what an app's Flux job can reach. Read when you need to know how the parts of the project fit together, or where a file belongs.
 
 ## Reference
 

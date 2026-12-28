@@ -1,0 +1,22 @@
+# How Flux itself is set up. It is applied by hand once, and from then on Flux
+# keeps it as written here: https://fluxoperator.dev/docs/crd/fluxinstance/
+apiVersion: fluxcd.controlplane.io/v1
+kind: FluxInstance
+metadata:
+  name: flux
+  namespace: flux-system
+spec:
+  distribution:
+    version: "2.10.2"
+    registry: ghcr.io/fluxcd
+  components: [source-controller, kustomize-controller, helm-controller, notification-controller]
+  cluster:
+    # A Flux job uses only what is in its own namespace, and has no rights
+    # unless it names a service account
+    multitenant: true
+  sync:
+    kind: GitRepository
+    url: ADMIN_REPO_URL
+    ref: refs/heads/main
+    path: cluster
+    pullSecret: admin-repo-login

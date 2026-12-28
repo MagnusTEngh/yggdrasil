@@ -40,11 +40,11 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 
 ## Rendering failed
 
-The hook makes one Flux job for each folder in `infrastructure/` and `apps/`, and for the test cluster's sample. It fills in the values from `tests/render/fake-values.yaml`, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
+The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample. It also makes one Flux job for each folder in `infrastructure/` and `apps/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
 
 | What you see | What to do |
 | --- | --- |
-| `variable not set (strict mode): "name"` | A file uses `${name}`, but no such value exists. Fix a spelling mistake, or add a fake value to `tests/render/fake-values.yaml`. The platform admin must add the real one to the admin repo before merging. |
+| `variable not set (strict mode): "name"` | A file uses `${name}`, but no such value exists. Fix a spelling mistake, or add a fake value to `tests/cluster/admin-repo/infrastructure/platform-values.yaml`. The platform admin must add the real one to the admin repo before merging. |
 | `additional properties 'name' not allowed` | The setting is misspelled or in the wrong place. The line above it names the file's kind and name. |
 | `missing property 'name'` | Add the required setting. |
 | A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
