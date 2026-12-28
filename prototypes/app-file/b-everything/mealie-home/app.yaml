@@ -1,0 +1,47 @@
+owner: MagnusTEngh
+image:
+  name: ghcr.io/mealie-recipes/mealie
+  version: v3.33.0
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  sandbox: false
+  sandboxExceptionReason: Well-known image from the makers of Mealie
+web:
+  port: 9000
+  login: built-in
+  accessGroups: [family]
+limits:
+  memory: 1000Mi
+  memoryReserved: true
+  cpu: 1
+storage:
+  - path: /app/data
+    size: 5Gi
+database:
+  type: postgres
+  version: 17
+  memory: 256Mi
+  storage: 2Gi
+internet:
+  names: []
+  everything: true
+  everythingReason: People import recipes from any website
+backup:
+  choice: nightly
+  reason: ""
+  stopDuringBackup: true
+  secondCopy: false
+  restoreCheck: at least one row in recipes
+agentsMayReadLogs: false
+statisticsOnDashboard: true
+settings:
+  BASE_URL: $(APP_URL)
+  DB_ENGINE: postgres
+  POSTGRES_SERVER: $(DB_HOST)
+  POSTGRES_DB: $(DB_NAME)
+  POSTGRES_USER: $(DB_USER)
+  POSTGRES_PASSWORD: $(DB_PASSWORD)
+  OIDC_AUTH_ENABLED: "true"
+  OIDC_CONFIGURATION_URL: $(LOGIN_URL)
+  OIDC_CLIENT_ID: $(LOGIN_ID)
+  OIDC_CLIENT_SECRET: $(LOGIN_SECRET)
+secrets: []

@@ -1,0 +1,8 @@
+owner: friend-github-name
+image: ghcr.io/friend-github-name/hello-world:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+port: 8080
+memory: 128Mi
+cpu: 0.5
+access: [friends]
+backup:
+  none: It saves nothing

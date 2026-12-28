@@ -1,0 +1,131 @@
+{{- $n := .Release.Name }}
+{{- $v := .Values }}
+{{- if and (or $v.storage $v.database) (hasKey $v.backup "none") }}
+# NOTE for the reviewer: data is stored but not backed up: {{ $v.backup.none }}
+{{- end }}
+# NOTES: login={{ $v.login | default "page-in-front" }} groups={{ join "," $v.access }} backup={{ $v.backup | toJson }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $n }}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    yggdrasil/statistics: {{ $v.statistics | default false | quote }}
+    yggdrasil/agents-may-read-logs: {{ $v.agentsMayReadLogs | default false | quote }}
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+    yggdrasil/owner: {{ $v.owner }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: app, namespace: {{ $n }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: {{ $n }}}}
+  template:
+    metadata: {labels: {app: {{ $n }}}}
+    spec:
+      {{- if not $v.outsideSandbox }}
+      runtimeClassName: gvisor
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $v.user | default 10001 }}
+        fsGroup: {{ $v.user | default 10001 }}
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: {{ $v.image }}
+          ports: [{containerPort: {{ $v.port }}}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            limits: {memory: {{ $v.memory }}, cpu: {{ $v.cpu }}}
+            requests: {memory: {{ if $v.sharedMemory }}16Mi{{ else }}{{ $v.memory }}{{ end }}, cpu: 10m}
+          env:
+            - {name: APP_URL, value: "https://{{ $n }}.example.com"}
+            {{- if $v.database }}
+            {{- range $env, $key := dict "DB_HOST" "host" "DB_NAME" "dbname" "DB_USER" "username" "DB_PASSWORD" "password" }}
+            - {name: {{ $env }}, valueFrom: {secretKeyRef: {name: db-app, key: {{ $key }}}}}
+            {{- end }}
+            {{- end }}
+            {{- if eq ($v.login | default "") "built-in" }}
+            {{- range $env, $key := dict "LOGIN_URL" "url" "LOGIN_ID" "id" "LOGIN_SECRET" "secret" }}
+            - {name: {{ $env }}, valueFrom: {secretKeyRef: {name: login, key: {{ $key }}}}}
+            {{- end }}
+            {{- end }}
+            {{- range $v.secrets }}
+            - {name: {{ . }}, valueFrom: {secretKeyRef: {name: app, key: {{ . }}}}}
+            {{- end }}
+            {{- range $k, $s := $v.settings }}
+            - {name: {{ $k }}, value: {{ $s | quote }}}
+            {{- end }}
+          volumeMounts:
+            {{- range $path, $size := $v.storage }}
+            - {name: {{ $path | trimPrefix "/" | replace "/" "-" | lower }}, mountPath: {{ $path }}}
+            {{- end }}
+      volumes:
+        {{- range $path, $size := $v.storage }}
+        - {name: {{ $path | trimPrefix "/" | replace "/" "-" | lower }}, persistentVolumeClaim: {claimName: {{ $path | trimPrefix "/" | replace "/" "-" | lower }}}}
+        {{- end }}
+{{- range $path, $size := $v.storage }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: {{ $path | trimPrefix "/" | replace "/" "-" | lower }}, namespace: {{ $n }}}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: {{ $size }}}}
+{{- end }}
+{{- with $v.database }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: db, namespace: {{ $n }}}
+spec:
+  instances: 1
+  imageCatalogRef: {apiGroup: postgresql.cnpg.io, kind: ClusterImageCatalog, name: postgres, major: {{ .postgres }}}
+  resources: {limits: {memory: {{ .memory }}}, requests: {memory: {{ .memory }}}}
+  storage: {size: {{ .storage }}}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: app, namespace: {{ $n }}}
+spec:
+  selector: {app: {{ $n }}}
+  ports: [{port: 80, targetPort: {{ $v.port }}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: app, namespace: {{ $n }}}
+spec:
+  parentRefs: [{name: shared-entrance, namespace: gateway}]
+  hostnames: ["{{ $n }}.example.com"]
+  rules: [{backendRefs: [{name: app, port: 80}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: app, namespace: {{ $n }}}
+spec:
+  endpointSelector: {matchLabels: {app: {{ $n }}}}
+  ingress:
+    - fromEntities: [ingress]
+  egress:
+    - toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns}}]
+      toPorts: [{ports: [{port: "53"}], rules: {dns: [{matchPattern: "*"}]}}]
+    {{- if $v.database }}
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: db}}]
+    {{- end }}
+    {{- if kindIs "map" $v.internet }}
+    - toCIDRSet: [{cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]}]
+    {{- else if $v.internet }}
+    - toFQDNs:
+        {{- range $v.internet }}
+        - matchName: {{ . }}
+        {{- end }}
+      toPorts: [{ports: [{port: "443"}]}]
+    {{- end }}
