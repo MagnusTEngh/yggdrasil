@@ -155,6 +155,8 @@ start_cluster() {
   # Works once Talos is installed and has restarted
   retry 420 talosctl --nodes "$NODE" --endpoints "$NODE" bootstrap
   retry 60 talosctl --nodes "$NODE" --endpoints "$NODE" kubeconfig --force "$KUBECONFIG"
+  # Without a node, Cilium already counts as rolled out
+  retry 180 kubectl get "node/$MACHINE"
   retry 180 kubectl -n kube-system get daemonset/cilium
   kubectl -n kube-system rollout status daemonset/cilium --timeout=5m
   kubectl wait "node/$MACHINE" --for=condition=Ready --timeout=3m
