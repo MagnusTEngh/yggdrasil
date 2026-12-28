@@ -50,7 +50,7 @@ The machine gets the labels `yggdrasil/availability` and `yggdrasil/cost`.
 | Talos settings for one role | `nodes/shared/control-plane.yaml` or `nodes/shared/worker.yaml` |
 | Addresses and secrets | `nodes/` in the admin repo |
 
-Addresses in this repo's `nodes/` folder fail the checks.
+The checks fail if an IP or MAC address, or any other kind of file, is in this repo's `nodes/` folder.
 
 The folder with private values holds three files. Each may be encrypted with sops, and is then decrypted while the command runs:
 
@@ -81,5 +81,5 @@ This writes `<name>.yaml`, which is ready for `talosctl apply-config`, and `talo
 The `node-table` hook writes the table on every commit, and the check on pull requests fails if the table and the files differ. To update it by hand:
 
 ```bash
-prek run -a node-table
+nix develop -c prek run -a node-table
 ```

@@ -37,9 +37,15 @@ PATTERNS = {
     # Not /dev/disk/by-id/, because those names contain serial numbers
     "installDisk": r"/dev/[a-z0-9]+",
 }
+SHARED_NAMES = ("all", *CHOICES["role"])
 OPTIONS = {*NUMBERS, *CHOICES, *PATTERNS}
 
-MAC = re.compile(r"\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b", re.IGNORECASE)
+IPV4 = re.compile(r"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?!\.?\d)")
+# Written as 00:00:5e:00:53:01, 0000.5e00.5301 or 00005e005301
+MAC = re.compile(
+    r"\b([0-9a-f]{2}([:-][0-9a-f]{2}){5}|[0-9a-f]{4}(\.[0-9a-f]{4}){2}|[0-9a-f]{12})\b",
+    re.IGNORECASE,
+)
 
 
 class Problem(Exception):
@@ -51,12 +57,13 @@ class Problem(Exception):
 
 def find_addresses(text: str) -> list[str]:
     """Return the IP and MAC addresses in a text."""
-    found = [match[0] for match in MAC.finditer(text)]
-    for word in re.findall(r"[0-9a-fA-F:.]+", text):
-        try:
-            found.append(str(ipaddress.ip_address(word.strip("."))))
-        except ValueError:
-            continue
+    found = [match[0] for pattern in (IPV4, MAC) for match in pattern.finditer(text)]
+    for word in re.findall(r"[0-9a-f:.]*:[0-9a-f:.]*", text, re.IGNORECASE):
+        for candidate in {word, word.strip(":."), word.rstrip(":."), word.lstrip(":.")}:
+            try:
+                found.append(str(ipaddress.IPv6Address(candidate)))
+            except ValueError:
+                continue
     return found
 
 
@@ -110,8 +117,14 @@ def labels(machine: dict) -> dict[str, str]:
 
 def build_table(folder: Path) -> str:
     """Return the page with the node table."""
-    for path in sorted(folder.glob("shared/*.yaml")):
-        read_public(path)
+    shared = [folder / "shared" / f"{name}.yaml" for name in SHARED_NAMES]
+    for path in sorted(folder.rglob("*")):
+        if path in shared:
+            read_public(path)
+        elif path.name == ".DS_Store":
+            continue  # macOS makes these, and Git ignores them
+        elif path.is_file() and (path.parent != folder or path.suffix != ".yaml"):
+            raise Problem(f"{path}: only machine files and shared settings belong here")
     machines = [read_machine(path) for path in sorted(folder.glob("*.yaml"))]
     if machines:
         rows = [
@@ -169,15 +182,11 @@ def read_private(path: Path) -> str:
 
 
 def check_labels(config: str, machine: dict) -> None:
-    """Refuse settings with cost or availability labels from another file."""
-    found = {}
-    for document in yaml.safe_load_all(config):
-        document = document or {}
-        found |= document.get("labels") or {}
-        found |= (document.get("machine") or {}).get("nodeLabels") or {}
-    ours = {key: value for key, value in found.items() if key.startswith(LABEL_PREFIX)}
-    if ours != labels(machine):
-        raise Problem(f"{LABEL_PREFIX} labels may only come from the machine file")
+    """Refuse settings that mention the machine file's labels a second time."""
+    for label in labels(machine):
+        # Also finds them in kubelet arguments and the older nodeLabels
+        if config.count(label) != 1:
+            raise Problem(f"the label {label} may only come from the machine file")
 
 
 def settings(path: Path, private: Path, patches: list[Path], output: Path) -> None:
@@ -185,14 +194,12 @@ def settings(path: Path, private: Path, patches: list[Path], output: Path) -> No
     machine = read_machine(path)
     role = machine["role"]
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-    in_git = subprocess.run(
-        ["git", "-C", output, "rev-parse"], capture_output=True, check=False
-    )
-    if in_git.returncode == 0:
+    folders = (output.resolve(), *output.resolve().parents)
+    if any((folder / ".git").exists() for folder in folders):
         raise Problem(f"{output} is in a Git repo, but the result contains secrets")
 
     shared = [SHARED / f"{name}.yaml" for name in ("all", role)]
-    own = [
+    machine_patches = [
         {
             "apiVersion": "v1alpha1",
             "kind": "HostnameConfig",
@@ -214,7 +221,7 @@ def settings(path: Path, private: Path, patches: list[Path], output: Path) -> No
         texts = [read_public(file) for file in shared if file.is_file()]
         texts += [file.read_text(encoding="utf-8") for file in patches]
         texts.append(read_private(private / path.name))
-        texts.append(yaml.safe_dump_all(own))
+        texts.append(yaml.safe_dump_all(machine_patches))
         arguments = []
         for number, text in enumerate(texts):
             patch = work / f"patch-{number}.yaml"

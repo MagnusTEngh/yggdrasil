@@ -56,7 +56,18 @@ class MachineFile(TestCase):
 
     def test_addresses(self):
         text = yaml.safe_dump(MACHINE)
-        for address in ("192.0.2.7", "192.0.2.0/24", "2001:db8::7", "00:00:5e:00:53:01"):
+        for address in (
+            "192.0.2.7",
+            "192.0.2.0/24",
+            "https://192.0.2.7:6443",
+            "ip:192.0.2.7.",
+            "2001:db8::7",
+            "https://[2001:db8::7]:6443",
+            "ip:2001:db8::7",
+            "00:00:5e:00:53:01",
+            "0000.5e00.5301",
+            "00005e005301",
+        ):
             with self.subTest(address):
                 self.refuse("contains an address", f"{text}# at {address}\n")
 
@@ -73,6 +84,13 @@ class Table(TestCase):
         self.write("nodes/shared/all.yaml", "address: 192.0.2.7")
         with self.assertRaisesRegex(nodes.Problem, "contains an address"):
             nodes.build_table(self.folder / "nodes")
+
+    def test_other_files(self):
+        for name in ("box.yml", "notes.txt", "shared/workers.yaml", "more/box.yaml"):
+            path = self.write(f"nodes/{name}", MACHINE)
+            with self.subTest(name), self.assertRaisesRegex(nodes.Problem, "only machine files"):
+                nodes.build_table(self.folder / "nodes")
+            path.unlink()
 
 
 class Settings(TestCase):
@@ -125,10 +143,17 @@ class Settings(TestCase):
         )
 
     def test_labels_from_another_file(self):
-        old_style = {"machine": {"nodeLabels": {"yggdrasil/other": "x"}}}
-        for patch in (self.node_config(labels={"yggdrasil/other": "x"}), old_style):
-            with self.subTest(patch), self.assertRaises(nodes.Problem):
-                self.write("private/box.yaml", patch)
+        label = "yggdrasil/cost"
+        self.write("private/box.yaml", self.node_config(labels={label: "high"}))
+        self.assertEqual(self.make(MACHINE)["KubeNodeConfig"]["labels"][label], "low")
+
+        kubelet = {"apiVersion": "v1alpha1", "kind": "KubeletConfig"}
+        for patch in (
+            self.node_config(annotations={label: "high"}),
+            kubelet | {"extraArgs": {"node-labels": f"{label}=high"}},
+        ):
+            self.write("private/box.yaml", patch)
+            with self.subTest(patch), self.assertRaisesRegex(nodes.Problem, "may only come from"):
                 self.make(MACHINE)
 
     def test_encrypted_files(self):
