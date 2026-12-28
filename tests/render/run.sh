@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders everything Flux would install from this repo, with fake values, and
-# checks the result. It needs no cluster. People, agents and CI all use this.
+# checks the result, also against the platform's rules. It needs no cluster. People, agents and CI all use this.
 #
 # Usage: nix develop -c tests/render/run.sh
 #
@@ -17,7 +17,7 @@ fail() {
   exit 1
 }
 
-for tool in flate flux flux-schema helm talosctl; do
+for tool in curl flate flux flux-schema helm kyverno talosctl; do
   command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
 done
 
@@ -127,7 +127,15 @@ operator_version=$(sed -n 's/^FLUX_OPERATOR_VERSION=//p' tests/cluster/run.sh)
 helm template flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
   --version "$operator_version" --include-crds >"$work/flux-operator.yaml" ||
   fail "could not download the Flux Operator's chart, see above."
-flux-schema extract crd "$work/flux.yaml" "$work/flux-operator.yaml" --output-dir "$output/schemas" >/dev/null
+# Cilium brings its own kinds when it starts
+cilium_version=$(sed -n 's/^CILIUM_VERSION=//p' tests/cluster/run.sh)
+for kind in ciliumnetworkpolicies ciliumclusterwidenetworkpolicies; do
+  echo ---
+  curl --fail --silent --show-error --location --retry 3 \
+    "https://raw.githubusercontent.com/cilium/cilium/v$cilium_version/pkg/k8s/apis/cilium.io/client/crds/v2/$kind.yaml"
+done >"$work/cilium.yaml" || fail "could not download Cilium's kinds, see above."
+flux-schema extract crd "$work/flux.yaml" "$work/flux-operator.yaml" "$work/cilium.yaml" \
+  --output-dir "$output/schemas" >/dev/null
 
 flux-schema validate "$output/rendered.yaml" \
   --schema-location "$output/schemas" --schema-location "$FLUX_SCHEMA_CATALOG" |
@@ -136,3 +144,7 @@ flux-schema validate "$output/rendered.yaml" \
 
 # flux-schema also passes when it was given nothing
 grep -q 'Valid: [1-9]' "$output/result.txt" || fail "nothing was rendered, so nothing was checked."
+
+# --- Ask whether the cluster would refuse any of it ---
+
+tests/rules/run.py "$output/rendered.yaml" || fail "the platform's rules refuse some rendered files, see above."

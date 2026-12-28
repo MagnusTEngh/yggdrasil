@@ -1,0 +1,50 @@
+# What apps can reach on the network. Anything not allowed here is refused, and
+# nothing can allow what is under egressDeny.
+# https://docs.cilium.io/en/stable/security/policy/
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: keep-apart
+spec:
+  # Everywhere except in these platform parts. A new space is covered by itself.
+  # refuse-unsafe.yaml has the same list.
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: NotIn
+        values: [kube-system, flux-system]
+      # Cilium's own health check has no namespace
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
+  # Nobody gets in. Kubernetes itself always can, to see whether an app is ready.
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+    # The internet, until apps can list the names they need
+    - toCIDR:
+        - 0.0.0.0/0
+  egressDeny:
+    # The machines and the cluster's controls
+    - toEntities:
+        - host
+        - remote-node
+        - kube-apiserver
+    # The home network: every address that isn't on the internet
+    # https://www.iana.org/assignments/iana-ipv4-special-registry/
+    - toCIDR:
+        - 0.0.0.0/8
+        - 10.0.0.0/8
+        - 100.64.0.0/10 # Tailscale
+        - 127.0.0.0/8
+        - 169.254.0.0/16
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 224.0.0.0/3

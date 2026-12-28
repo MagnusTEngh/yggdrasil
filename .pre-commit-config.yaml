@@ -64,12 +64,21 @@ repos:
         pass_filenames: false
         groups: [cluster]
 
-      # Everything Flux would install
+      # Only examples. The render hook looks at the real files.
+      - id: rule-examples
+        name: Examples of What Is Refused
+        entry: tests/rules/run.py
+        language: system
+        files: ^(infrastructure/apps|tests/rules)/
+        pass_filenames: false
+        groups: [cluster]
+
+      # Everything Flux would install, and whether the cluster would refuse it
       - id: render
         name: Render with Fake Values
         entry: tests/render/run.sh
         language: script
-        files: ^(apps|infrastructure|tests/(cluster|render))/
+        files: ^(apps|infrastructure|tests/(cluster|render|rules))/
         pass_filenames: false
         groups: [cluster]
 

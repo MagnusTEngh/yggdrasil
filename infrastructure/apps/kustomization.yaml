@@ -4,3 +4,5 @@ kind: Kustomization
 resources:
   - find-apps.yaml
   - run-apps.yaml
+  - refuse-unsafe.yaml
+  - keep-apart.yaml

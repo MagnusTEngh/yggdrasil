@@ -5,8 +5,8 @@ when: you want to add an app, review one, or need to know what an app may do and
 
 # Rules for Apps
 
-!!! warning "Not built yet"
-    Yggdrasil is still being planned. This page describes what has been decided. [App File](app-file.md) says which options already work.
+!!! warning "Only runs on the test cluster so far"
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. The sandbox, storage, databases, backups and internet names aren't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -45,17 +45,32 @@ An app with shared memory reserves less than its limit. It fits more easily, but
 
 ## Internet access
 
-An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason. The home network, other apps and the cluster's controls are always closed.
+An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason.
+
+Listing names isn't built yet. Until it is, every app can reach the whole internet.
+
+These are always closed, and no option opens them:
+
+- other apps
+- the cluster's controls and the machine
+- the home network and Tailscale
 
 ## What is refused
 
-The checks on the pull request, and the cluster itself, refuse an app that:
+The checks on the pull request, and the cluster itself, refuse an app that breaks one of these rules. The app file already takes care of all of them except the limits, the user and the image. They matter most for an app whose Kubernetes files are written by hand, such as a game server.
 
-- runs as root or asks for special privileges
-- reads the machine's own files or uses its network directly
-- has no limits, or an image without an exact version
+| Refused | What is allowed |
+| --- | --- |
+| Running as root | Any other user |
+| Special privileges, such as `privileged`, added capabilities or a turned off `seccompProfile` | None |
+| The machine's files, and folders on the home network | The app's own volumes, settings and secrets |
+| The machine's network, ports or processes | The app's own network |
+| No memory limit or no CPU limit | Both, on every container |
+| An image without an exact version | An image that ends with its fingerprint, `@sha256:…` |
 
-The checks also refuse an app without an app owner, backup choice or access groups.
+An app file is also refused, by both, without an app owner, a backup choice or access groups. For an app written by hand, the platform admin looks at those.
+
+The cluster leaves only the platform parts alone that need more than an app may have. They are listed by name in `infrastructure/apps/refuse-unsafe.yaml`.
 
 ## Help when something fails
 

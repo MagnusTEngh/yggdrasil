@@ -77,6 +77,17 @@ Each app has its own namespace, with its own Flux job and its own copy of what i
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
 
+## What keeps apps apart
+
+Two files in `infrastructure/apps/` apply to every namespace, also a new one and one for an app without an app file:
+
+- **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. What already runs when a rule is added keeps running until it is changed.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and nobody can connect to it. A file in the app's own namespace can't open the machine, the cluster's controls or the home network.
+
+Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
+
+Both files name the platform parts that they leave alone, now `kube-system` and `flux-system`. Add a platform part only if it can't work otherwise, and to both files. No app may have that name, so `find-apps.yaml` must refuse it too.
+
 ## Technology Stack
 
 | Area | Technology | Purpose |
