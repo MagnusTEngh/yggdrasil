@@ -5,7 +5,6 @@
 #
 # Usage: nix develop -c tests/cluster/run.sh
 #
-# The commit must be pushed, because Flux fetches it from the repo's origin.
 # Results are written to tests/cluster/output/. See docs/how-to/development.md.
 set -euo pipefail
 
@@ -20,6 +19,7 @@ MACHINE=test-node
 # This machine's address, as seen from the cluster
 HOST=10.5.0.1
 ADMIN_REPO_PORT=2222
+PUBLIC_REPO_PORT=8080
 
 here=$(cd "$(dirname "$0")" && pwd)
 output=$here/output
@@ -40,11 +40,6 @@ done
 [ -e /dev/kvm ] || fail "/dev/kvm is missing, so this machine cannot run virtual machines."
 
 commit=$(git -C "$here" rev-parse HEAD)
-# Flux needs an https address without a login, whatever origin looks like
-repo_url=$(git -C "$here" remote get-url origin |
-  sed -E 's#^(ssh://)?git@([^:/]+)[:/]#https://\2/#; s#^https://[^/@]+@#https://#')
-[ -n "$(git -C "$here" branch --remotes --contains "$commit")" ] ||
-  fail "commit $commit is not pushed, so Flux cannot fetch it."
 [ -z "$(git -C "$here" status --porcelain)" ] ||
   echo "warning: uncommitted changes are not tested, only commit $commit"
 # The version of main that the commit builds on
@@ -125,6 +120,7 @@ clean_up() {
   fi
   kill "$memory_recorder" 2>/dev/null
   [ -z "$admin_repo_server" ] || kill "$admin_repo_server" 2>/dev/null
+  [ -z "$public_repo_server" ] || kill "$public_repo_server" 2>/dev/null
   echo "Peak memory in use on this machine: $(sort -n "$work/memory" | tail -n 1) MB" | tee -a "$output/summary.txt"
   start_step "Remove the cluster"
   if talos_root talosctl cluster destroy --name "$CLUSTER" --force; then
@@ -140,6 +136,7 @@ clean_up() {
 
 start_step "Prepare"
 admin_repo_server=
+public_repo_server=
 record_memory &
 memory_recorder=$!
 trap clean_up EXIT
@@ -205,11 +202,7 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/server"
 # Makes the fake admin repo look as it does in a commit of this repo, and
 # points Flux to that commit
 fill_admin_repo() {
-  local version=$1 pull_request ref="commit: $1"
-  # Flux finds a commit only on a branch. GitHub's merge of a pull request into
-  # main isn't on one, but has a name such as refs/pull/1/merge.
-  pull_request=$(git -C "$here" for-each-ref --points-at "$version" --format='%(refname:lstrip=2)' 'refs/remotes/pull/*/merge')
-  [ -z "$pull_request" ] || ref="name: refs/$pull_request"
+  local version=$1
   find "$admin_repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -r {} +
   git -C "$here" archive "$version" admin-repo | tar -x -C "$admin_repo" --strip-components=1
   # The cluster never reads these, and here they are not encrypted
@@ -217,8 +210,8 @@ fill_admin_repo() {
   grep -rlE --exclude-dir=.git 'ADMIN_REPO_URL|PUBLIC_REPO_URL|COMMIT_BEING_TESTED|CLUSTER_KEY' "$admin_repo" |
     xargs sed -i \
       -e "s#ADMIN_REPO_URL#ssh://$(id -un)@$HOST:$ADMIN_REPO_PORT/admin-repo#" \
-      -e "s#PUBLIC_REPO_URL#$repo_url#" \
-      -e "s#commit: COMMIT_BEING_TESTED#$ref#" \
+      -e "s#PUBLIC_REPO_URL#http://$HOST:$PUBLIC_REPO_PORT/yggdrasil#" \
+      -e "s#COMMIT_BEING_TESTED#$version#" \
       -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
   (
     cd "$admin_repo"
@@ -245,6 +238,19 @@ ForceCommand $(command -v git) upload-pack $admin_repo
 CONFIG
 "$(command -v sshd)" -D -e -f "$work/sshd_config" 2>"$output/admin-repo-server.log" &
 admin_repo_server=$!
+finish_step
+
+# --- This repo, with main and the commit being tested ---
+
+# Served from here, because Flux fetches a commit only if it is on a branch, and
+# GitHub's merge of a pull request into main is not on one.
+start_step "Serve this repo"
+public_repo=$work/public-repo
+git init -q --bare -b main "$public_repo"
+git -C "$here" push -q --no-verify "$public_repo" \
+  "$main_commit:refs/heads/main" "$commit:refs/heads/being-tested"
+"$here/serve-repo.py" "$HOST" "$PUBLIC_REPO_PORT" "$public_repo" 2>"$output/public-repo-server.log" &
+public_repo_server=$!
 finish_step
 
 # --- Flux ---
