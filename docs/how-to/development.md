@@ -61,24 +61,33 @@ nix develop -c tests/mistakes/run.sh
 
 `tests/cluster/run.sh` starts a one-node Talos cluster with Cilium and Flux, and removes everything afterwards. It uses only fake values, such as `example.com`.
 
+It installs `main` first and then switches to the commit being tested, because the real cluster also updates from `main`. The machine is the exception: Talos with its settings, Cilium and the Flux Operator start as they are in the commit being tested.
+
 Flux starts the same way as on the real cluster, [from an admin repo](../explanation/architecture.md#how-flux-starts):
 
-1. The script copies the fake admin repo in `tests/cluster/admin-repo/`, fills in the names in capitals, such as `COMMIT_BEING_TESTED`, and encrypts its values with a key made for this run.
-2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read.
-3. Flux starts from that repo, which points it to the commit being tested here and the sample in `tests/cluster/sample/`.
-4. The script checks that the sample got its value and its secret. Then it checks that Flux refuses a missing value, and that the sample's Flux job can't use the platform's values or the admin repo.
+1. The script copies the fake admin repo in `tests/cluster/admin-repo/`, as it is on `main`, fills in the names in capitals, such as `COMMIT_BEING_TESTED`, and encrypts its values with a key made for this run.
+2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read. It also serves this repo from there, because Flux can't fetch GitHub's merge of a pull request into `main`.
+3. Flux starts from that repo, which points it to `main` here and the sample in `tests/cluster/sample/`.
+4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
+5. The script checks that the sample got its value and its secret, and then runs the access cases.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
+### Add an access case
+
+An access case proves that something is refused where it should be. All of them are in `tests/cluster/access-cases.sh`, and the top of that file explains how to add one. Each has an allowed command and a refused one, which should differ in one thing only. If the allowed one fails, so does the run, because then a refusal proves nothing.
+
 ### Start a run
 
-Push your branch first, because Flux fetches the commit from GitHub. Then open [Test Cluster](https://github.com/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml), choose **Run workflow** and pick the branch. Or start it from a terminal:
+A run starts by itself when a pull request into `main` is ready for review, and again on every push to it. It is skipped if only `docs/`, `research/` or Markdown files in the top folder changed.
+
+To try a draft, push your branch and wait until the cheap checks pass. Then open [Test Cluster](https://github.com/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml), choose **Run workflow** and pick the branch. Or start it from a terminal:
 
 ```bash
 gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches -f ref=<branch>
 ```
 
-A run takes about four minutes. Its page shows how long each step took and the most memory in use.
+A run takes about five minutes. Its page shows how long each step took and the most memory in use.
 
 GitHub's runners are the only supported place for now. The script should also work on a Linux computer with `/dev/kvm`, `sudo`, QEMU and about 10 GB of free memory:
 
@@ -88,17 +97,17 @@ nix develop -c tests/cluster/run.sh
 
 ### Read a failed run
 
-1. Find the run and its number:
+1. Find the run and its number. It is called "Checks" if it started by itself, and "Test Cluster" if someone started it:
 
     ```bash
-    gh api 'repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/runs?branch=<branch>' \
-      --jq '.workflow_runs[] | [.id, .status, .conclusion, .head_sha] | @tsv'
+    gh api 'repos/MagnusTEngh/yggdrasil/actions/runs?branch=<branch>' \
+      --jq '.workflow_runs[] | [.id, .name, .status, .conclusion, .head_sha] | @tsv'
     ```
 
-2. Read the log. The line starting with `FAILED during` names the step, and the pods, Flux's status and the latest events follow it:
+2. Read the log. The line starting with `FAILED during` names the step, and the pods, Flux's status and the latest events follow it. If it failed during `Install main`, the sample from `main` did not come up. Unless you changed the test cluster itself, the cause is not in your change:
 
     ```bash
-    job=$(gh api repos/MagnusTEngh/yggdrasil/actions/runs/<run>/jobs --jq '.jobs[0].id')
+    job=$(gh api repos/MagnusTEngh/yggdrasil/actions/runs/<run>/jobs --jq '.jobs[] | select(.name | endswith("Test Cluster")).id')
     gh api "repos/MagnusTEngh/yggdrasil/actions/jobs/$job/logs"
     ```
 
@@ -115,6 +124,7 @@ nix develop -c tests/cluster/run.sh
 | `state.txt` | Pods, Flux's status and the latest events, as in the log |
 | `flux.log` | Logs from Flux |
 | `admin-repo-server.log` | Whether Flux could log in to the fake admin repo |
+| `public-repo-server.log` | What Flux fetched from the copy of this repo |
 | `kubernetes/` | Every pod's log and description, one folder per namespace |
 | `talos-support.zip` | Logs and state from Talos |
 | `yggdrasil-test-*.log` | What the machine printed while starting |
