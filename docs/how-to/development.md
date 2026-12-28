@@ -27,7 +27,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Serving the fake admin repo | `openssh` |
 | GitHub | `gh` |
 
-`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Renovate](#renovate) updates them.
+`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Renovate](#renovate) updates all of these except `flake.lock`.
 
 Nix tools:
 
@@ -151,7 +151,7 @@ nix develop -c tests/nodes/test_nodes.py
 
 ## Renovate
 
-`.github/renovate.json` decides [which updates there are and which merge by themselves](../reference/updates.md). The tests run Renovate on this repo and on made-up releases, and take a few seconds:
+`.github/renovate.json` decides [which updates there are and which merge by themselves](../reference/updates.md). The tests run Renovate on this repo and on made-up releases, and take a few seconds. The last line is `OK`:
 
 ```bash
 nix develop -c tests/renovate/test_renovate.py

@@ -170,7 +170,7 @@ class Proposes(unittest.TestCase):
         }
         releases = {f"example/{name}": found for name, found in apps.items()}
         releases = {name: [release("1.0.0", 90), *found] for name, found in releases.items()}
-        for name in ("siderolabs/talos", "kubernetes/kubernetes", "example/tool"):
+        for name in ("siderolabs/talos", "example/tool"):
             releases[name] = [release("v1.0.0", 90), release("v1.1.0", 8)]
         releases["kubernetes/kubernetes"] = [
             release(version, 8) for version in ("v1.0.0", "v1.0.3", "v1.1.0", "v1.2.0")
@@ -229,7 +229,7 @@ class Proposes(unittest.TestCase):
             self.updates["infrastructure/database/database.yaml"], {("1.1.0", "renovate/example-database-1.x")}
         )
 
-    def test_talos_and_kubernetes_are_assigned(self):
+    def test_talos_is_assigned(self):
         # The version and its checksum go together, and other tools stay apart
         self.assertEqual(
             self.updates["flake.nix"],
@@ -241,9 +241,14 @@ class Proposes(unittest.TestCase):
             },
         )
 
-    def test_talos_and_kubernetes_skip_no_minor_version(self):
+    def test_kubernetes_is_assigned_and_skips_no_minor_version(self):
         self.assertEqual(
-            {version for version, _ in self.updates["nodes/shared/versions.yaml"]}, {"1.0.3", "1.1.0", "1.2.0"}
+            self.updates["nodes/shared/versions.yaml"],
+            {
+                ("1.0.3", "assigned/kubernetes-kubernetes-1.0.x"),
+                ("1.1.0", "assigned/kubernetes-kubernetes-1.1.x"),
+                ("1.2.0", "assigned/kubernetes-kubernetes-1.2.x"),
+            },
         )
 
     def test_the_example_in_the_docs_changes_with_the_test_app(self):

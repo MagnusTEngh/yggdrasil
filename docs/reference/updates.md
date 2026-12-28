@@ -19,6 +19,7 @@ when: you own an app, choose an image, or review an update from Renovate
 | Any app update without a known release date | The platform admin |
 | The same version of an app with a new fingerprint, because its makers built it again | The platform admin |
 | Every platform part, such as Talos, Kubernetes, Flux, the network or a database | The platform admin |
+| Everything else, such as the tools for the checks | The platform admin |
 
 A version that starts with 0, such as 0.1.0 to 0.2.0, counts as a minor update too, although its makers may change anything in it.
 
