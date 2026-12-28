@@ -1,9 +1,9 @@
 name: Docs
 
+# Pull requests build the docs in checks.yml
 on:
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: read
@@ -13,25 +13,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Nix API fragment
-        if: always()
-        run: |
-          mkdir -p .generated
-          nix run nixpkgs#nixdoc -- --file flake.nix --category "" --description "" --prefix "" --anchor-prefix "" > .generated/api-nix.md
       - name: Build docs
-        if: always()
-        run: uvx zensical build --clean
+        run: nix develop -c scripts/build-docs.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        if: always() && github.ref == 'refs/heads/main'
         with:
           path: site/
 
   deploy:
     needs: build
-    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write

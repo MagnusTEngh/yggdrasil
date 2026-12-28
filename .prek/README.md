@@ -4,6 +4,8 @@ This directory contains hook scripts used by the pre-commit configuration.
 
 ## Usage
 
+Every hook uses tools from `flake.nix`, so run them inside `nix develop`. What each one means is in [Checks](../docs/reference/checks.md).
+
 Run all hooks:
 
 ```bash
@@ -28,4 +30,4 @@ The configuration lives in `.pre-commit-config.yaml` at the project root. Hooks 
 
 ## GitHub Actions
 
-Each hook can be run individually in GitHub workflows. See `.github/workflows/` for the workflow configuration.
+`.github/workflows/checks.yml` runs every hook on every pull request.

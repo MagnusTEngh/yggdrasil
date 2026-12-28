@@ -34,6 +34,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Backup choice**
 : What an app instance states about its backups: nightly, or none with a written reason.
 
+**Cheap checks**
+: The checks that run on every pull request, drafts included, without starting a cluster.
+
 **Cluster key**
 : The key the cluster uses to read its own secrets. It cannot open the secrets that control the machines.
 
