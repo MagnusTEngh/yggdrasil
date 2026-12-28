@@ -182,6 +182,23 @@ expect renovate "test_major_updates_wait" "major updates that merge by themselve
 sed -i '/^# renovate: .*depName=cilium/d' tests/cluster/run.sh
 expect renovate "cilium in tests/cluster/run.sh" "a version that Renovate can't find"
 
+# --- What the cluster refuses ---
+
+sed -i 's/hostNetwork.orValue(false)/hostNetwork.orValue(false) || true/' infrastructure/apps/refuse-unsafe.yaml
+expect rule-examples "machine-network-refused-deployment should be refused, but was allowed" "a rule that no longer refuses anything"
+
+sed -i "s/matches('@/matches('never@/" infrastructure/apps/refuse-unsafe.yaml
+expect rule-examples "should be allowed, but was refused" "a rule that refuses everything"
+
+sed -i 's/kube-system, flux-system/kube-system/' infrastructure/apps/keep-apart.yaml
+expect rule-examples "must leave the same platform parts alone" "a platform part that only one of the rules knows"
+
+sed -i '/cpu: 500m/d' "$sample"
+expect render "would be refused: It must have limits" "an app without a CPU limit"
+
+sed -i '/runAsNonRoot/d' infrastructure/apps/chart/templates/app.yaml
+expect render "would be refused: It must not run as root" "a chart for app files that allows root"
+
 # --- Rendering ---
 
 # shellcheck disable=SC2016 # Flux fills this in, not the shell

@@ -42,7 +42,8 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
 | `app-files` | Every [app file](app-file.md) follows the rules, and its folder has a valid name. | Each line says what is wrong and what to write. If a fingerprint is missing, it shows the full `image` line to paste in. Try it with `nix develop -c scripts/app-files.py`. |
 | `renovate` | [Renovate](updates.md) finds every version in this repo, and only the right updates merge by themselves. | Read the name of the failed test. If a version isn't found, look at its [comment](../how-to/development.md#renovate). Try it with `nix develop -c tests/renovate/test_renovate.py`. |
-| `render` | Everything Flux would install can be filled in with fake values, and every file is valid. | See [Rendering failed](#rendering-failed). |
+| `rule-examples` | The rules for what the cluster refuses give the expected answer on every example. | See [An example was judged wrongly](#an-example-was-judged-wrongly). |
+| `render` | Everything Flux would install can be filled in with fake values, every file is valid, and the platform's rules refuse none of it. | See [Rendering failed](#rendering-failed). |
 | `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
 | `statix` | Nix files avoid known bad patterns. | Follow its suggestion, or run `nix develop -c statix fix`. |
 | `deadnix` | Nix files have no unused code. | Remove what it names. |
@@ -58,11 +59,25 @@ The hook starts where the test cluster's Flux does, in the fake admin repo in `t
 | `missing property 'name'` | Add the required setting. |
 | A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
 | `the app file has problems` | Fix the `app-files` hook first. |
+| `would be refused` | The cluster would refuse this file. The message says what to change, and [Rules for Apps](app-rules.md#what-is-refused) lists the rules. A new platform part that needs more than an app may have can be left out of the rules, see [Architecture](../explanation/architecture.md#what-keeps-apps-apart). |
 | `could not render everything` | Read the lines above it. Usually a file isn't valid YAML, or a Helm chart or its version doesn't exist. |
 
 To write a `$` that Flux must leave alone, write `$${name}`.
 
 The filled-in files are in `tests/render/output/rendered.yaml`.
+
+## An example was judged wrongly
+
+`tests/rules/examples.yaml` holds examples of what is refused, each beside the closest thing that is allowed. The hook judges them with the [Kyverno CLI](https://kyverno.io/docs/subprojects/kyverno-cli/), and the test cluster with Kubernetes itself. Both use the rules in `infrastructure/apps/refuse-unsafe.yaml`.
+
+| What you see | What to do |
+| --- | --- |
+| `should be refused, but was allowed` | Your change made a rule weaker. |
+| `should be allowed, but was refused` | Your change made a rule too strict. |
+| `was refused for another reason` | Another rule refuses the example first. If you only changed a message, update `because` in the example. |
+| `kyverno could not judge` or `got no answer` | The rule can't be read, or the example isn't a valid file. |
+| `must leave the same platform parts alone` | Write the same names in `refuse-unsafe.yaml` and `keep-apart.yaml`. |
+| It passes here and fails only on the test cluster | The two judge a rule differently. Write the rule in a simpler way. |
 
 ## A secret was found
 

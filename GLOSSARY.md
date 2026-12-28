@@ -71,7 +71,7 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : Something every app instance depends on, such as the network, login or the operator that runs the databases. Only the platform admin merges its updates.
 
 **Platform rule**
-: Something every app instance must follow, such as stating its backup choice. Breaking one fails the checks.
+: Something every app instance must follow, such as stating its backup choice. Breaking one fails the checks, and the cluster refuses what it can see itself, such as an app that runs as root.
 
 **Recovery copy**
 : The sealed, printed set of what is needed to recover Yggdrasil after a total loss, kept away from the cluster.
