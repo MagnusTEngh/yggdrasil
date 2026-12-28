@@ -147,6 +147,15 @@ expect app-files "storage./data must have a whole number with Mi or Gi" "storage
 plant_app planted '$a storage: {data: 1Gi}'
 expect app-files "storage.data must be the full path of a folder" "storage for a folder without its full path"
 
+plant_app planted '$a storage: {/data: 299Mi}'
+expect app-files "storage./data must be at least 300Mi" "storage that is too small to be formatted"
+
+plant_app planted '$a storage: {/data/../etc: 1Gi}'
+expect app-files "storage./data/../etc must be the full path of a folder" "storage for a path that leads elsewhere"
+
+plant_app planted "\$a storage: {/$(printf 'a%.0s' {1..60}): 1Gi}"
+expect app-files "must have at most 60 characters" "storage for a path that is too long"
+
 plant_app planted '$a storage: {/app/data: 1Gi, /app-data: 1Gi}'
 expect app-files "Both would be called app-data" "two folders that would share their storage"
 

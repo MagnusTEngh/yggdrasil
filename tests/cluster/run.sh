@@ -406,6 +406,17 @@ volume=$(kubectl -n saves-files get pvc data -o jsonpath='{.status.phase} {.spec
 [[ $volume == "Bound "* ]] || fail "the storage of saves-files is gone: $volume"
 finish_step
 
+# As when its job disappears from the admin repo by mistake. Flux makes the job
+# again in the next step.
+start_step "Remove the job for storage"
+kubectl -n flux-system delete kustomization storage --timeout=2m
+for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm"; do
+  # shellcheck disable=SC2086 # Two of these are separate words
+  deleted=$(kubectl get $kept -o jsonpath='{.metadata.deletionTimestamp}') || fail "$kept is gone, and everyone's files with it"
+  [ -z "$deleted" ] || fail "$kept is being deleted, and everyone's files with it"
+done
+finish_step
+
 start_step "Put the app back"
 switch_commit "$removed_commit" "$commit"
 wait_for_app saves-files
@@ -435,6 +446,13 @@ kubectl -n saves-files delete pvc data --timeout=2m
 retry 60 sh -c '! kubectl get pv | grep " saves-files/"'
 retry 60 sh -c '[ "$(kubectl get lvmvolumes -A --no-headers | wc -l)" = 2 ]'
 T get lvs; T get vgs
+finish_step
+
+start_step "Temporary: grow and shrink storage"
+kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"600Mi"}}}}'
+retry 180 sh -c 'kubectl -n hello-again exec deployment/app -- df -m /data | awk "END {exit !(\$2 > 450)}"'
+in_app hello-again 'df -m /data; cat /data/note'
+! kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"300Mi"}}}}' || fail "shrinking worked"
 finish_step
 
 # --- What is allowed, and what is refused ---
