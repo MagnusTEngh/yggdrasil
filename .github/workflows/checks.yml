@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
@@ -49,15 +50,58 @@ jobs:
       - name: Build docs
         run: nix develop -c scripts/build-docs.sh
 
+  # Drafts, pull requests into another branch than main, and changes to only docs
+  # or research don't need the test cluster
+  changes:
+    name: Test cluster needed
+    runs-on: ubuntu-latest
+    env:
+      # Whether this run may allow merging into main
+      READY: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft }}
+    outputs:
+      ready: ${{ env.READY }}
+      test-cluster: ${{ steps.changes.outputs.test-cluster }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the pull request merged into main, and main itself
+          persist-credentials: false
+      - name: Look at the changed files
+        id: changes
+        run: |
+          needed=false
+          if [ "$READY" = true ]; then
+            # Without --no-renames, a file moved to docs/ would hide where it came from
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            others=$(grep -vE '^(docs|research)/|^[^/]+\.md$' <<<"$files" || true)
+            [ -z "$others" ] || needed=true
+            printf 'Changed files that need the test cluster:\n%s\n' "${others:-none}"
+          fi
+          echo "test-cluster=$needed" >>"$GITHUB_OUTPUT"
+
+  test-cluster:
+    name: Test cluster
+    needs: changes
+    if: needs.changes.outputs.test-cluster == 'true'
+    uses: ./.github/workflows/test-cluster.yml
+
   # The only check a branch rule needs. GitHub counts a skipped job as passed,
-  # so this one always runs and looks at the others itself.
+  # so this one always runs and looks at the others itself. A result belongs to a
+  # commit, so on a draft or a pull request into another branch it has another
+  # name. Otherwise marking it ready, or changing its base to main, would let it
+  # merge before the test cluster has run.
   all-checks:
-    name: All checks
+    name: ${{ needs.changes.outputs.ready == 'true' && 'All checks' || 'All cheap checks' }}
     if: always()
-    needs: [hooks, mistakes, docs]
+    needs: [hooks, mistakes, docs, changes, test-cluster]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every other job passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'map_values(.result) | ., (all(. == "success") or error("not every job passed"))' <<<"$RESULTS"
+        run: |
+          jq -e '
+            if .changes.outputs["test-cluster"] == "false" then del(.["test-cluster"]) end
+            | map_values(.result)
+            | ., (all(. == "success") or error("not every job passed"))
+          ' <<<"$RESULTS"
