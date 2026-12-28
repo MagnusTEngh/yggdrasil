@@ -88,7 +88,7 @@ To try a draft, push your branch and wait until the cheap checks pass. Then open
 gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches -f ref=<branch>
 ```
 
-A run takes about five minutes. Its page shows how long each step took and the most memory in use.
+A run takes about eight minutes. Its page shows how long each step took and the most memory in use.
 
 GitHub's runners are the only supported place for now. The script should also work on a Linux computer with `/dev/kvm`, `sudo`, QEMU and about 10 GB of free memory:
 

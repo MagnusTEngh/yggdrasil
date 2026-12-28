@@ -84,7 +84,7 @@ storage:
 
 - Write the full path of each folder inside the app, and its size with `Mi` or `Gi`, at least `300Mi`.
 - The whole size is reserved. When a folder is full, the app gets an error and can't save more there. Other apps don't notice.
-- The app sees slightly less than the size you write, because the file system needs some of it.
+- The app can use about 65 MB less than the size you write, because the file system needs that itself.
 - To give a folder more room, write a larger size. A smaller size is refused by the cluster.
 - If you rename a folder here or take it out, the app no longer sees its files, but they are kept. Write the old path again to get them back. The [platform admin deletes them by hand](../how-to/remove-an-app.md#delete-the-files-and-database).
 

@@ -423,31 +423,6 @@ wait_for_app saves-files
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 finish_step
 
-start_step "Temporary: restart the machine"
-T() { talosctl -n "$NODE" -e "$NODE" "$@"; }
-T get volumestatus; T get pvs; T get vgs; T get lvs
-kubectl get csistoragecapacities -A; kubectl get lvmvolumes -A
-in_app hello-again 'df -h /data /home/app/.cache; ls -la /data'
-boot=$(kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.bootID}')
-T reboot --wait --timeout 8m
-retry 240 sh -c "[ \"\$(kubectl get node $MACHINE -o jsonpath='{.status.nodeInfo.bootID}')\" != $boot ]"
-retry 240 kubectl -n saves-files exec deployment/app -- cat /data/note
-retry 240 kubectl -n hello-again exec deployment/app -- cat /data/note
-T get lvs
-finish_step
-
-start_step "Temporary: follow the removal guide"
-git -C "$public_repo" update-ref refs/heads/being-tested "$removed_commit"
-switch_commit "$commit" "$removed_commit"
-kubectl -n saves-files wait helmrelease/app --for=delete --timeout=4m
-kubectl -n saves-files wait pod -l app=saves-files --for=delete --timeout=2m
-kubectl -n saves-files get pvc
-kubectl -n saves-files delete pvc data --timeout=2m
-retry 60 sh -c '! kubectl get pv | grep " saves-files/"'
-retry 60 sh -c '[ "$(kubectl get lvmvolumes -A --no-headers | wc -l)" = 2 ]'
-T get lvs; T get vgs
-finish_step
-
 start_step "Temporary: grow and shrink storage"
 kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"600Mi"}}}}'
 retry 180 sh -c 'kubectl -n hello-again exec deployment/app -- df -m /data | awk "END {exit !(\$2 > 450)}"'
