@@ -21,7 +21,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 shift 4 # --nodes and --endpoints
 case $1 in
-  version) printf 'Client:\\n\\tTag: v9.9.9\\nServer:\\n\\tTag: %s\\n' "$(cat talos)" ;;
+  version)
+    if [ -e restarting ]; then rm restarting; echo "no answer" >&2; exit 1; fi
+    printf 'Client:\\n\\tTag: v9.9.9\\nServer:\\n\\tTag: %s\\n' "$(cat talos)"
+    ;;
   get) printf 'spec:\\n  image: example.com:5000/%s:%s\\n' "$2" "$(cat "$2")" ;;
   etcd)
     echo snapshot >>changes
@@ -31,6 +34,8 @@ case $1 in
   upgrade)
     echo "$*" >>changes
     [ -e returns-to-old ] || echo "$3" >talos
+    [ ! -e answers-late ] || touch restarting
+    [ ! -e upgrade-error ]
     ;;
   upgrade-k8s)
     echo "$*" >>changes
@@ -145,6 +150,15 @@ class Upgrade(unittest.TestCase):
     def test_talos_returns_to_the_old_version(self):
         self.set("returns-to-old")
         self.refuse("The machine runs Talos 1.14.9, not 1.15.0", "talos", "1.15.0")
+
+    def test_waits_until_the_machine_answers(self):
+        self.set("answers-late")
+        result = self.upgrade("talos", "1.15.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_new_version_but_talosctl_failed(self):
+        self.set("upgrade-error")
+        self.refuse("runs Talos 1.15.0, but talosctl reported", "talos", "1.15.0")
 
     def test_unhealthy_afterwards(self):
         self.set("unhealthy")
