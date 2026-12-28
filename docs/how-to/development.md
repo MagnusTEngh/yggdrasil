@@ -19,7 +19,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `crane` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
@@ -67,9 +67,9 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 
 1. The script copies the fake admin repo in `tests/cluster/admin-repo/`, as it is on `main`, fills in the names in capitals, such as `COMMIT_BEING_TESTED`, and encrypts its values with a key made for this run.
 2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read. It also serves this repo from there, because Flux can't fetch GitHub's merge of a pull request into `main`.
-3. Flux starts from that repo, which points it to `main` here and the sample in `tests/cluster/sample/`.
+3. Flux starts from that repo, which points it to `main` here, the sample in `tests/cluster/sample/` and the app files in `tests/cluster/apps/`.
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
-5. The script checks that the sample got its value and its secret, and then runs the access cases.
+5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits. Then it runs the access cases.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 

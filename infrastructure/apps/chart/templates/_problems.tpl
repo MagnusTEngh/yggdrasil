@@ -1,0 +1,172 @@
+{{- /*
+Every rule for what an app file says, each with the sentence its writer sees. The checks
+and the cluster both use this file. Gives one line per problem, or nothing.
+*/}}
+{{- define "problems" }}
+{{- $file := . }}
+{{- if hasKey $file "Error" }}
+- It isn't valid YAML: {{ $file.Error }}
+{{- else }}
+
+{{- /* Options */}}
+{{- $required := dict
+  "owner" "the GitHub username of the app owner"
+  "image" "the image with its exact version and fingerprint"
+  "port" "the port the app listens on"
+  "memory" "the most memory the app may use, such as 256Mi"
+  "cpu" "the most CPU cores the app may use, such as 0.5"
+  "access" "the access groups that may open the app, such as [friends]"
+  "backup" "the backup choice, such as none with a reason"
+}}
+{{- range $option, $meaning := $required }}
+{{- if kindIs "invalid" (index $file $option) }}
+- {{ $option }} is missing. Add {{ $meaning }}.
+{{- end }}
+{{- end }}
+{{- $optional := list "outsideSandbox" "secrets" "settings" "sharedMemory" "user" }}
+{{- $notBuilt := list "agentsMayReadLogs" "database" "internet" "login" "statistics" "storage" }}
+{{- range $option, $_ := $file }}
+{{- if has $option $notBuilt }}
+- {{ $option }} isn't built yet. Leave it out for now.
+{{- else if not (or (hasKey $required $option) (has $option $optional)) }}
+- {{ $option }} isn't an option. Check the spelling in docs/reference/app-file.md.
+{{- end }}
+{{- end }}
+
+{{- /* Values */}}
+{{- if not (kindIs "invalid" $file.owner) }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9-]*$" (toString $file.owner)) }}
+- owner must be one GitHub username, without @.
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.image) }}
+{{- $image := toString $file.image }}
+{{- if not (regexMatch "^[^@\\s]+:[^@:/\\s]*[0-9][^@:/\\s]*(@.*)?$" $image) }}
+- image must name one exact version, such as :1.0.0. A name such as latest can change.
+{{- else if not (regexMatch "^[a-z0-9][a-z0-9._/-]*(:[0-9]+/[a-z0-9._/-]+)?:[A-Za-z0-9_.-]+(@.*)?$" $image) }}
+- image must have only small letters before the version, and no https://, such as ghcr.io/name/app:1.0.0.
+{{- else if not (contains "@" $image) }}
+- image has no fingerprint, the part that starts with @sha256.
+{{- else if not (regexMatch "^[^@]+@sha256:[0-9a-f]{64}$" $image) }}
+- image has a fingerprint that isn't complete. It is @sha256: and 64 letters and numbers.
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.port) }}
+{{- if not (include "whole number" (list $file.port 1024 65535)) }}
+- port must be a number from 1024 to 65535.
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.memory) }}
+{{- if not (regexMatch "^[1-9][0-9]*(Mi|Gi)$" (toString $file.memory)) }}
+- memory must be a whole number with Mi or Gi, such as 256Mi or 1Gi.
+{{- else if regexMatch "^([0-9]|1[0-5])Mi$" $file.memory }}
+- memory must be at least 16Mi.
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.cpu) }}
+{{- if not (and (include "number" $file.cpu) (ge (float64 $file.cpu) 0.01)) }}
+- cpu must be a number of cores, at least 0.01, such as 0.5.
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.access) }}
+{{- if not (include "list of names" (list $file.access "^[A-Za-z0-9][A-Za-z0-9 _-]*$")) }}
+- access must be a list of access groups, such as [friends].
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.backup) }}
+{{- if not (kindIs "map" $file.backup) }}
+- backup must be none with a reason on the line below it.
+{{- else if hasKey $file.backup "nightly" }}
+- backup.nightly isn't built yet. For now, only backup.none works.
+{{- else if not (hasKey $file.backup "none") }}
+- backup must say none, with a reason.
+{{- else }}
+{{- if not (include "reason" $file.backup.none) }}
+- backup.none needs a reason of at least 10 characters, such as "It saves nothing".
+{{- end }}
+{{- range $option, $_ := omit $file.backup "none" }}
+- backup.{{ $option }} can't be used together with backup.none.
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not (include "reason" $file.outsideSandbox) }}
+- outsideSandbox needs a reason of at least 10 characters. The sandbox isn't built yet, so for now every app must say why it can run without it.
+{{- end }}
+{{- if not (kindIs "invalid" $file.user) }}
+{{- if not (include "whole number" (list $file.user 1 2147483647)) }}
+- user must be a number, 1 or higher. An app can't run as root, which is 0.
+{{- end }}
+{{- end }}
+{{- if not (or (kindIs "invalid" $file.sharedMemory) (kindIs "bool" $file.sharedMemory)) }}
+- sharedMemory must be true or false.
+{{- end }}
+
+{{- /* Secrets and settings */}}
+{{- $names := list "APP_URL" }}
+{{- if not (kindIs "invalid" $file.secrets) }}
+{{- if not (include "list of names" (list $file.secrets "^[A-Z][A-Z0-9_]*$")) }}
+- secrets must be a list of names in capitals, such as [WEATHER_API_KEY].
+{{- else }}
+{{- if ne (len $file.secrets) (len (uniq $file.secrets)) }}
+- secrets has the same name twice.
+{{- end }}
+{{- if has "APP_URL" $file.secrets }}
+- secrets can't contain APP_URL, because the platform fills it in.
+{{- end }}
+{{- $names = concat $names $file.secrets }}
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" $file.settings) }}
+{{- if not (kindIs "map" $file.settings) }}
+- settings must be lines such as LANGUAGE: "en".
+{{- else }}
+{{- range $key, $value := $file.settings }}
+{{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $key) }}
+- settings.{{ $key }} must have a name of only letters, numbers and _.
+{{- else if has $key $names }}
+- settings.{{ $key }} has the same name as a secret or a value the platform fills in.
+{{- else if not (kindIs "string" $value) }}
+- settings.{{ $key }} must be text. Put quotes around the value.
+{{- else }}
+{{- /* $$(NAME) is how Kubernetes writes a plain $(NAME) */}}
+{{- range regexFindAll "\\$\\([^()]+\\)" ($value | replace "$$" "") -1 }}
+{{- if not (has (. | trimPrefix "$(" | trimSuffix ")") $names) }}
+- settings.{{ $key }} uses {{ . }}, which isn't filled in. For now it can use {{ range $i, $name := $names }}{{ if $i }}, {{ end }}$({{ $name }}){{ end }}.
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* Each of these gives some text for yes and nothing for no */}}
+
+{{- define "number" }}
+{{- if or (kindIs "float64" .) (kindIs "int64" .) (kindIs "int" .) }}yes{{ end }}
+{{- end }}
+
+{{- /* Takes a value, the lowest and the highest number */}}
+{{- define "whole number" }}
+{{- $value := index . 0 }}
+{{- if include "number" $value }}
+{{- if and (eq (float64 $value) (float64 (int64 $value))) (ge (int64 $value) (int64 (index . 1))) (le (int64 $value) (int64 (index . 2))) }}yes{{ end }}
+{{- end }}
+{{- end }}
+
+{{- /* Takes a value and the pattern that every name must match */}}
+{{- define "list of names" }}
+{{- $pattern := index . 1 }}
+{{- if kindIs "slice" (index . 0) }}
+{{- $wrong := false }}
+{{- range index . 0 }}
+{{- if not (and (kindIs "string" .) (regexMatch $pattern (toString .))) }}{{ $wrong = true }}{{ end }}
+{{- end }}
+{{- if and (index . 0) (not $wrong) }}yes{{ end }}
+{{- end }}
+{{- end }}
+
+{{- define "reason" }}
+{{- if and (kindIs "string" .) (ge (len (trim (toString .))) 10) }}yes{{ end }}
+{{- end }}

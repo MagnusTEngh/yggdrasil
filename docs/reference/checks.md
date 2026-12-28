@@ -40,6 +40,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | `node-table` | Every [machine file](machine-file.md) is valid and has no addresses, and the [node table](nodes.md) matches them. | If it names a file, fix that. Otherwise the hook has already updated the table, so commit it. |
 | `node-tests` | The command that makes Talos settings still works. | Read the name of the failed test. Try it with `nix develop -c tests/nodes/test_nodes.py`. |
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
+| `app-files` | Every [app file](app-file.md) follows the rules, and its folder has a valid name. | Each line says what is wrong and what to write. If a fingerprint is missing, it shows the full `image` line to paste in. Try it with `nix develop -c scripts/app-files.py`. |
 | `render` | Everything Flux would install can be filled in with fake values, and every file is valid. | See [Rendering failed](#rendering-failed). |
 | `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
 | `statix` | Nix files avoid known bad patterns. | Follow its suggestion, or run `nix develop -c statix fix`. |
@@ -47,7 +48,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 
 ## Rendering failed
 
-The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample. It also makes one Flux job for each folder in `infrastructure/` and `apps/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
+The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample and to every app file. It also makes one Flux job for each folder in `infrastructure/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
 
 | What you see | What to do |
 | --- | --- |
@@ -55,6 +56,7 @@ The hook starts where the test cluster's Flux does, in the fake admin repo in `t
 | `additional properties 'name' not allowed` | The setting is misspelled or in the wrong place. The line above it names the file's kind and name. |
 | `missing property 'name'` | Add the required setting. |
 | A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
+| `the app file has problems` | Fix the `app-files` hook first. |
 | `could not render everything` | Read the lines above it. Usually a file isn't valid YAML, or a Helm chart or its version doesn't exist. |
 
 To write a `$` that Flux must leave alone, write `$${name}`.

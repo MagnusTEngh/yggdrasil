@@ -5,12 +5,12 @@ when: you write or review an app file, or want to turn on something such as stor
 
 # App File
 
-!!! warning "Not built yet"
-    Yggdrasil is still being planned. This page describes what has been decided, and option names may still change.
+!!! warning "Only runs on the test cluster so far"
+    Some options aren't built yet. They are marked below, and the checks refuse them until they are.
 
-An app file describes one web app. Save it as `apps/<name>/app.yaml`. The folder name becomes the address, so `apps/mealie-home/` opens at `mealie-home.<domain>`. A second copy of the same app gets its own folder and its own complete file.
+An app file describes one web app. Save it as `apps/<name>/app.yaml`. The folder name becomes the address, so `apps/mealie-home/` will open at `mealie-home.<domain>`. It may have small letters, numbers and `-`, starts with a letter and has at most 63 characters. A second copy of the same app gets its own folder and its own complete file.
 
-You write only what differs from the defaults, and the defaults are the safe choices. The pull request lists the ones your app gets. A misspelled or unknown option fails the checks.
+You write only what differs from the defaults, and the defaults are the safe choices. A misspelled or unknown option fails the checks. Later, the pull request will also list the defaults your app gets.
 
 Game servers don't use this file yet. The platform admin sets them up.
 
@@ -18,14 +18,17 @@ Game servers don't use this file yet. The platform admin sets them up.
 
 ```yaml
 owner: friend-github-name
-image: ghcr.io/friend-github-name/hello-world:1.0.0@sha256:…
-port: 8080
+image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+outsideSandbox: Well-known image from the makers of podinfo
+port: 9898
 memory: 128Mi
 cpu: 0.5
 access: [friends]
 backup:
   none: It saves nothing
 ```
+
+This app runs on the test cluster exactly as written here.
 
 ## Required
 
@@ -34,12 +37,26 @@ backup:
 | `owner` | GitHub username of the app owner. |
 | `image` | The image with its exact version and fingerprint (`@sha256:…`). If you leave out the fingerprint, the check fails and shows the full line to paste in. |
 | `port` | The port the app listens on, 1024 or higher. |
-| `memory` | Memory limit, such as `256Mi` or `1Gi`. Doesn't include the database. |
+| `memory` | Memory limit, such as `256Mi` or `1Gi`, at least `16Mi`. Doesn't include the database. |
 | `cpu` | CPU limit in cores, such as `0.5`. |
 | `access` | The access groups that may open the app. |
-| `backup` | The backup choice, see below. |
+| `backup` | The [backup choice](#backup). |
+| `outsideSandbox` | Why the app may run outside the sandbox, such as "Well-known image from the makers of Mealie". Required only until the sandbox is built. After that, an app without it runs in the sandbox. |
+
+Until the login and the shared entrance are built, `access` is only written down, and nobody can open the app from outside the cluster.
 
 ## Optional
+
+| Option | If you leave it out | Example |
+| --- | --- | --- |
+| `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
+| `secrets` | None. | `[WEATHER_API_KEY]` |
+| `sharedMemory` | All its memory is reserved. | `true`, which reserves 16 MB |
+| `user` | Runs as user 10001. | `911` |
+
+### Not built yet
+
+Leave these out for now.
 
 | Option | If you leave it out | Example |
 | --- | --- | --- |
@@ -47,13 +64,10 @@ backup:
 | `storage` | Nothing is saved. | `/app/data: 5Gi`, one line per folder |
 | `database` | No database. | `postgres: 17`, `memory: 256Mi`, `storage: 2Gi` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason |
-| `settings` | No environment variables. | `LANGUAGE: "en"` |
-| `secrets` | None. | `[WEATHER_API_KEY]` |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
 | `agentsMayReadLogs` | Debugging agents can't read its logs. | `true` |
-| `sharedMemory` | All its memory is reserved. | `true` |
-| `user` | Runs as user 10001. | `911` |
-| `outsideSandbox` | Runs in the sandbox. | A reason, such as "Well-known image from the makers of Mealie" |
+
+The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the internet, other apps and the cluster.
 
 What these choices mean is in the [Rules for Apps](app-rules.md).
 
@@ -74,7 +88,7 @@ backup:
     table: recipes                # or file: notes/index.json
 ```
 
-With `nightly`, name one thing the weekly restore check looks for: a database `table` that must have at least one row, or a `file` that must exist.
+`nightly` isn't built yet, so only `none` works for now. With `nightly`, name one thing the weekly restore check looks for: a database `table` that must have at least one row, or a `file` that must exist.
 
 Two extras go beside `nightly`:
 
@@ -90,12 +104,13 @@ Use these in `settings`, so that no address or password is written in the file.
 | Value | Available when |
 | --- | --- |
 | `$(APP_URL)` | Always |
-| `$(DB_HOST)`, `$(DB_NAME)`, `$(DB_USER)`, `$(DB_PASSWORD)` | The app has a `database` |
-| `$(LOGIN_URL)`, `$(LOGIN_ID)`, `$(LOGIN_SECRET)` | `login` is `built-in` |
+| `$(NAME)`, for each name in `secrets` | The app has `secrets` |
+| `$(DB_HOST)`, `$(DB_NAME)`, `$(DB_USER)`, `$(DB_PASSWORD)` | The app has a `database` (not built yet) |
+| `$(LOGIN_URL)`, `$(LOGIN_ID)`, `$(LOGIN_SECRET)` | `login` is `built-in` (not built yet) |
 
 ## Larger example
 
-Mealie with a database, its own login and nightly backup:
+Mealie with a database, its own login and nightly backup. It shows what the finished file will look like, and is refused until those options are built:
 
 ```yaml
 owner: MagnusTEngh

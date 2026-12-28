@@ -295,6 +295,21 @@ wait_for_commit() {
   kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 }
 
+# Waits until an app runs its app file from the commit being tested
+wait_for_app() {
+  local app=$1 deadline=$((SECONDS + 240)) found= digest= installed=
+  kubectl -n "$app" wait helmrelease/app --for=create --timeout=2m
+  until [[ $found == *"$commit" && -n $digest && $installed == *"+${digest:7:12}" ]]; do
+    [ "$SECONDS" -lt "$deadline" ] ||
+      fail "$app did not get its app file from $commit. Flux found ${found:-nothing} and installed ${installed:-nothing}."
+    sleep 2
+    found=$(kubectl -n "$app" get externalartifact app -o jsonpath='{.status.artifact.metadata.org\.opencontainers\.image\.revision}')
+    digest=$(kubectl -n "$app" get externalartifact app -o jsonpath='{.status.artifact.digest}')
+    installed=$(kubectl -n "$app" get helmrelease app -o jsonpath='{.status.lastAttemptedRevision}')
+  done
+  kubectl -n "$app" wait helmrelease/app --for=condition=Ready --timeout=4m
+}
+
 start_step "Install main"
 wait_for_commit "$main_commit"
 finish_step
@@ -316,6 +331,33 @@ answer=$(kubectl get --raw "$sample/")
 environment=$(kubectl get --raw "$sample/env")
 [[ $environment == *FROM_ADMIN_REPO=fake-value-for-sample* ]] ||
   fail "the sample did not get its secret from the admin repo"
+finish_step
+
+start_step "Check the apps from app files"
+for app in hello-world hello-again; do
+  wait_for_app "$app"
+done
+
+# Prints a page of an app: its folder name, and the path
+open_app() {
+  kubectl get --raw "/api/v1/namespaces/$1/services/app:http/proxy$2"
+}
+answer=$(open_app hello-world /env)
+[[ $answer == *APP_URL=https://hello-world.example.com* ]] || fail "hello-world has the wrong address: $answer"
+[[ $answer != *FROM_ADMIN_REPO* ]] || fail "hello-world got the secret of hello-again"
+answer=$(open_app hello-again /env)
+[[ $answer == *FROM_ADMIN_REPO=fake-value-for-hello-again* ]] || fail "hello-again did not get its secret"
+answer=$(open_app hello-again /)
+[[ $answer == *"Hello from https://hello-again.example.com"* ]] || fail "hello-again did not get its settings: $answer"
+
+expect_limits() {
+  local app=$1 expected=$2 actual
+  actual=$(kubectl -n "$app" get pods -l "app=$app" -o jsonpath='{range .items[*].spec.containers[*].resources}{.requests.memory} {.limits.memory} {.limits.cpu}{end}')
+  [ "$actual" = "$expected" ] ||
+    fail "$app should have reserved memory, memory limit and CPU limit $expected, but has $actual"
+}
+expect_limits hello-world "128Mi 128Mi 500m"
+expect_limits hello-again "16Mi 64Mi 250m"
 finish_step
 
 # --- What is allowed, and what is refused ---

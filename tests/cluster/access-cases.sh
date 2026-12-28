@@ -71,9 +71,11 @@ YAML
   [ "$ready" = True ]
 }
 
-# Asks Kubernetes whether the sample's Flux job may do something
-sample_job_may() {
-  kubectl auth can-i "$@" --as system:serviceaccount:sample:flux
+# Asks Kubernetes whether the Flux job of an app may do something
+job_may() {
+  local app=$1
+  shift
+  kubectl auth can-i "$@" --as "system:serviceaccount:$app:flux"
 }
 
 # --- The cases ---
@@ -91,5 +93,9 @@ access_case "the admin repo in an app's job" 'cross-namespace' \
   refused sample_job '{"spec":{"sourceRef":{"name":"flux-system","namespace":"flux-system"}}}'
 
 access_case "the platform's secrets for an app's job" '^no($| )' \
-  allowed sample_job_may get secrets --namespace sample \
-  refused sample_job_may get secrets --namespace flux-system
+  allowed job_may sample get secrets --namespace sample \
+  refused job_may sample get secrets --namespace flux-system
+
+access_case "another app's secrets for an app's job" '^no($| )' \
+  allowed job_may hello-world get secrets --namespace hello-world \
+  refused job_may hello-world get secrets --namespace hello-again

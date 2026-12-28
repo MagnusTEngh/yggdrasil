@@ -1,0 +1,78 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- with include "problems" $file }}
+{{- fail (printf "the app file has problems:\n%s" .) }}
+{{- end }}
+{{- $name := .Release.Namespace }}
+{{- $user := $file.user | default 10001 | int64 }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  # Never two copies at once, because most small apps can't share their data
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $name | quote }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $user }}
+        runAsGroup: {{ $user }}
+        fsGroup: {{ $user }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: {{ $file.image | quote }}
+          ports:
+            - name: http
+              containerPort: {{ $file.port }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+          # Kubernetes fills in $(NAME) only from lines above, so settings are last
+          env:
+            - name: APP_URL
+              value: https://{{ $name }}.{{ required "the value domain is missing" .Values.domain }}
+            {{- range $file.secrets }}
+            - name: {{ . | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: {{ . | quote }}
+            {{- end }}
+            {{- range $key, $value := $file.settings }}
+            - name: {{ $key | quote }}
+              value: {{ $value | quote }}
+            {{- end }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: {{ if $file.sharedMemory }}16Mi{{ else }}{{ $file.memory }}{{ end }}
+            limits:
+              cpu: {{ $file.cpu | quote }}
+              memory: {{ $file.memory }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector:
+    app: {{ $name | quote }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

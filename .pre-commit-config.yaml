@@ -55,6 +55,15 @@ repos:
         pass_filenames: false
         groups: [always]
 
+      # Says in plain words what is wrong, before the render hook shows it
+      - id: app-files
+        name: App Files
+        entry: scripts/app-files.py
+        language: system
+        files: ^(apps|infrastructure|tests/cluster/apps)/|^scripts/app-files\.py$|^docs/reference/app-file\.md$
+        pass_filenames: false
+        groups: [cluster]
+
       # Everything Flux would install
       - id: render
         name: Render with Fake Values
