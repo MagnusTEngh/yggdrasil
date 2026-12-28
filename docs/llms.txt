@@ -12,6 +12,7 @@
 - [how-to/customize-appearance.md](how-to/customize-appearance.md): How to add custom styles, scripts and colours to the docs site. Read when you change how the docs site looks.
 - [how-to/development.md](how-to/development.md): Setup, test, lint and docs build commands for each component. Read when you need to run, test or build something in this project.
 - [how-to/recover-yggdrasil.md](how-to/recover-yggdrasil.md): How to rebuild Yggdrasil or get people's data out after a total loss. Read when the cluster or its disk is gone, or the platform admin is unavailable for a long time.
+- [how-to/remove-an-app.md](how-to/remove-an-app.md): How to remove an app instance, and why its database stays until it is deleted by hand. Read when an app instance is no longer wanted, or a database was left behind by a removed app.
 - [how-to/send-an-app-secret.md](how-to/send-an-app-secret.md): How an app owner gives the platform admin a secret that their app needs. Read when your app needs a password or key from an outside service.
 
 ## Explanation
@@ -28,6 +29,7 @@
 ## Architecture Decision Record (ADR)
 
 - [adr/0001-one-public-repo-and-one-private-repo.md](adr/0001-one-public-repo-and-one-private-repo.md): Why everyone's apps live in one public repo, with secrets in a separate private repo. Read when you decide where a file belongs, or consider separate tenants or a repo per friend.
+- [adr/0002-one-postgres-per-app-instance.md](adr/0002-one-postgres-per-app-instance.md): Why every app instance that needs Postgres gets its own instead of sharing one. Read when you give an app a database, restore one, or consider a shared database server.
 
 ## Agent configuration
 
