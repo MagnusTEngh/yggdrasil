@@ -20,6 +20,8 @@ spec:
   artifacts:
     - name: app
       namespace: "{app}"
+      # Shows which commit each app's file came from
+      originRevision: "@yggdrasil"
       copy:
         - from: "@yggdrasil/infrastructure/apps/chart/**"
           to: "@artifact/chart/"
