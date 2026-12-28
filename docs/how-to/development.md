@@ -19,7 +19,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `crane` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `crane`, `renovate` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
@@ -27,7 +27,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Serving the fake admin repo | `openssh` |
 | GitHub | `gh` |
 
-`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` also decides which Talos and Kubernetes versions the test cluster runs.
+`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Updates](../reference/updates.md#what-renovate-finds) explains how Renovate finds these.
 
 Nix tools:
 

@@ -84,4 +84,5 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 | Operating system | Talos Linux | Runs Kubernetes and nothing else |
 | Network | Cilium | Connects apps and keeps them apart |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
+| Updates | Renovate | Opens a pull request for each new version |
 | Secrets | sops with age | Keeps secrets encrypted in the admin repo |

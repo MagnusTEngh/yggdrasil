@@ -1,78 +1,92 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
-  ],
-  "enabledManagers": [
-    "github-actions",
-    "npm",
-    "pep621",
-    "pip_requirements",
-    "dockerfile",
-    "docker-compose",
-    "nix"
-  ],
-  "nix": {
-    "enabled": true,
-    "lockFileMaintenance": {
-      "description": "Nix cannot enforce a minimum release age, so update flake.lock by hand",
-      "enabled": false
-    }
-  },
-  "ignoreUnstable": true,
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "enabledManagers": ["custom.regex", "flux", "github-actions", "kubernetes", "nix"],
+  "ignorePresets": ["group:monorepos", "group:recommended"],
+  "ignorePaths": [],
+  "labels": ["dependencies"],
+
+  "timezone": "Etc/UTC",
   "minimumReleaseAge": "7 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "rebaseWhen": "behind-base-branch",
+  "platformAutomerge": false,
+  "automergeSchedule": ["* 3-8 * * *"],
+
   "vulnerabilityAlerts": {
-    "enabled": true,
-    "addLabels": ["vulnerability"]
+    "labels": ["dependencies", "vulnerability"]
   },
+
   "packageRules": [
     {
-      "description": "Group all updates together",
-      "matchPackageNames": ["*"],
-      "groupName": "all dependencies",
-      "groupSlug": "all",
-      "prPriority": 5
+      "description": "Each app instance gets a pull request of its own, however many apps wait",
+      "matchFileNames": ["apps/**"],
+      "additionalBranchPrefix": "{{parentDir}}-",
+      "commitMessageSuffix": "in {{parentDir}}",
+      "prConcurrentLimit": 0
     },
     {
-      "description": "Automerge patch updates only",
-      "matchUpdateTypes": ["patch"],
+      "description": "Patch and minor updates of apps merge by themselves, if it is known when they were released",
+      "matchFileNames": ["apps/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$exists(releaseTimestamp)"],
       "automerge": true
     },
     {
-      "description": "Do not raise the minimum supported Python version",
-      "matchManagers": ["pep621"],
-      "matchDepTypes": ["requires-python"],
+      "description": "Say so when nobody knows how old an update is",
+      "matchJsonata": ["$not($exists(releaseTimestamp))"],
+      "prBodyNotes": [
+        "**The release date is unknown.** Check that this version is at least 7 days old before you merge it."
+      ]
+    },
+    {
+      "description": "The platform admin upgrades the machine with a script before merging these",
+      "matchPackageNames": ["siderolabs/talos", "kubernetes/kubernetes"],
+      "assignees": ["MagnusTEngh"]
+    },
+    {
+      "description": "The version of a Kubernetes API is not a release",
+      "matchDatasources": ["kubernetes-api"],
       "enabled": false
     }
   ],
-  "prConcurrentLimit": 10,
-  "timezone": "Etc/UTC",
-  "schedule": ["after 10pm every weekday"],
-  "rebaseWhen": "behind-base-branch",
-  "automerge": false,
-  "automergeType": "pr",
-  "separateMinorPatch": true,
-  "labels": ["dependencies"],
-  "assignees": [],
-  "reviewers": [],
 
-  "branchTopic": "{{{depNameSanitized}}}-{{{newVersionSanitized}}}",
-
-  "lockFileMaintenance": {
-    "description": "uv and npm enforce the 7 days themselves (python/pyproject.toml, ts/.npmrc)",
-    "enabled": true,
-    "minimumReleaseAge": null,
-    "schedule": ["before 5am on monday"],
-    "automerge": false
+  "flux": {
+    "managerFilePatterns": ["/^infrastructure/.+\\.yaml$/"]
   },
-  "rangeStrategy": "bump",
-  "ignorePaths": [
-    "node_modules/",
-    "dist/",
-    "build/",
-    ".git/",
-    ".github/renovate.json"
-  ],
-  "enabled": true
+  "kubernetes": {
+    "managerFilePatterns": ["/^(infrastructure|tests/cluster)/.+\\.yaml$/"]
+  },
+
+  "customManagers": [
+    {
+      "description": "App files, and their example in the docs",
+      "customType": "regex",
+      "managerFilePatterns": ["/^(tests/cluster/)?apps/[^/]+/app\\.yaml$/", "/^docs/reference/app-file\\.md$/"],
+      "matchStrings": [
+        "(?:^|\\n)image: *[\"']?(?<depName>[^\\s\"'@]+):(?<currentValue>[^\\s\"'@:/]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Versions with a `# renovate:` comment on the line above",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^flake\\.nix$/",
+        "/^nodes/shared/versions\\.yaml$/",
+        "/^tests/cluster/.+\\.(sh|yaml)$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?\\n[^\\n]*?(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "description": "Checksums of files from a GitHub release, with the release in a comment behind it",
+      "customType": "regex",
+      "managerFilePatterns": ["/^flake\\.nix$/"],
+      "matchStrings": ["\"(?<currentDigest>[a-f0-9]{64})\"; # (?<depName>\\S+/\\S+) (?<currentValue>v\\S+)"],
+      "datasourceTemplate": "github-release-attachments"
+    }
+  ]
 }

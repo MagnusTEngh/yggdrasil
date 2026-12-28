@@ -38,6 +38,7 @@ PATTERNS = {
     "installDisk": r"/dev/[a-z0-9]+",
 }
 SHARED_NAMES = ("all", *CHOICES["role"])
+VERSIONS = SHARED / "versions.yaml"
 OPTIONS = {*NUMBERS, *CHOICES, *PATTERNS}
 
 IPV4 = re.compile(r"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?!\.?\d)")
@@ -117,7 +118,7 @@ def labels(machine: dict) -> dict[str, str]:
 
 def build_table(folder: Path) -> str:
     """Return the page with the node table."""
-    shared = [folder / "shared" / f"{name}.yaml" for name in SHARED_NAMES]
+    shared = [folder / "shared" / f"{name}.yaml" for name in (*SHARED_NAMES, "versions")]
     for path in sorted(folder.rglob("*")):
         if path in shared:
             read_public(path)
@@ -233,6 +234,7 @@ def settings(path: Path, private: Path, patches: list[Path], output: Path) -> No
             "talosctl", "gen", "config", CLUSTER_NAME, cluster["endpoint"],
             "--with-secrets", secrets,
             "--install-disk", machine["installDisk"],
+            "--kubernetes-version", yaml.safe_load(read_public(VERSIONS))["kubernetes"],
             "--with-docs=false", "--with-examples=false",
             "--output-types", f"{talos_type},talosconfig",
             "--output", work / "result",

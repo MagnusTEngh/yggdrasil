@@ -174,6 +174,14 @@ expect app-files "no file named app.yaml" "an app file with the wrong name"
 sed -i 's/^memory: 128Mi$/memory: 256Mi/' docs/reference/app-file.md
 expect app-files "The smallest example must be the same" "an example in the docs that isn't tested"
 
+# --- Renovate ---
+
+sed -i 's/"matchUpdateTypes": \["minor", "patch"\]/"matchUpdateTypes": ["major", "minor", "patch"]/' .github/renovate.json
+expect renovate "test_major_updates_wait" "major updates that merge by themselves"
+
+sed -i '/^# renovate: .*depName=cilium/d' tests/cluster/run.sh
+expect renovate "cilium in tests/cluster/run.sh" "a version that Renovate can't find"
+
 # --- Rendering ---
 
 # shellcheck disable=SC2016 # Flux fills this in, not the shell
