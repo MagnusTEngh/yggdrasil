@@ -69,6 +69,8 @@ The checks on the pull request, and the cluster itself, refuse an app that break
 | No memory limit or no CPU limit | Both, on every container |
 | An image without an exact version | An image that ends with its fingerprint, `@sha256:…` |
 
+An app written by hand can only install a [short list of kinds](../explanation/architecture.md#what-an-apps-flux-job-can-reach), such as a Deployment, a Service and a volume. Only the cluster refuses other kinds.
+
 An app file is also refused, by both, without an app owner, a backup choice or access groups. For an app written by hand, the platform admin looks at those.
 
 The cluster leaves only the platform parts alone that need more than an app may have. They are listed by name in `infrastructure/apps/refuse-unsafe.yaml`.
