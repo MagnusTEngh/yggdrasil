@@ -79,7 +79,7 @@ The cluster leaves only the platform parts alone that need more than an app may 
 
 1. Run the app on your own computer with the same limits.
 2. If it works there, ask the platform admin, who sends you the relevant log lines privately.
-3. A debugging agent may look at the logs only if you turned that on in the app file.
+3. A debugging agent may look at the logs only if you turned that on in the app file. Read [what that means](../explanation/debugging-agents.md) first.
 
 ## Stopping and removing an app
 

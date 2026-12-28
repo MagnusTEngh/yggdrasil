@@ -372,6 +372,32 @@ kubectl -n rule-examples wait serviceaccount/default --for=create --timeout=1m
 finish_step
 
 start_step "Check the access cases"
+# shellcheck source=tests/cluster/debugging-agent.sh
+source "$here/debugging-agent.sh"
+prepare_agent
+as_agent get nodes,pods,deployments,events,kustomizations,helmreleases --all-namespaces >/dev/null ||
+  fail "a debugging agent can't read the cluster's state"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
+finish_step
+
+start_step "Check the agents' record"
+ask_for_secret before-upgrade
+check_record before-upgrade
+finish_step
+
+# --- The record must outlive a restart and an upgrade. This does both at once:
+# it installs the same version of Talos again, and the machine restarts. ---
+
+start_step "Upgrade Talos"
+boot_id() {
+  talosctl --nodes "$NODE" --endpoints "$NODE" read /proc/sys/kernel/random/boot_id
+}
+boot_before=$(boot_id)
+# There is no other machine to move the apps to first
+talosctl --nodes "$NODE" --endpoints "$NODE" upgrade --drain=false --timeout 10m
+ask_for_secret after-upgrade
+[ "$(boot_id)" != "$boot_before" ] || fail "the machine did not restart."
+check_record before-upgrade
+check_record after-upgrade
 finish_step
