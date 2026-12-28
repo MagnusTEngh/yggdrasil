@@ -1,0 +1,71 @@
+# The sample's own space and Flux job. The job reads values and secrets only
+# from this namespace, and can only change things here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sample
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flux
+  namespace: sample
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flux
+  namespace: sample
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - kind: ServiceAccount
+    name: flux
+    namespace: sample
+---
+# The platform values this app may use
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-values
+  namespace: sample
+data:
+  domain: ${domain}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: yggdrasil
+  namespace: sample
+spec:
+  interval: 10m
+  url: https://github.com/MagnusTEngh/yggdrasil
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: sample
+  namespace: sample
+spec:
+  serviceAccountName: flux
+  targetNamespace: sample
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  wait: true
+  path: ./tests/cluster/sample/app
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    substituteStrategy: Always
+    substituteFrom:
+      - kind: ConfigMap
+        name: app-values

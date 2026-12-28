@@ -1,0 +1,8 @@
+# Fake. run.sh encrypts this file before Flux sees it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: platform-values
+  namespace: flux-system
+stringData:
+  domain: example.com

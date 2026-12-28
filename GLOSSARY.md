@@ -46,6 +46,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Debugging agent**
 : An AI agent that looks at the real cluster to find out what is wrong. It changes nothing and only suggests what to do.
 
+**Flux job**
+: One Flux `Kustomization`: it installs one folder from Git and keeps the cluster matching it. Every app instance has its own.
+
 **On-demand node**
 : A worker-only machine that is powered on when work needs it and off when idle.
 

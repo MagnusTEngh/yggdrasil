@@ -58,6 +58,9 @@
           kubectl
           fluxcd
           kubernetes-helm
+          sops
+          age
+          openssh
           gh
         ];
 
