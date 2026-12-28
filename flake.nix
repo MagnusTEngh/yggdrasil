@@ -134,6 +134,7 @@
           kubernetes-helm
           sops
           age
+          openssh
           gh
         ];
 

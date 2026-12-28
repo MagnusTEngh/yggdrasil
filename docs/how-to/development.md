@@ -24,6 +24,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
 | Secrets | `sops`, `age` |
+| Serving the fake admin repo | `openssh` |
 | GitHub | `gh` |
 
 `flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` also decides which Talos and Kubernetes versions the test cluster runs.
@@ -58,9 +59,16 @@ nix develop -c tests/mistakes/run.sh
 
 ## Test Cluster
 
-`tests/cluster/run.sh` starts a one-node Talos cluster with Cilium and Flux, lets Flux deploy the sample in `tests/cluster/sample/` from the commit being tested, and removes everything afterwards. It uses only fake values, such as `example.com`.
+`tests/cluster/run.sh` starts a one-node Talos cluster with Cilium and Flux, and removes everything afterwards. It uses only fake values, such as `example.com`.
 
-The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/private/`, and the secrets are new for every run.
+Flux starts the same way as on the real cluster, [from an admin repo](../explanation/architecture.md#how-flux-starts):
+
+1. The script copies the fake admin repo in `tests/cluster/admin-repo/`, fills in the names in capitals, such as `COMMIT_BEING_TESTED`, and encrypts its values with a key made for this run.
+2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read.
+3. Flux starts from that repo, which points it to the commit being tested here and the sample in `tests/cluster/sample/`.
+4. The script checks that the sample got its value and its secret. Then it checks that Flux refuses a missing value, and that the sample's Flux job can't use the platform's values or the admin repo.
+
+The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
 ### Start a run
 
@@ -106,6 +114,7 @@ nix develop -c tests/cluster/run.sh
 | `summary.txt` | The time of each step, the failed step and the most memory in use |
 | `state.txt` | Pods, Flux's status and the latest events, as in the log |
 | `flux.log` | Logs from Flux |
+| `admin-repo-server.log` | Whether Flux could log in to the fake admin repo |
 | `kubernetes/` | Every pod's log and description, one folder per namespace |
 | `talos-support.zip` | Logs and state from Talos |
 | `yggdrasil-test-*.log` | What the machine printed while starting |

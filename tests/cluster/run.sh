@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Starts a test cluster on a machine set up with scripts/nodes.py, lets Flux deploy the sample from the commit being
-# tested, and removes the cluster again. People, agents and CI all use this.
+# Sets up a machine with scripts/nodes.py, lets Flux start from a fake admin repo
+# and deploy the sample from the commit being tested, and removes the cluster
+# again. People, agents and CI all use this.
 #
 # Usage: nix develop -c tests/cluster/run.sh
 #
@@ -10,13 +11,15 @@ set -euo pipefail
 
 # Talos and Kubernetes follow talosctl, which flake.nix fixes to one version.
 CILIUM_VERSION=1.20.6
+# Flux's own version is in admin-repo/cluster/flux-instance.yaml.
 FLUX_OPERATOR_VERSION=0.65.0
-FLUX_VERSION=2.10.2
 
 CLUSTER=yggdrasil-test
 NODE=10.5.0.2
 MACHINE=test-node
-FAKE_DOMAIN=example.com
+# This machine's address, as seen from the cluster
+HOST=10.5.0.1
+ADMIN_REPO_PORT=2222
 
 here=$(cd "$(dirname "$0")" && pwd)
 output=$here/output
@@ -28,7 +31,7 @@ fail() {
 
 # --- Checks before anything is started ---
 
-for tool in talosctl kubectl flux helm python3; do
+for tool in talosctl kubectl flux helm sops age-keygen sshd git python3; do
   command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
 done
 for tool in qemu-system-x86_64 qemu-img; do
@@ -118,6 +121,7 @@ clean_up() {
     save_state
   fi
   kill "$memory_recorder" 2>/dev/null
+  [ -z "$admin_repo_server" ] || kill "$admin_repo_server" 2>/dev/null
   echo "Peak memory in use on this machine: $(sort -n "$work/memory" | tail -n 1) MB" | tee -a "$output/summary.txt"
   start_step "Remove the cluster"
   if talos_root talosctl cluster destroy --name "$CLUSTER" --force; then
@@ -132,6 +136,7 @@ clean_up() {
 }
 
 start_step "Prepare"
+admin_repo_server=
 record_memory &
 memory_recorder=$!
 trap clean_up EXIT
@@ -152,7 +157,7 @@ kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubern
 } >"$work/cilium-patch.yaml"
 
 # The same command as for a real machine, with fake private values
-cp -r "$here/private" "$work/private"
+cp -R "$here/admin-repo/nodes" "$work/private"
 talosctl gen secrets --output-file "$work/private/secrets.yaml"
 "$here/../../scripts/nodes.py" settings "$here/nodes/$MACHINE.yaml" \
   --private "$work/private" --patch "$work/cilium-patch.yaml" --output "$work/settings"
@@ -185,66 +190,132 @@ for option in availability cost; do
 done
 finish_step
 
+# --- A fake admin repo, private and encrypted like the real one ---
+
+start_step "Make the fake admin repo"
+admin_repo=$work/admin-repo
+cp -R "$here/admin-repo" "$admin_repo"
+# The cluster never reads these, and here they are not encrypted
+rm -r "$admin_repo/nodes"
+age-keygen -o "$work/cluster.agekey" 2>/dev/null
+ssh-keygen -q -t ed25519 -N '' -f "$work/login"
+ssh-keygen -q -t ed25519 -N '' -f "$work/server"
+
+grep -rlE 'ADMIN_REPO_URL|PUBLIC_REPO_URL|COMMIT_BEING_TESTED|CLUSTER_KEY' "$admin_repo" | xargs sed -i \
+  -e "s#ADMIN_REPO_URL#ssh://$(id -un)@$HOST:$ADMIN_REPO_PORT/admin-repo#" \
+  -e "s#PUBLIC_REPO_URL#$repo_url#" \
+  -e "s#COMMIT_BEING_TESTED#$commit#" \
+  -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
+(
+  cd "$admin_repo"
+  find infrastructure apps -name '*.yaml' -exec sops encrypt --in-place {} \;
+  ! grep -rnE 'example\.com|fake-value' . || fail "the fake admin repo has a value that is not encrypted."
+  git init -q -b main
+  git add .
+  git -c user.name=test -c user.email=test@example.com commit -q -m "Fake admin repo"
+)
+
+# Serves only this repo, read-only, and only to the key that Flux gets
+cat >"$work/sshd_config" <<CONFIG
+ListenAddress $HOST:$ADMIN_REPO_PORT
+HostKey $work/server
+AuthorizedKeysFile $work/login.pub
+AuthenticationMethods publickey
+StrictModes no
+PidFile none
+DisableForwarding yes
+PermitTTY no
+ForceCommand $(command -v git) upload-pack $admin_repo
+CONFIG
+"$(command -v sshd)" -D -e -f "$work/sshd_config" 2>"$output/admin-repo-server.log" &
+admin_repo_server=$!
+finish_step
+
 # --- Flux ---
 
 start_step "Install Flux"
 helm install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
   --version "$FLUX_OPERATOR_VERSION" --namespace flux-system --create-namespace --wait
-kubectl apply -f - <<YAML
-apiVersion: fluxcd.controlplane.io/v1
-kind: FluxInstance
-metadata:
-  name: flux
-  namespace: flux-system
-spec:
-  distribution:
-    version: "$FLUX_VERSION"
-    registry: ghcr.io/fluxcd
-  components: [source-controller, kustomize-controller, helm-controller, notification-controller]
-YAML
+# The only two secrets made by hand. Everything else comes from the admin repo.
+kubectl -n flux-system create secret generic cluster-key --from-file="$work/cluster.agekey"
+kubectl -n flux-system create secret generic admin-repo-login \
+  --from-file=identity="$work/login" \
+  --from-literal=known_hosts="[$HOST]:$ADMIN_REPO_PORT $(cut -d' ' -f1,2 "$work/server.pub")"
+kubectl apply -f "$admin_repo/cluster/flux-instance.yaml"
 kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 finish_step
 
 # --- The sample, from the commit being tested ---
 
-start_step "Deploy the sample"
-kubectl apply -f - <<YAML
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: GitRepository
-metadata:
-  name: yggdrasil
-  namespace: flux-system
-spec:
-  interval: 10m
-  url: $repo_url
-  ref:
-    commit: $commit
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: sample
-  namespace: flux-system
-spec:
-  interval: 10m
-  timeout: 3m
-  prune: true
-  wait: true
-  path: ./tests/cluster/sample
-  sourceRef:
-    kind: GitRepository
-    name: yggdrasil
-  postBuild:
-    substitute:
-      domain: $FAKE_DOMAIN
-YAML
-kubectl -n flux-system wait kustomization/sample --for=condition=Ready --timeout=4m
+wait_for_job() {
+  kubectl -n "$1" wait "kustomization/$2" --for=create --timeout=2m
+  kubectl -n "$1" wait "kustomization/$2" --for=condition=Ready --timeout=4m
+}
 
+start_step "Deploy the sample"
+for job in flux-system platform-values apps app-secrets; do
+  wait_for_job flux-system "$job"
+done
+wait_for_job sample sample
 finish_step
 
 start_step "Check the sample"
-revision=$(kubectl -n flux-system get kustomization sample -o jsonpath='{.status.lastAppliedRevision}')
+revision=$(kubectl -n sample get kustomization sample -o jsonpath='{.status.lastAppliedRevision}')
 [[ $revision == *"$commit" ]] || fail "Flux deployed $revision instead of $commit"
-answer=$(kubectl get --raw /api/v1/namespaces/sample/services/sample:http/proxy/)
-[[ $answer == *"Hello from sample.$FAKE_DOMAIN"* ]] || fail "the sample gave an unexpected answer: $answer"
+sample=/api/v1/namespaces/sample/services/sample:http/proxy
+answer=$(kubectl get --raw "$sample/")
+[[ $answer == *"Hello from sample.example.com"* ]] || fail "the sample gave an unexpected answer: $answer"
+environment=$(kubectl get --raw "$sample/env")
+[[ $environment == *FROM_ADMIN_REPO=fake-value-for-sample* ]] ||
+  fail "the sample did not get its secret from the admin repo"
+finish_step
+
+# --- What must not work. The sample above is the allowed case for each. ---
+
+# Starts a copy of the sample's Flux job with one change, and expects it to
+# fail with a certain message
+expect_refusal() {
+  local what=$1 namespace=$2 change=$3 expected=$4 message
+  kubectl create --dry-run=client -o json -f - <<YAML |
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: refused
+  namespace: $namespace
+spec:
+  serviceAccountName: flux
+  interval: 10m
+  timeout: 1m
+  prune: true
+  path: ./tests/cluster/sample/app
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+YAML
+    kubectl patch --local -f - --type merge -p "$change" -o json | kubectl apply -f -
+  kubectl -n "$namespace" wait kustomization/refused --for=condition=Ready=False --timeout=2m ||
+    fail "$what was not refused"
+  message=$(kubectl -n "$namespace" get kustomization refused \
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')
+  [[ $message =~ $expected ]] || fail "$what was refused for another reason: $message"
+  kubectl -n "$namespace" delete kustomization refused
+  echo "refused, as it should be: $what ($message)"
+}
+
+start_step "Check what is refused"
+expect_refusal "a missing value" sample \
+  '{"spec":{"postBuild":{"substituteStrategy":"Always"}}}' \
+  'domain'
+expect_refusal "the platform's values in an app's job" sample \
+  '{"spec":{"postBuild":{"substituteFrom":[{"kind":"Secret","name":"platform-values"}]}}}' \
+  'platform-values.*not found'
+expect_refusal "the admin repo in an app's job" sample \
+  '{"spec":{"sourceRef":{"name":"flux-system","namespace":"flux-system"}}}' \
+  'cross-namespace'
+
+job_can_read_secrets() {
+  kubectl auth can-i get secrets --as system:serviceaccount:sample:flux -n "$1" || true
+}
+[ "$(job_can_read_secrets sample)" = yes ] || fail "the sample's job cannot read its own secrets"
+[ "$(job_can_read_secrets flux-system 2>/dev/null)" = no ] || fail "the sample's job can read the platform's secrets"
 finish_step

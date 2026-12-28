@@ -60,7 +60,7 @@ The folder with private values holds three files. Each may be encrypted with sop
 | `cluster.yaml` | `endpoint`, the address of the Kubernetes API, such as `https://192.0.2.7:6443` |
 | `<name>.yaml` | A [Talos patch](https://docs.siderolabs.com/talos/v1.15/configure-your-talos-cluster/system-configuration/patching) with the machine's own addresses |
 
-`tests/cluster/private/` is an example with fake values.
+`tests/cluster/admin-repo/nodes/` is an example with fake values.
 
 ## Make the Talos settings
 
