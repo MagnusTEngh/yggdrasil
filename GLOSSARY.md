@@ -64,5 +64,8 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Sign of life**
 : A regular ping from the cluster to a machine outside it. When it stays away, that machine warns the platform admin.
 
+**Start page**
+: The web page where players start a game server. Everyone in the access groups that may play can use it, and the server stops by itself when nobody is playing.
+
 **Test cluster**
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.

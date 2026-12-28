@@ -1,6 +1,8 @@
 # Stopping and waking a Minecraft server
 
 > Written before separate tenants were dropped from the plan. Read "tenant" as "app instance", and ignore the advice on tenant repos.
+>
+> Correction, 2026-12-28: a tool that wakes UDP games on Kubernetes does exist, [Gameplane](https://github.com/GameplanePanel/Gameplane). It is new and was not chosen for Valheim, see #29.
 
 Ticket: #14
 
