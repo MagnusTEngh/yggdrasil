@@ -1,3 +1,6 @@
+# Talos settings for every machine that runs the control plane.
+# Settings for all machines go in all.yaml, and for workers in worker.yaml.
+
 # Cilium replaces both Flannel and kube-proxy
 apiVersion: v1alpha1
 kind: KubeFlannelCNIConfig
@@ -7,7 +10,7 @@ apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false
 ---
-# Apps must be able to run on the only node
+# Machines that run the control plane also run apps
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 taints:

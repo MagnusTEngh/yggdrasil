@@ -61,7 +61,7 @@ nix develop -c tests/mistakes/run.sh
 
 `tests/cluster/run.sh` starts a one-node Talos cluster with Cilium and Flux, and removes everything afterwards. It uses only fake values, such as `example.com`.
 
-It installs `main` first and then switches to the commit being tested, because the real cluster also updates from `main`. Talos, Cilium and the Flux Operator are the exception: they start at the version in the commit being tested.
+It installs `main` first and then switches to the commit being tested, because the real cluster also updates from `main`. The machine is the exception: Talos with its settings, Cilium and the Flux Operator start as they are in the commit being tested.
 
 Flux starts the same way as on the real cluster, [from an admin repo](../explanation/architecture.md#how-flux-starts):
 
@@ -74,6 +74,8 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 ### Add an access case
 
 An access case proves that something is refused where it should be. All of them are in `tests/cluster/access-cases.sh`, and the top of that file explains how to add one. Each has an allowed command and a refused one, which should differ in one thing only. If the allowed one fails, so does the run, because then a refusal proves nothing.
+
+The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
 ### Start a run
 
@@ -127,6 +129,14 @@ nix develop -c tests/cluster/run.sh
 | `yggdrasil-test-*.log` | What the machine printed while starting |
 
 A run on your own computer puts the same files in `tests/cluster/output/`.
+
+## Machine Files
+
+`scripts/nodes.py` makes the Talos settings and the node table from the [machine files](../reference/machine-file.md). Its tests need no cluster and take a few seconds:
+
+```bash
+nix develop -c tests/nodes/test_nodes.py
+```
 
 ## Git Configuration
 
