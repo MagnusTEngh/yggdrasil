@@ -285,6 +285,8 @@ wait_for_commit() {
   done
   wait_for_job flux-system apps "$version"
   wait_for_job sample sample "$version"
+  # Flux updates itself too
+  kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 }
 
 start_step "Install main"
