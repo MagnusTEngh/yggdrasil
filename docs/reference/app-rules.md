@@ -12,7 +12,7 @@ Try your app against these rules first: [Test an App on Your Computer](../how-to
 
 ## What you write
 
-You add one app file and choose from its options. You don't write your own Kubernetes files. If your app needs an option that doesn't exist, ask the platform admin.
+You add one [app file](app-file.md) and choose from its options. You don't write your own Kubernetes files. If your app needs an option that doesn't exist, ask the platform admin.
 
 ## Images
 

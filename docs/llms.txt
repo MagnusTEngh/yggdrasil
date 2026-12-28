@@ -24,6 +24,7 @@
 
 - [reference/api/index.md](reference/api/index.md): Overview of the generated API reference per language. Read when you need to find the API reference for a language.
 - [reference/api/nix.md](reference/api/nix.md): Nix API reference, generated from the doc comments in flake.nix. Read when you use or document a Nix function.
+- [reference/app-file.md](reference/app-file.md): Every option in the app file, with its default, and two complete examples. Read when you write or review an app file, or want to turn on something such as storage, a database or statistics.
 - [reference/app-rules.md](reference/app-rules.md): The rules every app instance follows, such as the sandbox, resource limits, internet access and removal, and what a friend agrees to. Read when you want to add an app, review one, or need to know what an app may do and who decides.
 - [reference/backups.md](reference/backups.md): What an app owner can choose for backups, how long they are kept, how they are checked and how to ask for a restore. Read when you add an app, want data back, or need to know how long deleted data survives.
 - [reference/documentation-rules.md](reference/documentation-rules.md): Rules for where documents go and how they are written. Read when you add or change a page in docs/.

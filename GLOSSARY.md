@@ -23,7 +23,7 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : A machine that is never powered off to save energy. Only always-on nodes run the control plane or hold storage volumes.
 
 **App file**
-: The one file that describes an app instance: its image, limits, access groups, backup choice and the internet names it may reach.
+: The one file that describes a web app instance: its image, limits, access groups, backup choice and the internet names it may reach. Game servers don't use it yet.
 
 **App instance**
 : One running copy of an app, with its own address, data and access groups. Two instances of the same app share nothing.

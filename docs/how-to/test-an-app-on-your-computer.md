@@ -127,4 +127,4 @@ This deletes the test app and everything you saved in it:
 docker compose down --volumes
 ```
 
-Next, read the [Rules for Apps](../reference/app-rules.md).
+Next, read the [Rules for Apps](../reference/app-rules.md) and write your [app file](../reference/app-file.md).
