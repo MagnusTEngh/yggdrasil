@@ -86,6 +86,19 @@ GitHub's runners are the only supported place for now. The script should also wo
 nix develop -c tests/cluster/run.sh
 ```
 
+### Try an upgrade
+
+`tests/cluster/upgrade.sh` starts the previous minor version of Talos and Kubernetes instead, and upgrades both with the [upgrade script](../reference/upgrade-script.md) to the versions this repo uses. It checks that an app and its data survive, also when the new Talos version can't start.
+
+Run it when you change the script, or the version of `talosctl` in `flake.nix`. Choose **upgrade** under **What to test**, or start it from a terminal:
+
+```bash
+gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches \
+  -f ref=<branch> -f 'inputs[test]=upgrade'
+```
+
+When `flake.nix` moves to a new minor version of Talos, change the old version at the top of `tests/cluster/upgrade.sh` too.
+
 ### Read a failed run
 
 1. Find the run and its number:
@@ -127,6 +140,14 @@ A run on your own computer puts the same files in `tests/cluster/output/`.
 
 ```bash
 nix develop -c tests/nodes/test_nodes.py
+```
+
+## Upgrade Script
+
+The tests of `scripts/upgrade.py` use a fake `talosctl` and take a few seconds:
+
+```bash
+nix develop -c tests/upgrade/test_upgrade.py
 ```
 
 ## Git Configuration

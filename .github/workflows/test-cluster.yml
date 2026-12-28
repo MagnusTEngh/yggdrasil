@@ -2,6 +2,12 @@ name: Test Cluster
 
 on:
   workflow_dispatch:
+    inputs:
+      test:
+        description: What to test
+        type: choice
+        options: [run, upgrade]
+        default: run
 
 permissions:
   contents: read
@@ -22,7 +28,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf
       - name: Run the test cluster
-        run: nix develop -c tests/cluster/run.sh
+        env:
+          TEST: ${{ inputs.test || 'run' }}
+        run: nix develop -c "tests/cluster/$TEST.sh"
       - name: Show the summary
         if: always()
         run: |

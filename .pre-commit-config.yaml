@@ -37,6 +37,14 @@ repos:
         pass_filenames: false
         groups: [nodes]
 
+      - id: upgrade-tests
+        name: Upgrade Script Tests
+        entry: tests/upgrade/test_upgrade.py
+        language: system
+        files: ^(scripts|tests/upgrade)/|^flake\.
+        pass_filenames: false
+        groups: [nodes]
+
       # Always present docs index for LLMs; always_run also catches deleted pages
       - id: llms-txt
         name: Docs Index (llms.txt)

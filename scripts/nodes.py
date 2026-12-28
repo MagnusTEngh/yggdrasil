@@ -171,6 +171,13 @@ def run(*command: str | Path) -> str:
     return result.stdout
 
 
+def refuse_git_repo(folder: Path) -> None:
+    """Refuse a folder for secrets that could end up in a commit."""
+    folders = (folder.resolve(), *folder.resolve().parents)
+    if any((parent / ".git").exists() for parent in folders):
+        raise Problem(f"{folder} is in a Git repo, but the result contains secrets")
+
+
 def read_private(path: Path) -> str:
     """Return a private file's text, decrypted if sops encrypted it."""
     if not path.is_file():
@@ -194,9 +201,7 @@ def settings(path: Path, private: Path, patches: list[Path], output: Path) -> No
     machine = read_machine(path)
     role = machine["role"]
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folders = (output.resolve(), *output.resolve().parents)
-    if any((folder / ".git").exists() for folder in folders):
-        raise Problem(f"{output} is in a Git repo, but the result contains secrets")
+    refuse_git_repo(output)
 
     shared = [SHARED / f"{name}.yaml" for name in ("all", role)]
     machine_patches = [

@@ -77,6 +77,9 @@ expect node-table "contains an address" "an address in a machine file"
 sed -i '/^taints:/,$d' nodes/shared/control-plane.yaml
 expect node-tests "test_control_plane_also_runs_apps" "a control plane that can't run apps"
 
+sed -i 's/current\[1\] + 1:/current[1] + 9:/' scripts/upgrade.py
+expect upgrade-tests "test_wrong_versions" "an upgrade that skips a version"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
