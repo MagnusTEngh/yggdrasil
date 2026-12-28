@@ -74,16 +74,6 @@ class Table(TestCase):
         with self.assertRaisesRegex(nodes.Problem, "contains an address"):
             nodes.build_table(self.folder / "nodes")
 
-    def test_check_finds_a_difference(self):
-        self.write("nodes/box.yaml", MACHINE)
-        page = self.folder / "nodes.md"
-        with mock.patch.multiple(nodes, NODES=self.folder / "nodes", TABLE=page):
-            nodes.table(check=False)
-            nodes.table(check=True)
-            self.write("nodes/box.yaml", MACHINE | {"cost": "high"})
-            with self.assertRaisesRegex(nodes.Problem, "out of date"):
-                nodes.table(check=True)
-
 
 class Settings(TestCase):
     @classmethod

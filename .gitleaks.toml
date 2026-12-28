@@ -1,0 +1,10 @@
+# What the leaked secrets check ignores. Keep every entry as narrow as possible.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example keys in the Flux skills, with dots instead of a key"
+condition = "AND"
+paths = ['''^\.agents/skills/gitops-knowledge/''']
+regexTarget = "match"
+regexes = ['''KEY-----\s+\.\.\.''']

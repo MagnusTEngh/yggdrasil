@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make Talos settings and the node table from the machine files in nodes/.
 
-    nix develop -c scripts/nodes.py table [--check]
+    nix develop -c scripts/nodes.py table
     nix develop -c scripts/nodes.py settings nodes/<machine>.yaml \
         --private <folder> --output <folder>
 
@@ -144,15 +144,6 @@ def build_table(folder: Path) -> str:
     )
 
 
-def table(check: bool) -> None:
-    """Write the node table, or check that the committed one is up to date."""
-    page = build_table(NODES)
-    if not check:
-        TABLE.write_text(page, encoding="utf-8", newline="\n")
-    elif not TABLE.is_file() or TABLE.read_text(encoding="utf-8") != page:
-        raise Problem(f"{TABLE} is out of date: run `prek run -a node-table`")
-
-
 # --- Talos settings ---
 
 
@@ -256,8 +247,7 @@ def main() -> int:
     """Run the chosen command and return an exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    parse = commands.add_parser("table", help="write the node table")
-    parse.add_argument("--check", action="store_true", help="only check it")
+    commands.add_parser("table", help="write the node table")
     parse = commands.add_parser("settings", help="make a machine's Talos settings")
     parse.add_argument("machine", type=Path, help="the machine file")
     parse.add_argument("--private", type=Path, required=True, help="folder with private values")
@@ -266,7 +256,7 @@ def main() -> int:
     options = parser.parse_args()
     try:
         if options.command == "table":
-            table(options.check)
+            TABLE.write_text(build_table(NODES), encoding="utf-8", newline="\n")
         else:
             settings(options.machine, options.private, options.patch, options.output)
     except Problem as problem:

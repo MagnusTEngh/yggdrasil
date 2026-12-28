@@ -78,7 +78,7 @@ This writes `<name>.yaml`, which is ready for `talosctl apply-config`, and `talo
 
 ## Update the node table
 
-The `node-table` hook writes the table on every commit, and a check on pull requests fails if the table and the files differ. To update it by hand:
+The `node-table` hook writes the table on every commit, and the check on pull requests fails if the table and the files differ. To update it by hand:
 
 ```bash
 prek run -a node-table
