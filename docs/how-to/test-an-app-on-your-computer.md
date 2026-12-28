@@ -108,7 +108,7 @@ An app in Yggdrasil reaches nothing on the internet unless you list it.
     `200` means that the app answers. A number starting with 3 is a redirect, often to a login page, and is fine too.
 
 3. Read the log with `docker compose logs app`. A line about a name that can't be found, such as `bad address 'api.example.com'`, shows something the app wants to reach.
-4. If the app needs that name, list it in your app file. If it is only for update checks or usage statistics, turn that off in the app instead.
+4. If the app needs that name, [list it in your app file](../reference/app-file.md#internet). If it is only for update checks or usage statistics, turn that off in the app instead.
 5. Change the line back to `internal: false`.
 
 ## Try the sandbox (optional, Linux only)

@@ -135,6 +135,15 @@ expect app-files "memory must be a whole number with Mi or Gi" "memory without a
 plant_app planted '$a user: 0'
 expect app-files "An app can't run as root" "an app that runs as root"
 
+plant_app planted '$a internet: {all: yes}'
+expect app-files "internet.all needs a reason" "the whole internet without a reason"
+
+plant_app planted '$a internet: ["https://api.example.com/v1"]'
+expect app-files "internet must be a list of names" "a web address where only its name belongs"
+
+plant_app planted '$a internet: [192.0.2.7]'
+expect app-files "internet must be a list of names" "a number address the app may reach"
+
 plant_app planted '$a settings: {HOST: $(DB_HOST)}'
 expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a value the platform doesn't fill in"
 

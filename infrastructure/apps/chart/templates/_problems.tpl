@@ -23,8 +23,8 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - {{ $option }} is missing. Add {{ $meaning }}.
 {{- end }}
 {{- end }}
-{{- $optional := list "outsideSandbox" "secrets" "settings" "sharedMemory" "user" }}
-{{- $notBuilt := list "agentsMayReadLogs" "database" "internet" "login" "statistics" "storage" }}
+{{- $optional := list "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "user" }}
+{{- $notBuilt := list "agentsMayReadLogs" "database" "login" "statistics" "storage" }}
 {{- range $option, $_ := $file }}
 {{- if has $option $notBuilt }}
 - {{ $option }} isn't built yet. Leave it out for now.
@@ -99,6 +99,21 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- end }}
 {{- if not (or (kindIs "invalid" $file.sharedMemory) (kindIs "bool" $file.sharedMemory)) }}
 - sharedMemory must be true or false.
+{{- end }}
+
+{{- /* Internet */}}
+{{- if kindIs "map" $file.internet }}
+{{- if not (include "reason" $file.internet.all) }}
+- internet.all needs a reason of at least 10 characters, such as "People import recipes from any website".
+{{- end }}
+{{- range $option, $_ := omit $file.internet "all" }}
+- internet.{{ $option }} isn't an option. Write a list of names such as [api.example.com], or all with a reason.
+{{- end }}
+{{- else if not (kindIs "invalid" $file.internet) }}
+{{- /* The last part has a letter, or it would be a number address */}}
+{{- if not (include "list of names" (list $file.internet "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]([a-z0-9-]*[a-z0-9])?$")) }}
+- internet must be a list of names in small letters, such as [api.example.com], without https://, / or *. For the whole internet, write all with a reason.
+{{- end }}
 {{- end }}
 
 {{- /* Secrets and settings */}}

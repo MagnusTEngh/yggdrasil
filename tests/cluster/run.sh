@@ -334,7 +334,7 @@ environment=$(kubectl get --raw "$sample/env")
 finish_step
 
 start_step "Check the apps from app files"
-for app in hello-world hello-again; do
+for app in hello-world hello-again whole-internet; do
   wait_for_app "$app"
 done
 

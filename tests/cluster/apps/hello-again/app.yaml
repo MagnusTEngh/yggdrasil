@@ -8,6 +8,8 @@ sharedMemory: true
 cpu: 0.25
 user: 911
 access: [family]
+# The second name leads to the home network, which must stay closed
+internet: [github.com, home.flux-system.svc.cluster.local]
 backup:
   none: It saves nothing
 secrets: [FROM_ADMIN_REPO]

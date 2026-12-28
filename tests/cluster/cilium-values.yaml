@@ -26,6 +26,11 @@ cgroup:
   autoMount:
     enabled: false
   hostRoot: /sys/fs/cgroup
+# Apps on Alpine stop looking for a name when Cilium refuses one of the endings that
+# Kubernetes tries first, so say that the name doesn't exist instead
+# https://docs.cilium.io/en/stable/security/policy/layer7/#alpine-musl-deployments-and-dns-refused
+dnsProxy:
+  dnsRejectResponseCode: nameError
 # There is only one node
 operator:
   replicas: 1

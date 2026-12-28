@@ -37,6 +37,21 @@ spec:
         - kind: ServiceAccount
           name: flux
           namespace: << inputs.namespace | quote >>
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: flux-internet
+        namespace: << inputs.namespace | quote >>
+        annotations:
+          fluxcd.controlplane.io/prune: disabled
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: app-internet
+      subjects:
+        - kind: ServiceAccount
+          name: flux
+          namespace: << inputs.namespace | quote >>
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
       metadata:

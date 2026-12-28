@@ -82,7 +82,9 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and nobody can connect to it. An app's own files can't change that. The other file refuses network rules and open ports on the machine, and the app's Flux job [has no right](#what-an-apps-flux-job-can-reach) to make Cilium's rules.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and nobody can connect to it. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and other DNS servers stay closed. The other file refuses Kubernetes' own network rules and open ports on the machine.
+
+Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 
