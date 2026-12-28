@@ -1,0 +1,36 @@
+# Stands in for the entrance of debugging agents, which will be Tailscale's
+# proxy: its account may speak for others, and passes on who is asking.
+# https://tailscale.com/docs/kubernetes-operator/api-server-access/auth-and-rbac
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tailscale
+---
+# The name that the audit policy in nodes/shared/control-plane.yaml looks for
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-apiserver-auth-proxy
+  namespace: tailscale
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tailscale-auth-proxy
+rules:
+  - apiGroups: [""]
+    resources: [users, groups]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tailscale-auth-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tailscale-auth-proxy
+subjects:
+  - kind: ServiceAccount
+    name: kube-apiserver-auth-proxy
+    namespace: tailscale

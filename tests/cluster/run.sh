@@ -363,6 +363,16 @@ finish_step
 # --- What is allowed, and what is refused ---
 
 start_step "Check the access cases"
+# shellcheck source=tests/cluster/debugging-agent.sh
+source "$here/debugging-agent.sh"
+prepare_agent
+as_agent get nodes,pods,deployments,events,kustomizations,helmreleases --all-namespaces >/dev/null ||
+  fail "a debugging agent can't read the cluster's state"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
+finish_step
+
+start_step "Check the agents' record"
+# One of the access cases asked for this secret
+check_record secrets
 finish_step

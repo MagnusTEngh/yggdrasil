@@ -78,6 +78,42 @@ job_may() {
   kubectl auth can-i "$@" --as "system:serviceaccount:$app:flux"
 }
 
+# as_admin and as_agent run kubectl as the platform admin and as a debugging
+# agent. as_agent is in debugging-agent.sh.
+as_admin() {
+  kubectl "$@"
+}
+
+# Opens a direct connection to hello-again
+forward_port() {
+  local result
+  # It keeps running once it is connected
+  result=$(timeout 10 "$@" --namespace hello-again port-forward deployment/app :9898 2>&1) || true
+  echo "$result"
+  [[ $result == *"Forwarding from"* ]]
+}
+
+# Looks at every right in every namespace, and succeeds if one allows more than
+# reading the cluster's state and logs. Prints those rights.
+may_do_more_than_read() {
+  local namespace rights more=
+  for namespace in $(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); do
+    rights=$("$@" auth can-i --list --no-headers --namespace "$namespace") || return
+    # Each line ends with what is allowed, such as [get list watch]. Lines that
+    # start with a space are about web addresses such as /version.
+    more+=$(awk '
+      # Everyone may ask Kubernetes who they are and what they may do
+      /^selfsubject[a-z]+\.(authentication|authorization)\.k8s\.io / { next }
+      /^(secrets|configmaps) / { print; next }
+      /^[a-z0-9.]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
+      /^(pods\/log)? .*\[get\]$/ { next }
+      { print }
+    ' <<<"$rights")
+  done
+  echo "${more:-only reads}"
+  [ -n "$more" ]
+}
+
 # --- The cases ---
 
 access_case "a value that the app was not given" 'domain' \
@@ -99,3 +135,51 @@ access_case "the platform's secrets for an app's job" '^no($| )' \
 access_case "another app's secrets for an app's job" '^no($| )' \
   allowed job_may hello-world get secrets --namespace hello-world \
   refused job_may hello-world get secrets --namespace hello-again
+
+access_case "log access to another app for an app's job" '^no($| )' \
+  allowed job_may hello-again create rolebindings --namespace hello-again \
+  refused job_may hello-again create rolebindings --namespace hello-world
+
+access_case "the logs of an app that doesn't allow it, for a debugging agent" 'cannot get resource "pods/log"' \
+  allowed as_agent --namespace hello-again logs deployment/app \
+  refused as_agent --namespace hello-world logs deployment/app
+
+access_case "logs outside the platform's own namespaces, for a debugging agent" 'cannot get resource "pods/log"' \
+  allowed as_agent --namespace flux-system logs deployment/source-controller \
+  refused as_agent --namespace sample logs deployment/sample
+
+access_case "secrets for a debugging agent" 'cannot get resource "secrets"' \
+  allowed as_admin --namespace hello-again get secret secrets \
+  refused as_agent --namespace hello-again get secret secrets
+
+access_case "a list of all secrets for a debugging agent" 'cannot list resource "secrets"' \
+  allowed as_agent get deployments --all-namespaces \
+  refused as_agent get secrets --all-namespaces
+
+access_case "ConfigMaps for a debugging agent" 'cannot get resource "configmaps"' \
+  allowed as_admin --namespace sample get configmap app-values \
+  refused as_agent --namespace sample get configmap app-values
+
+access_case "running commands for a debugging agent" 'cannot (get|create) resource "pods/exec"' \
+  allowed as_admin --namespace hello-again exec deployment/app -- true \
+  refused as_agent --namespace hello-again exec deployment/app -- true
+
+access_case "a direct connection for a debugging agent" 'cannot (get|create) resource "pods/portforward"' \
+  allowed forward_port as_admin \
+  refused forward_port as_agent
+
+access_case "a direct connection through Kubernetes for a debugging agent" 'cannot get resource "services/proxy"' \
+  allowed as_admin get --raw /api/v1/namespaces/hello-again/services/app:http/proxy/ \
+  refused as_agent get --raw /api/v1/namespaces/hello-again/services/app:http/proxy/
+
+access_case "the machine's own controls for a debugging agent" 'cannot get resource "nodes/' \
+  allowed as_admin get --raw "/api/v1/nodes/$MACHINE/proxy/pods" \
+  refused as_agent get --raw "/api/v1/nodes/$MACHINE/proxy/pods"
+
+access_case "changing an app for a debugging agent" 'cannot patch resource "deployments"' \
+  allowed as_admin --namespace hello-again annotate deployment/app changed=yes --dry-run=server \
+  refused as_agent --namespace hello-again annotate deployment/app changed=yes --dry-run=server
+
+access_case "anything but reading for a debugging agent" '^only reads$' \
+  allowed may_do_more_than_read as_admin \
+  refused may_do_more_than_read as_agent

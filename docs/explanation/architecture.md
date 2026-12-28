@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far only `apps/`, which runs the app files |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, and `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -47,9 +47,10 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 The platform admin installs the Flux Operator, and makes two secrets by hand: the cluster key and a login that can only read the admin repo. Then they apply `cluster/flux-instance.yaml` from the admin repo. Flux does the rest, in this order:
 
 1. **`platform-values`** decrypts the values in the admin repo's `infrastructure/`.
-2. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
-3. **`app-secrets`** decrypts each app's secrets into that app's space.
-4. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
+2. **`debugging-agents`** installs what debugging agents may read.
+3. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
+4. **`app-secrets`** decrypts each app's secrets into that app's space.
+5. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -72,7 +73,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. That includes opening its own logs to debugging agents
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
