@@ -41,7 +41,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | `node-tests` | The command that makes Talos settings still works. | Read the name of the failed test. Try it with `nix develop -c tests/nodes/test_nodes.py`. |
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
 | `app-files` | Every [app file](app-file.md) follows the rules, and its folder has a valid name. | Each line says what is wrong and what to write. If a fingerprint is missing, it shows the full `image` line to paste in. Try it with `nix develop -c scripts/app-files.py`. |
-| `renovate` | [Renovate](updates.md) finds every version in this repo, and only the right updates merge by themselves. | Read the name of the failed test. If a version isn't found, look at its [comment](updates.md#what-renovate-finds). Try it with `nix develop -c tests/renovate/test_renovate.py`. |
+| `renovate` | [Renovate](updates.md) finds every version in this repo, and only the right updates merge by themselves. | Read the name of the failed test. If a version isn't found, look at its [comment](../how-to/development.md#renovate). Try it with `nix develop -c tests/renovate/test_renovate.py`. |
 | `render` | Everything Flux would install can be filled in with fake values, and every file is valid. | See [Rendering failed](#rendering-failed). |
 | `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
 | `statix` | Nix files avoid known bad patterns. | Follow its suggestion, or run `nix develop -c statix fix`. |

@@ -118,7 +118,7 @@ def labels(machine: dict) -> dict[str, str]:
 
 def build_table(folder: Path) -> str:
     """Return the page with the node table."""
-    shared = [folder / "shared" / f"{name}.yaml" for name in (*SHARED_NAMES, "versions")]
+    shared = [folder / "shared" / f"{name}.yaml" for name in SHARED_NAMES] + [folder / "shared" / VERSIONS.name]
     for path in sorted(folder.rglob("*")):
         if path in shared:
             read_public(path)

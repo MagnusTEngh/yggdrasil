@@ -10,20 +10,21 @@
   "minimumReleaseAge": "7 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "rebaseWhen": "behind-base-branch",
+  "prConcurrentLimit": 0,
   "platformAutomerge": false,
   "automergeSchedule": ["* 3-8 * * *"],
 
   "vulnerabilityAlerts": {
-    "labels": ["dependencies", "vulnerability"]
+    "labels": ["dependencies", "vulnerability"],
+    "minimumReleaseAge": "7 days"
   },
 
   "packageRules": [
     {
-      "description": "Each app instance gets a pull request of its own, however many apps wait",
+      "description": "Each app instance gets a pull request of its own",
       "matchFileNames": ["apps/**"],
       "additionalBranchPrefix": "{{parentDir}}-",
-      "commitMessageSuffix": "in {{parentDir}}",
-      "prConcurrentLimit": 0
+      "commitMessageSuffix": "in {{parentDir}}"
     },
     {
       "description": "Patch and minor updates of apps merge by themselves, if it is known when they were released",
@@ -40,9 +41,11 @@
       ]
     },
     {
-      "description": "The platform admin upgrades the machine with a script before merging these",
+      "description": "The platform admin upgrades the machine with a script before merging these, one minor version at a time",
       "matchPackageNames": ["siderolabs/talos", "kubernetes/kubernetes"],
-      "assignees": ["MagnusTEngh"]
+      "assignees": ["MagnusTEngh"],
+      "separateMinorPatch": true,
+      "separateMultipleMinor": true
     },
     {
       "description": "The version of a Kubernetes API is not a release",

@@ -1,11 +1,14 @@
 ---
 what: Which app updates merge by themselves, when, which version is picked, and what to expect when an update breaks an app
-when: you own an app, review an update from Renovate, or change .github/renovate.json
+when: you own an app, choose an image, or review an update from Renovate
 ---
 
 # Updates
 
-[Renovate](https://docs.renovatebot.com/) looks for new versions of everything in this repo. It opens one pull request for each app instance or platform part, so each can be undone alone.
+!!! warning "Not on the real cluster yet"
+    Renovate already works this way in this repo, but no apps run yet. The nightly backup isn't built.
+
+[Renovate](https://docs.renovatebot.com/) looks for new versions of apps and platform parts. It opens one pull request for each app instance or platform part, so each can be undone alone.
 
 ## What merges by itself
 
@@ -16,6 +19,8 @@ when: you own an app, review an update from Renovate, or change .github/renovate
 | Any app update without a known release date | The platform admin |
 | The same version of an app with a new fingerprint, because its makers built it again | The platform admin |
 | Every platform part, such as Talos, Kubernetes, Flux, the network or a database | The platform admin |
+
+A version that starts with 0, such as 0.1.0 to 0.2.0, counts as a minor update too, although its makers may change anything in it.
 
 Renovate merges only when every [check](checks.md) has passed on the newest `main`. A failed check stops that one update and nothing else.
 
@@ -33,7 +38,9 @@ Each version waits its own seven days, and Renovate picks the newest one that is
 
 If 1.3.0 is seven days old and 1.3.1 is not, Renovate picks **1.3.0**, even if 1.3.1 repairs it. When 1.3.1 is seven days old, the open pull request changes to it, or a new one is opened if 1.3.0 was merged.
 
-If both 1.3.0 and 2.0.0 are ready, each gets its own pull request.
+If both 1.3.0 and 2.0.0 are ready, each gets its own pull request. Talos and Kubernetes also get one for each minor version, because they must not skip any.
+
+Renovate has to understand the version. It understands `1.2.0`, `v1.2.0` and `1.2.0-alpine`, but not `release-1.2.0` or `1.2.0-ls5`. An image with such a version never gets an update, and nobody is told.
 
 ## When an update breaks your app
 
@@ -41,22 +48,4 @@ Tell the platform admin. They undo the update first, which keeps your data. If t
 
 If your app often breaks, ask the platform admin to switch it to manual. Then its updates wait for them.
 
-## What Renovate finds
-
-`.github/renovate.json` decides all of this, and `tests/renovate/test_renovate.py` proves it.
-
-| Version | How it is found |
-| --- | --- |
-| Image in an app file | The `image` line |
-| Images and Helm charts in `infrastructure/` | The normal lines of Kubernetes and Flux |
-| GitHub Actions | The `uses` lines |
-| Any other version | A comment on the line above, as below |
-
-```bash
-# renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
-CILIUM_VERSION=1.20.6
-```
-
-This comment works in `flake.nix`, `nodes/shared/versions.yaml` and the scripts and YAML files in `tests/cluster/`. In `flake.nix`, each checksum of a GitHub release also has the release behind it, such as `# siderolabs/talos v1.15.0`, so that both change together.
-
-`flake.lock` is updated by hand, because Nix can't wait seven days.
+[Development](../how-to/development.md#renovate) explains how Renovate finds versions.

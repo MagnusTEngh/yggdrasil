@@ -27,7 +27,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Serving the fake admin repo | `openssh` |
 | GitHub | `gh` |
 
-`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Updates](../reference/updates.md#what-renovate-finds) explains how Renovate finds these.
+`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Renovate](#renovate) updates them.
 
 Nix tools:
 
@@ -138,6 +138,30 @@ A run on your own computer puts the same files in `tests/cluster/output/`.
 ```bash
 nix develop -c tests/nodes/test_nodes.py
 ```
+
+## Renovate
+
+`.github/renovate.json` decides [which updates there are and which merge by themselves](../reference/updates.md). The tests run Renovate on this repo and on made-up releases, and take a few seconds:
+
+```bash
+nix develop -c tests/renovate/test_renovate.py
+```
+
+| Version | How it is found |
+| --- | --- |
+| Image in an app file | The `image` line |
+| Images and Helm charts in `infrastructure/` | The normal lines of Kubernetes and Flux |
+| GitHub Actions | The `uses` lines |
+| Any other version | A comment on the line above, as below |
+
+```bash
+# renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
+CILIUM_VERSION=1.20.6
+```
+
+This comment works in `flake.nix`, `nodes/shared/versions.yaml` and the scripts and YAML files in `tests/cluster/`. In `flake.nix`, each checksum of a GitHub release also has the release behind it, such as `# siderolabs/talos v1.15.0`, so that both change together.
+
+`flake.lock` is updated by hand, because Nix can't wait seven days.
 
 ## Git Configuration
 

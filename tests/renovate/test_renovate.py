@@ -172,13 +172,16 @@ class Proposes(unittest.TestCase):
         releases = {name: [release("1.0.0", 90), *found] for name, found in releases.items()}
         for name in ("siderolabs/talos", "kubernetes/kubernetes", "example/tool"):
             releases[name] = [release("v1.0.0", 90), release("v1.1.0", 8)]
+        releases["kubernetes/kubernetes"] = [
+            release(version, 8) for version in ("v1.0.0", "v1.0.3", "v1.1.0", "v1.2.0")
+        ]
         for name in ("example/database", "example/test"):
             releases[name] = [release("1.0.0", 90), release("1.1.0", 8)]
         releases["example/rebuilt"].pop(0)
         cls.updates = updates(
             {
                 **{f"apps/{name}/app.yaml": APP.format(f"example/{name}") for name in apps},
-                "apps/second-copy/app.yaml": APP.format("example/minor"),
+                "apps/second-instance/app.yaml": APP.format("example/minor"),
                 "infrastructure/database/database.yaml": MANIFEST.format("example/database"),
                 "flake.nix": "".join(
                     VERSION.format(name) + CHECKSUM.format(name) for name in ("siderolabs/talos", "example/tool")
@@ -198,8 +201,8 @@ class Proposes(unittest.TestCase):
         self.assert_app("patch", ("1.0.1", "merges-itself/patch-example-patch-1.x"))
         self.assert_app("minor", ("1.1.0", "merges-itself/minor-example-minor-1.x"))
 
-    def test_each_copy_of_an_app_gets_its_own_pull_request(self):
-        self.assert_app("second-copy", ("1.1.0", "merges-itself/second-copy-example-minor-1.x"))
+    def test_each_app_instance_gets_its_own_pull_request(self):
+        self.assert_app("second-instance", ("1.1.0", "merges-itself/second-instance-example-minor-1.x"))
 
     def test_major_updates_wait(self):
         self.assert_app("major", ("2.0.0", "renovate/major-example-major-2.x"))
@@ -231,14 +234,16 @@ class Proposes(unittest.TestCase):
         self.assertEqual(
             self.updates["flake.nix"],
             {
-                ("1.1.0", "assigned/siderolabs-talos-1.x"),
-                ("v1.1.0", "assigned/siderolabs-talos-1.x"),
+                ("1.1.0", "assigned/siderolabs-talos-1.1.x"),
+                ("v1.1.0", "assigned/siderolabs-talos-1.1.x"),
                 ("1.1.0", "renovate/example-tool-1.x"),
                 ("v1.1.0", "renovate/example-tool-1.x"),
             },
         )
+
+    def test_talos_and_kubernetes_skip_no_minor_version(self):
         self.assertEqual(
-            self.updates["nodes/shared/versions.yaml"], {("1.1.0", "assigned/kubernetes-kubernetes-1.x")}
+            {version for version, _ in self.updates["nodes/shared/versions.yaml"]}, {"1.0.3", "1.1.0", "1.2.0"}
         )
 
     def test_the_example_in_the_docs_changes_with_the_test_app(self):
