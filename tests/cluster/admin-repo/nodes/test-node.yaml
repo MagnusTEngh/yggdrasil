@@ -1,0 +1,6 @@
+# On the test cluster's own virtual network
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+nodeIP:
+  validSubnets:
+    - 10.5.0.0/24

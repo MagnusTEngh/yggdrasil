@@ -68,6 +68,8 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 3. Flux starts from that repo, which points it to the commit being tested here and the sample in `tests/cluster/sample/`.
 4. The script checks that the sample got its value and its secret. Then it checks that Flux refuses a missing value, and that the sample's Flux job can't use the platform's values or the admin repo.
 
+The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
+
 ### Start a run
 
 Push your branch first, because Flux fetches the commit from GitHub. Then open [Test Cluster](https://github.com/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml), choose **Run workflow** and pick the branch. Or start it from a terminal:
@@ -118,6 +120,14 @@ nix develop -c tests/cluster/run.sh
 | `yggdrasil-test-*.log` | What the machine printed while starting |
 
 A run on your own computer puts the same files in `tests/cluster/output/`.
+
+## Machine Files
+
+`scripts/nodes.py` makes the Talos settings and the node table from the [machine files](../reference/machine-file.md). Its tests need no cluster and take a few seconds:
+
+```bash
+nix develop -c tests/nodes/test_nodes.py
+```
 
 ## Git Configuration
 

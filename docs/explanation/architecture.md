@@ -24,7 +24,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | --- | --- |
 | `apps/` (planned) | One folder per app instance |
 | `infrastructure/` (planned) | One folder per platform part, such as network, storage and login |
-| `nodes/` (planned) | One file per machine, plus shared Talos settings |
+| `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
 

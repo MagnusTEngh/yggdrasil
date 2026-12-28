@@ -30,6 +30,8 @@
 - [reference/checks.md](reference/checks.md): What each check on a pull request means and how to fix a failure. Read when a check failed on a pull request or on your computer, or you add or change a check.
 - [reference/documentation-rules.md](reference/documentation-rules.md): Rules for where documents go and how they are written. Read when you add or change a page in docs/.
 - [reference/glossary.md](reference/glossary.md): Project terms and their meaning, included from the root GLOSSARY.md. Read when you meet an unfamiliar term or have to name something.
+- [reference/machine-file.md](reference/machine-file.md): Every option in a machine file, the command that makes Talos settings from it, and where private values go. Read when you add, change or remove a machine, or change the Talos settings of a node.
+- [reference/nodes.md](reference/nodes.md): Every machine in the cluster, with its hardware, wattage and labels. Read when you need to know what a node can run, what it costs to run or when it is on.
 
 ## Architecture Decision Record (ADR)
 

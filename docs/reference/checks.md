@@ -32,6 +32,8 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | --- | --- | --- |
 | `markdownlint` | Markdown files follow the same style. | Fix the line it names. The [list of rules](https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md) explains codes such as `MD018`. |
 | `llms-txt` | `docs/llms.txt` matches the pages in `docs/`. | The hook has already updated the file, so commit it. If a page has no `what` or `when`, add them. |
+| `node-table` | Every [machine file](machine-file.md) is valid and has no addresses, and the [node table](nodes.md) matches them. | If it names a file, fix that. Otherwise the hook has already updated the table, so commit it. |
+| `node-tests` | The command that makes Talos settings still works. | Read the name of the failed test. Try it with `nix develop -c tests/nodes/test_nodes.py`. |
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
 | `render` | Everything Flux would install can be filled in with fake values, and every file is valid. | See [Rendering failed](#rendering-failed). |
 | `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
