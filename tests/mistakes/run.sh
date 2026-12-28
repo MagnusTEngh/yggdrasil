@@ -65,6 +65,18 @@ expect llms-txt "files were modified by this hook" "a page that changed without 
 echo '[A page](planted.md)' >>docs/reference/backups.md
 expect docs "page does not exist" "a link to a page that doesn't exist"
 
+# --- Machine files ---
+
+cp tests/cluster/nodes/test-node.yaml nodes/planted.yaml
+expect node-table "files were modified by this hook" "a machine that isn't in the node table"
+
+cp tests/cluster/nodes/test-node.yaml nodes/planted.yaml
+echo '# Found at 192.0.2.7' >>nodes/planted.yaml
+expect node-table "contains an address" "an address in a machine file"
+
+sed -i '/^taints:/,$d' nodes/shared/control-plane.yaml
+expect node-tests "test_control_plane_also_runs_apps" "a control plane that can't run apps"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
