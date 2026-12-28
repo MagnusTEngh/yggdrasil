@@ -42,7 +42,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
 | `app-files` | Every [app file](app-file.md) follows the rules, and its folder has a valid name. | Each line says what is wrong and what to write. If a fingerprint is missing, it shows the full `image` line to paste in. Try it with `nix develop -c scripts/app-files.py`. |
 | `rule-examples` | The rules for what the cluster refuses give the expected answer on every example. | See [An example was judged wrongly](#an-example-was-judged-wrongly). |
-| `render` | Everything Flux would install can be filled in with fake values, every file is valid, and the cluster would refuse none of it. | See [Rendering failed](#rendering-failed). |
+| `render` | Everything Flux would install can be filled in with fake values, every file is valid, and the platform's rules refuse none of it. | See [Rendering failed](#rendering-failed). |
 | `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
 | `statix` | Nix files avoid known bad patterns. | Follow its suggestion, or run `nix develop -c statix fix`. |
 | `deadnix` | Nix files have no unused code. | Remove what it names. |

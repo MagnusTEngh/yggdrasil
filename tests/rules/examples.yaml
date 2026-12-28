@@ -121,6 +121,18 @@ examples:
     allowed:
       pod: {hostUsers: false}
       container: {securityContext: {procMount: Default}}
+  - name: no-apparmor
+    because: Remove appArmorProfile
+    refused:
+      container: {securityContext: {appArmorProfile: {type: Unconfined}}}
+    allowed:
+      container: {securityContext: {appArmorProfile: {type: RuntimeDefault}}}
+  - name: other-selinux-type
+    because: Remove appArmorProfile
+    refused:
+      pod: {securityContext: {seLinuxOptions: {type: spc_t}}}
+    allowed:
+      pod: {securityContext: {seLinuxOptions: null}}
 
   # --- The machine's files and network ---
   - name: machine-files
@@ -159,6 +171,19 @@ examples:
       container: {ports: [{containerPort: 8080, hostPort: 8080}]}
     allowed:
       container: {ports: [{containerPort: 8080}]}
+  - name: health-check-elsewhere
+    because: Remove host from the probes
+    refused:
+      # The machine does the check, and can reach the home network
+      container: {livenessProbe: {httpGet: {port: 8080, host: 192.0.2.7}}}
+    allowed:
+      container: {livenessProbe: {httpGet: {port: 8080}}}
+  - name: start-command-elsewhere
+    because: Remove host from the probes
+    refused:
+      container: {lifecycle: {postStart: {httpGet: {port: 8080, host: 192.0.2.7}}}}
+    allowed:
+      container: {lifecycle: {postStart: {httpGet: {port: 8080}}}}
 
   # --- Limits ---
   - name: no-limits
@@ -185,6 +210,13 @@ examples:
       pod: {initContainers: [{name: prepare, image: *image, securityContext: *safe-container}]}
     allowed:
       pod: {initContainers: [{name: prepare, image: *image, securityContext: *safe-container, resources: *resources}]}
+  - name: zero-limits
+    because: Set a memory and a CPU limit
+    refused:
+      # Zero means no limit
+      container: {resources: {limits: {memory: 0, cpu: 0}}}
+    allowed:
+      container: {resources: {limits: {memory: 16Mi, cpu: 10m}}}
 
   # --- Images ---
   - name: image-without-fingerprint
@@ -201,41 +233,6 @@ examples:
     allowed:
       container: {image: *image}
 
-  - name: zero-limits
-    because: Set a memory and a CPU limit
-    refused:
-      # Zero means no limit
-      container: {resources: {limits: {memory: 0, cpu: 0}}}
-    allowed:
-      container: {resources: {limits: {memory: 16Mi, cpu: 10m}}}
-
-  - name: health-check-elsewhere
-    because: Remove host from the probes
-    refused:
-      # The machine does the check, and can reach the home network
-      container: {livenessProbe: {httpGet: {port: 8080, host: 192.0.2.7}}}
-    allowed:
-      container: {livenessProbe: {httpGet: {port: 8080}}}
-  - name: start-command-elsewhere
-    because: Remove host from the probes
-    refused:
-      container: {lifecycle: {postStart: {httpGet: {port: 8080, host: 192.0.2.7}}}}
-    allowed:
-      container: {lifecycle: {postStart: {httpGet: {port: 8080}}}}
-
-  - name: no-apparmor
-    because: Remove appArmorProfile
-    refused:
-      container: {securityContext: {appArmorProfile: {type: Unconfined}}}
-    allowed:
-      container: {securityContext: {appArmorProfile: {type: RuntimeDefault}}}
-  - name: other-selinux-type
-    because: Remove appArmorProfile
-    refused:
-      pod: {securityContext: {seLinuxOptions: {type: spc_t}}}
-    allowed:
-      pod: {securityContext: {seLinuxOptions: null}}
-
   # --- Openings that an app makes itself ---
   - name: port-on-the-machine
     because: Services can only be
@@ -246,9 +243,9 @@ examples:
   - name: load-balancer-with-port-on-the-machine
     because: Services can only be
     refused:
-      Service: {type: LoadBalancer, ports: [{port: 80}]}
+      Service: {type: LoadBalancer, allocateLoadBalancerNodePorts: false, ports: [{port: 80, nodePort: 30080}]}
     allowed:
-      Service: {type: LoadBalancer, allocateLoadBalancerNodePorts: false, ports: [{port: 80}]}
+      Service: {type: ClusterIP, ports: [{port: 80}]}
   - name: address-of-someone-else
     because: Remove externalIPs
     refused:

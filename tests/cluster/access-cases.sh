@@ -141,6 +141,20 @@ access_case "network rules for an app file's job" '^no($| )' \
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-world
 
+# The Flux Operator makes what is in one with rights to the whole cluster
+access_case "a ResourceSet for an app file's job" '^no($| )' \
+  allowed job_may hello-world create deployments --namespace hello-world \
+  refused job_may hello-world create resourcesets.fluxcd.controlplane.io --namespace hello-world
+
+access_case "a ResourceSet for the job of an app without an app file" '^no($| )' \
+  allowed job_may sample create deployments --namespace sample \
+  refused job_may sample create resourcesets.fluxcd.controlplane.io --namespace sample
+
+# Flux would connect to any address for it
+access_case "a source for an app file's job" '^no($| )' \
+  allowed job_may hello-world create deployments --namespace hello-world \
+  refused job_may hello-world create gitrepositories.source.toolkit.fluxcd.io --namespace hello-world
+
 access_case "the cluster's controls for an app" 'timed out' \
   allowed connects platform kubernetes.default 443 \
   refused connects hello-world kubernetes.default 443

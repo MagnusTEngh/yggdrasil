@@ -72,7 +72,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
@@ -82,7 +82,7 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and nobody can connect to it. An app's own files can't change that, because the other file refuses network rules and open ports on the machine from them.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and nobody can connect to it. An app's own files can't change that. The other file refuses network rules and open ports on the machine, and the app's Flux job [has no right](#what-an-apps-flux-job-can-reach) to make Cilium's rules.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 

@@ -156,11 +156,9 @@ spec:
     - message: Only the platform decides what an app can reach. Remove the NetworkPolicy.
       expression: object.kind != 'NetworkPolicy'
     - message: >-
-        It must not use the machine's network. Services can only be ClusterIP, or
-        LoadBalancer with allocateLoadBalancerNodePorts set to false.
-      expression: >-
-        object.kind != 'Service' || !(object.spec.?type.orValue('ClusterIP') in ['NodePort', 'LoadBalancer']) ||
-        (object.spec.type == 'LoadBalancer' && !object.spec.?allocateLoadBalancerNodePorts.orValue(true))
+        It must not use the machine's network. Services can only be ClusterIP or
+        ExternalName.
+      expression: object.kind != 'Service' || object.spec.?type.orValue('ClusterIP') in ['ClusterIP', 'ExternalName']
     # These could catch what others send to that address
     - message: It must not take an address from someone else. Remove externalIPs.
       expression: object.kind != 'Service' || object.spec.?externalIPs.orValue([]).size() == 0

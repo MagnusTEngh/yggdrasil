@@ -1,6 +1,7 @@
 # What apps can reach on the network, and who can reach them. Everything else is
 # refused. Rules from other files add up with these, except that nothing can allow
-# what is under egressDeny. refuse-unsafe.yaml keeps apps from adding their own.
+# what is under egressDeny. refuse-unsafe.yaml and app-job.yaml keep apps
+# from adding their own.
 # https://docs.cilium.io/en/stable/security/policy/
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
@@ -38,7 +39,7 @@ spec:
         - host
         - remote-node
         - kube-apiserver
-    # The home network: every address that isn't on the internet
+    # The home network: every address range that is kept for private or special use
     # https://www.iana.org/assignments/iana-ipv4-special-registry/
     - toCIDR:
         - 0.0.0.0/8
@@ -47,5 +48,7 @@ spec:
         - 127.0.0.0/8
         - 169.254.0.0/16
         - 172.16.0.0/12
+        - 192.0.0.0/24
         - 192.168.0.0/16
+        - 198.18.0.0/15
         - 224.0.0.0/3
