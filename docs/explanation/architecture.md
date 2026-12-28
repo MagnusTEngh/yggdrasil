@@ -73,7 +73,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs, and `log-access.yaml` refuses the rest
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).

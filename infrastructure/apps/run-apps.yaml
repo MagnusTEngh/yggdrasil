@@ -76,23 +76,3 @@ spec:
             retryInterval: 1m
         values:
           domain: ${domain}
----
-# Lets an app's Flux job turn agentsMayReadLogs on and off, only in the app's own
-# space. Otherwise Kubernetes lets it hand out only rights that it has itself.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: app-log-access
-rules:
-  # These can't be limited to one name
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [rolebindings]
-    verbs: [create, list, watch]
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [rolebindings]
-    resourceNames: [debugging-agents]
-    verbs: [get, update, patch, delete]
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [clusterroles]
-    resourceNames: [debugging-agents-read-logs]
-    verbs: [bind]

@@ -105,7 +105,8 @@ forward_port() {
 }
 
 # Looks at every right in every namespace, and succeeds if one allows more than
-# reading the cluster's state and logs. Prints those rights.
+# reading the cluster's state and logs. Secrets and ConfigMaps always count as
+# more. Prints those rights.
 may_do_more_than_read() {
   local namespace rights more=
   for namespace in $(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); do
@@ -162,9 +163,9 @@ access_case "log access to another app for an app's job" '^no($| )' \
   allowed job_may hello-again create rolebindings --namespace hello-again \
   refused job_may hello-again create rolebindings --namespace hello-world
 
-access_case "opening more than its logs to debugging agents for an app's job" 'not currently held' \
+access_case "opening more than its logs to debugging agents for an app's job" 'may only let debugging agents read its logs' \
   allowed open_to_agents hello-again debugging-agents-read-logs \
-  refused open_to_agents hello-again debugging-agents-read-state
+  refused open_to_agents hello-again app-job
 
 access_case "the logs of an app that doesn't allow it, for a debugging agent" 'cannot get resource "pods/log"' \
   allowed as_agent --namespace hello-again logs deployment/app \

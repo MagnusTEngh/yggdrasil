@@ -53,11 +53,11 @@ The rights belong to a group named `debugging-agents`, in `infrastructure/debugg
 Keep it safe when you add something to the platform:
 
 - A new platform part gets its own permission for its logs in that file. Authentik never does.
-- Agents can read Flux jobs and the settings of every container. Take secrets from a Secret there, and never write them out.
+- Agents can read Flux jobs and the settings of every container. Take secrets from a Secret there, and never write them out. A value that Flux fills in, such as `${domain}`, is written out too, so never use that for a secret.
 
 ## The record of what agents asked for
 
-The machine records every request an agent makes, also the refused ones: when, by whom, for what, and whether it was allowed. It doesn't record what the answer contained. A file is removed 90 days after it was filled, so requests are kept for at least 90 days. There is no backup of it.
+The machine records every request an agent makes, also the refused ones: when, by whom, for what, and whether it was allowed. It doesn't record what the answer contained. Requests are kept for at least 90 days, and longer when there are few: a file is only removed once it is full, 90 days have passed and another one fills up or Kubernetes restarts. There is no backup of it.
 
 Only the platform admin can read the record:
 
@@ -65,9 +65,9 @@ Only the platform admin can read the record:
 talosctl --nodes <address> read /var/log/audit/kube/kube-apiserver.log
 ```
 
-Older files are in the same folder, with a date in their name.
+It prints one line of JSON per request. Older files are in the same folder, with a date in their name.
 
 Kubernetes decides what to record from the account that makes the connection. Agents connect through [Tailscale's proxy](https://tailscale.com/docs/kubernetes-operator/api-server-access/auth-and-rbac), which speaks for them, so `nodes/shared/control-plane.yaml` names the proxy's account. Two things follow:
 
-- If agents ever connect another way, name that account there first. Otherwise nothing is recorded.
+- The proxy must run as a [ProxyGroup](https://tailscale.com/docs/kubernetes-operator/api-server-access), which has that account. If it runs inside Tailscale's operator, or something else speaks for agents, nothing is recorded until its account is named there.
 - Anyone else who uses the proxy is recorded too. The field `impersonatedUser` shows who it was.

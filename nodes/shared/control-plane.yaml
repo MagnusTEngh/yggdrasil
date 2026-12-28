@@ -17,7 +17,7 @@ taints:
   $patch: delete
 ---
 # Records what debugging agents ask for in /var/log/audit/kube/. A file is
-# removed 90 days after it was filled, and files are small so that it isn't long.
+# removed after 90 days, but only once it is full, so files are small.
 apiVersion: v1alpha1
 kind: KubeAPIServerConfig
 extraArgs:
@@ -35,11 +35,12 @@ configuration:
   omitStages: [RequestReceived]
   rules:
     # Metadata leaves out the contents of requests and answers.
-    # Kubernetes picks the rule before it looks at who the entrance speaks for,
-    # so this names the account of the entrance: Tailscale's proxy
+    # Kubernetes picks the rule by the account that connects, and agents come
+    # through Tailscale's proxy. It must run as a ProxyGroup, which has this
+    # account. Inside the operator it has another one, and nothing is recorded.
     - level: Metadata
       users: ["system:serviceaccount:tailscale:kube-apiserver-auth-proxy"]
-    # For a debugging agent that logs in without the entrance
+    # For a debugging agent that logs in without the proxy
     - level: Metadata
       userGroups: [debugging-agents]
     - level: None

@@ -6,9 +6,9 @@
 prepare_agent() {
   kubectl apply -f "$here/debugging-agent.yaml"
   kubectl config view --raw --minify --flatten >"$work/agent-kubeconfig"
-  kubectl --kubeconfig "$work/agent-kubeconfig" config set-credentials entrance \
+  kubectl --kubeconfig "$work/agent-kubeconfig" config set-credentials proxy \
     --token "$(kubectl -n tailscale create token kube-apiserver-auth-proxy --duration 2h)"
-  kubectl --kubeconfig "$work/agent-kubeconfig" config set-context --current --user entrance
+  kubectl --kubeconfig "$work/agent-kubeconfig" config set-context --current --user proxy
 }
 
 # Runs kubectl as a debugging agent

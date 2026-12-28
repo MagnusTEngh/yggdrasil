@@ -4,7 +4,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  # run-apps.yaml lets the app's Flux job change only this name
+  # infrastructure/apps/log-access.yaml lets the app's Flux job change only this name
   name: debugging-agents
 roleRef:
   apiGroup: rbac.authorization.k8s.io

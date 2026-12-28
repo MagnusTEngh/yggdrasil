@@ -1,5 +1,5 @@
-# Stands in for the entrance of debugging agents, which will be Tailscale's
-# proxy: its account may speak for others, and passes on who is asking.
+# Stands in for Tailscale's proxy, which debugging agents will connect through.
+# Its account may speak for others, and passes on who is asking.
 # https://tailscale.com/docs/kubernetes-operator/api-server-access/auth-and-rbac
 apiVersion: v1
 kind: Namespace
