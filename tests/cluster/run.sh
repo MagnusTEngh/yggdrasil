@@ -325,6 +325,7 @@ if [ "$commit" != "$main_commit" ]; then
   flux reconcile source git flux-system
 fi
 wait_for_commit "$commit"
+wait_for_job flux-system storage "$commit"
 finish_step
 
 start_step "Check the sample"
@@ -420,6 +421,7 @@ finish_step
 # again in the next step.
 start_step "Remove the job for storage"
 kubectl -n flux-system delete kustomization storage --timeout=2m
+! kubectl get storageclass/lvm 2>/dev/null || fail "Flux removed nothing with the job, so this step proves nothing"
 for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm"; do
   # shellcheck disable=SC2086 # Two of these are separate words
   deleted=$(kubectl get $kept -o jsonpath='{.metadata.deletionTimestamp}') || fail "$kept is gone, and everyone's files with it"
@@ -433,7 +435,24 @@ wait_for_app saves-files
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 finish_step
 
+start_step "Give a folder more room"
+# As when its app file gets a larger size
+kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"600Mi"}}}}'
+retry 180 kubectl -n hello-again exec deployment/app -- \
+  sh -c '[ "$(df -P -m /data | awk "END {print \$2}")" -gt 450 ]'
+in_app hello-again 'grep -q saved /data/note' || fail "hello-again lost its files"
+finish_step
+
 # --- What is allowed, and what is refused ---
+
+start_step "Check what the cluster refuses"
+# Without Kubernetes' own standards for pods, so that only the platform's rules
+# can refuse an example
+kubectl create namespace rule-examples
+kubectl label namespace rule-examples pod-security.kubernetes.io/enforce=privileged
+kubectl -n rule-examples wait serviceaccount/default --for=create --timeout=1m
+"$here/../rules/run.py" --cluster || fail "the cluster and tests/rules/examples.yaml disagree, see above"
+finish_step
 
 start_step "Check the access cases"
 # shellcheck source=tests/cluster/access-cases.sh

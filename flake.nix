@@ -132,7 +132,9 @@
           kubectl
           fluxcd
           kubernetes-helm
+          kyverno
           crane
+          curl
           sops
           age
           openssh

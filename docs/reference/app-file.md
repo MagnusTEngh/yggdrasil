@@ -67,7 +67,7 @@ Leave these out for now.
 | `statistics` | The app isn't on the shared dashboard. | `true` |
 | `agentsMayReadLogs` | Debugging agents can't read its logs. | `true` |
 
-The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the internet, other apps and the cluster.
+The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the whole internet. Other apps, the cluster and the home network are always closed.
 
 What these choices mean is in the [Rules for Apps](app-rules.md).
 

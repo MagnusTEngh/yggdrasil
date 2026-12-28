@@ -9,7 +9,6 @@ spec:
   serviceAccountName: kustomize-controller
   dependsOn:
     - name: platform-values
-    - name: storage
     # Only for tests: this job used to make the sample's space, and must not
     # remove it before the sample's own job has taken it over
     - name: sample
