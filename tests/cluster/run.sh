@@ -362,6 +362,15 @@ finish_step
 
 # --- What is allowed, and what is refused ---
 
+start_step "Check what the cluster refuses"
+# Without Kubernetes' own standards for pods, so that only the platform's rules
+# can refuse an example
+kubectl create namespace rule-examples
+kubectl label namespace rule-examples pod-security.kubernetes.io/enforce=privileged
+kubectl -n rule-examples wait serviceaccount/default --for=create --timeout=1m
+"$here/../rules/run.py" --cluster || fail "the cluster and tests/rules/examples.yaml disagree, see above"
+finish_step
+
 start_step "Check the access cases"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"

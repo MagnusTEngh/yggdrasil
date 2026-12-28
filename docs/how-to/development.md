@@ -19,7 +19,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `crane` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
@@ -69,13 +69,23 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 2. It serves the copy over SSH from the machine it runs on. Only Flux gets the login, and it can only read. It also serves this repo from there, because Flux can't fetch GitHub's merge of a pull request into `main`.
 3. Flux starts from that repo, which points it to `main` here, the sample in `tests/cluster/sample/` and the app files in `tests/cluster/apps/`.
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
-5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits. Then it runs the access cases.
+5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits. Then it asks the cluster about every example of what is refused, and runs the access cases.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
 ### Add an access case
 
 An access case proves that something is refused where it should be. All of them are in `tests/cluster/access-cases.sh`, and the top of that file explains how to add one. Each has an allowed command and a refused one, which should differ in one thing only. If the allowed one fails, so does the run, because then a refusal proves nothing.
+
+### Add an example of what is refused
+
+When you change a rule in `infrastructure/apps/refuse-unsafe.yaml`, add an example to `tests/rules/examples.yaml`. The top of that file explains how. The `rule-examples` hook judges it without a cluster, and the test cluster proves that Kubernetes agrees:
+
+```bash
+nix develop -c tests/rules/run.py
+```
+
+It prints how many examples were judged as expected.
 
 ### Start a run
 

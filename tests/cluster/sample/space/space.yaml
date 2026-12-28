@@ -18,10 +18,14 @@ kind: RoleBinding
 metadata:
   name: flux
   namespace: sample
+  annotations:
+    # Kubernetes can't change the role of an existing one
+    kustomize.toolkit.fluxcd.io/force: enabled
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: edit
+  # From infrastructure/apps/, which is installed after this
+  name: app-job
 subjects:
   - kind: ServiceAccount
     name: flux
@@ -56,7 +60,7 @@ spec:
   serviceAccountName: flux
   targetNamespace: sample
   interval: 10m
-  retryInterval: 1m
+  retryInterval: 10s
   timeout: 3m
   prune: true
   wait: true
