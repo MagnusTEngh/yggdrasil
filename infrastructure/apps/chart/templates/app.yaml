@@ -64,6 +64,37 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+          {{- with $file.storage }}
+          volumeMounts:
+            {{- range $folder, $_ := . }}
+            - name: {{ include "volume name" $folder | quote }}
+              mountPath: {{ $folder | quote }}
+            {{- end }}
+          {{- end }}
+      {{- with $file.storage }}
+      volumes:
+        {{- range $folder, $_ := . }}
+        - name: {{ include "volume name" $folder | quote }}
+          persistentVolumeClaim:
+            claimName: {{ include "volume name" $folder | quote }}
+        {{- end }}
+      {{- end }}
+{{- range $folder, $size := $file.storage }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "volume name" $folder | quote }}
+  annotations:
+    # Only the platform admin deletes files: docs/how-to/remove-an-app.md
+    helm.sh/resource-policy: keep
+spec:
+  storageClassName: lvm
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ $size }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

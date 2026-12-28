@@ -8,6 +8,9 @@ sharedMemory: true
 cpu: 0.25
 user: 911
 access: [family]
+storage:
+  /data: 300Mi
+  /home/app/.cache: 1Gi
 backup:
   none: It saves nothing
 secrets: [FROM_ADMIN_REPO]

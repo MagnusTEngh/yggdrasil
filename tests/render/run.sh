@@ -75,8 +75,8 @@ sed -i \
 parts=()
 for part in infrastructure/*/; do
   part=${part%/}
-  # The fake admin repo already has the job that finds the apps
-  [ "$part" != infrastructure/apps ] || continue
+  # The fake admin repo already has a job for some
+  ! grep -qx "  path: ./$part" "$admin_repo"/cluster/*.yaml || continue
   parts+=("$part")
   cat >"$admin_repo/cluster/${part//\//-}.yaml" <<YAML
 apiVersion: kustomize.toolkit.fluxcd.io/v1

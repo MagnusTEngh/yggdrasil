@@ -76,6 +76,30 @@ This writes `<name>.yaml`, which is ready for `talosctl apply-config`, and `talo
 !!! warning "Not used on a real machine yet"
     Only the test cluster has been started this way. The settings turn off Talos's own network, so a real machine also needs Cilium before it can run apps.
 
+## Disk layout
+
+A machine that runs the control plane also holds the apps' storage, on the same disk as Talos. `nodes/shared/control-plane.yaml` divides that disk when Talos is installed:
+
+| Part | Size | What it holds |
+| --- | --- | --- |
+| Talos's own small partitions | About 2 GB | Talos and its settings |
+| `EPHEMERAL` | At most 20% of the disk | Downloaded images, logs and the cluster's own state |
+| `r-apps` | The rest, at least 10 GiB | The apps' files, as the LVM volume group `apps` |
+
+On a 512 GB disk that is about 100 GB for the cluster and 400 GB for apps. Inside `apps`, [OpenEBS LVM](../adr/0004-fixed-size-volumes-with-lvm.md) makes one volume of a fixed size for each folder that an app saves.
+
+!!! warning "Choose the sizes before you install Talos"
+    Talos divides the disk only once. Changing the 20% later means erasing the disk, installing again and restoring every app from its backup.
+
+To check a machine after installing it, look for `r-apps` with the phase `ready`, and for the group `apps` with most of its space free:
+
+```bash
+talosctl --nodes <address> get volumestatus
+talosctl --nodes <address> get vgs
+```
+
+A `worker` gets no storage for apps, because only always-on nodes hold it.
+
 ## Update the node table
 
 The `node-table` hook writes the table on every commit, and the check on pull requests fails if the table and the files differ. To update it by hand:

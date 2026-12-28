@@ -52,6 +52,7 @@ Until the login and the shared entrance are built, `access` is only written down
 | `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
 | `sharedMemory` | All its memory is reserved. | `true`, which reserves 16 MB |
+| `storage` | Nothing is saved. | `/app/data: 5Gi`, one line per [folder](#storage) |
 | `user` | Runs as user 10001. | `911` |
 
 ### Not built yet
@@ -61,7 +62,6 @@ Leave these out for now.
 | Option | If you leave it out | Example |
 | --- | --- | --- |
 | `login` | Authentik's login page is shown in front of the app. | `built-in`, when the app has its own Authentik login |
-| `storage` | Nothing is saved. | `/app/data: 5Gi`, one line per folder |
 | `database` | No database. | `postgres: 17`, `memory: 256Mi`, `storage: 2Gi` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
@@ -72,6 +72,21 @@ The defaults for `login` and `internet` aren't built either. Until they are, an 
 What these choices mean is in the [Rules for Apps](app-rules.md).
 
 `secrets` lists only names. The app receives each one as an environment variable, and the values stay in the admin repo. See [Send a Secret for Your App](../how-to/send-an-app-secret.md).
+
+## Storage
+
+Everything an app saves outside these folders is gone when it restarts.
+
+```yaml
+storage:
+  /app/data: 5Gi
+```
+
+- Write the full path of each folder inside the app, and its size with `Mi` or `Gi`, at least `300Mi`.
+- The whole size is reserved. When a folder is full, the app gets an error and can't save more there. Other apps don't notice.
+- The app sees slightly less than the size you write, because the file system needs some of it.
+- To give a folder more room, write a larger size. A smaller size is refused by the cluster.
+- If you rename a folder here or take it out, the app no longer sees its files, but they are kept. Write the old path again to get them back. The [platform admin deletes them by hand](../how-to/remove-an-app.md#delete-the-files-and-database).
 
 ## Backup
 

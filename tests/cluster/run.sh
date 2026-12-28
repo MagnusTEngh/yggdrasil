@@ -167,7 +167,8 @@ talosctl gen secrets --output-file "$work/private/secrets.yaml"
 (
   cd "$work"
   talos_root timeout --foreground 10m talosctl cluster create qemu --name "$CLUSTER" \
-    --presets iso,maintenance --workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB
+    --presets iso,maintenance --workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB \
+    --disks virtio:40GiB
 )
 own_work_files
 export TALOSCONFIG=$work/settings/talosconfig
@@ -334,7 +335,7 @@ environment=$(kubectl get --raw "$sample/env")
 finish_step
 
 start_step "Check the apps from app files"
-for app in hello-world hello-again; do
+for app in hello-world hello-again saves-files; do
   wait_for_app "$app"
 done
 
@@ -358,6 +359,57 @@ expect_limits() {
 }
 expect_limits hello-world "128Mi 128Mi 500m"
 expect_limits hello-again "16Mi 64Mi 250m"
+finish_step
+
+# --- Storage ---
+
+# Runs a command in an app's container
+in_app() {
+  kubectl -n "$1" exec deployment/app -- sh -c "$2"
+}
+
+start_step "Fill the storage of one app"
+in_app saves-files 'echo keep me >/data/note'
+# Twice the size of its storage, so this ends even if there is no limit
+! result=$(in_app saves-files 'dd if=/dev/zero of=/data/filler bs=1M count=600' 2>&1) ||
+  fail "saves-files could save more than its storage has room for"
+[[ $result == *"No space left on device"* ]] || fail "saves-files could not save for another reason: $result"
+in_app hello-again 'echo saved >/data/note && sync /data/note && grep -q saved /data/note' ||
+  fail "hello-again could not save while the storage of saves-files was full"
+finish_step
+
+# Lets Flux go from one commit of this repo to another
+switch_commit() {
+  grep -rl "$1" "$admin_repo/cluster" | xargs sed -i "s/$1/$2/"
+  git -C "$admin_repo" -c user.name=test -c user.email=test@example.com commit -q -a -m "Use $2"
+  flux reconcile source git flux-system
+  wait_for_commit "$2"
+}
+
+# Adds a commit without the folder of an app to the copy that Flux reads
+commit_without() {
+  local tree
+  export GIT_INDEX_FILE=$work/index GIT_DIR=$public_repo
+  git read-tree "$commit"
+  git rm -r -q --cached "tests/cluster/apps/$1"
+  tree=$(git write-tree)
+  git -c user.name=test -c user.email=test@example.com commit-tree "$tree" -p "$commit" -m "Remove $1"
+}
+
+start_step "Remove an app"
+removed_commit=$(commit_without saves-files)
+git -C "$public_repo" update-ref refs/heads/being-tested "$removed_commit"
+switch_commit "$commit" "$removed_commit"
+kubectl -n saves-files wait helmrelease/app --for=delete --timeout=4m
+kubectl -n saves-files wait pod -l app=saves-files --for=delete --timeout=2m
+volume=$(kubectl -n saves-files get pvc data -o jsonpath='{.status.phase} {.spec.volumeName}')
+[[ $volume == "Bound "* ]] || fail "the storage of saves-files is gone: $volume"
+finish_step
+
+start_step "Put the app back"
+switch_commit "$removed_commit" "$commit"
+wait_for_app saves-files
+[ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 finish_step
 
 # --- What is allowed, and what is refused ---

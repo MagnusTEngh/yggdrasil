@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage
+  labels:
+    # OpenEBS makes and mounts volumes on the machine itself
+    pod-security.kubernetes.io/enforce: privileged
+  annotations:
+    # The list of volumes is in here. Removing it would delete everyone's files.
+    kustomize.toolkit.fluxcd.io/prune: disabled

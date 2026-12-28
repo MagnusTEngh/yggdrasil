@@ -77,6 +77,9 @@ expect node-table "contains an address" "an address in a machine file"
 sed -i '/^taints:/,$d' nodes/shared/control-plane.yaml
 expect node-tests "test_control_plane_also_runs_apps" "a control plane that can't run apps"
 
+sed -i 's/"r-apps"/"r-app"/' nodes/shared/control-plane.yaml
+expect node-tests "test_only_control_plane_holds_storage" "storage on a partition that doesn't exist"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
@@ -137,6 +140,15 @@ expect app-files "An app can't run as root" "an app that runs as root"
 
 plant_app planted '$a settings: {HOST: $(DB_HOST)}'
 expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a value the platform doesn't fill in"
+
+plant_app planted '$a storage: {/data: 5}'
+expect app-files "storage./data must have a whole number with Mi or Gi" "storage without a unit"
+
+plant_app planted '$a storage: {data: 1Gi}'
+expect app-files "storage.data must be the full path of a folder" "storage for a folder without its full path"
+
+plant_app planted '$a storage: {/app/data: 1Gi, /app-data: 1Gi}'
+expect app-files "Both would be called app-data" "two folders that would share their storage"
 
 plant_app planted 's/^image: .*/image: ghcr.io\/stefanprodan\/podinfo:latest/'
 expect app-files "image must name one exact version" "an image without an exact version"

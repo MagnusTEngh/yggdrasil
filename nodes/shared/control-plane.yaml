@@ -10,6 +10,31 @@ apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false
 ---
+# Talos and everything it downloads get a fifth of the disk, and the apps' files
+# the rest. This is decided when Talos is installed and can't be changed later.
+# https://docs.siderolabs.com/talos/v1.15/configure-your-talos-cluster/storage-and-disk-management/lvm
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  maxSize: 20%
+---
+apiVersion: v1alpha1
+kind: RawVolumeConfig
+name: apps
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 10GiB
+---
+# infrastructure/storage/ makes the apps' volumes in this group
+apiVersion: v1alpha1
+kind: LVMVolumeGroupConfig
+name: apps
+provisioning:
+  volumeSelector:
+    match: volume.partition_label == "r-apps"
+---
 # Machines that run the control plane also run apps
 apiVersion: v1alpha1
 kind: KubeNodeConfig
