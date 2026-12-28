@@ -67,7 +67,7 @@ A folder without an app file, or with a name the platform uses, stops updates fo
 
 When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage is marked to stay as well, and is used again if the folder comes back.
 
-An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space.
+An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that yet.
 
 ## What an app's Flux job can reach
 

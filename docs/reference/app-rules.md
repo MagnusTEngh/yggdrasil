@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. The sandbox, storage, databases, backups and internet names aren't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. The sandbox, databases, backups and internet names aren't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -40,7 +40,7 @@ Each app states its own limits, database included. There is no fixed maximum: th
 | Memory | The app is stopped and restarted. | Yes, unless the app file says shared |
 | CPU | The app becomes slower. | No, it is shared up to the limit |
 | Storage | The app can't save more. Other apps are not affected. | Always |
-| Temporary files, 1 GB for every app | The app is restarted without them. | No |
+| Temporary files, 1 GB per app | The app is restarted without them. | No |
 
 An app with shared memory reserves less than its limit. It fits more easily, but it is among the first to be stopped if the machine runs out.
 

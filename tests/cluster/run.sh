@@ -383,9 +383,13 @@ finish_step
 
 start_step "Fill the rest of the disk from an app"
 pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
-in_app saves-files 'dd if=/dev/zero of=/tmp/filler bs=1M count=1500' 2>/dev/null || true
+# In synced pieces, because one large write uses up the app's memory, and a
+# restart would empty the folder. Kubernetes may stop the app before the end.
+in_app saves-files 'for i in $(seq 30); do dd if=/dev/zero of=/tmp/filler$i bs=1M count=50 conv=fsync 2>/dev/null || exit; done' || true
 kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
   fail "saves-files could fill the disk that everything shares"
+reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
+[[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "saves-files was stopped for another reason: $reason"
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 finish_step
 
