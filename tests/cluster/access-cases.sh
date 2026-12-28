@@ -90,6 +90,6 @@ access_case "the admin repo in an app's job" 'cross-namespace' \
   allowed sample_job '{"spec":{"sourceRef":{"name":"yggdrasil","namespace":"sample"}}}' \
   refused sample_job '{"spec":{"sourceRef":{"name":"flux-system","namespace":"flux-system"}}}'
 
-access_case "the platform's secrets for an app's job" '^no' \
+access_case "the platform's secrets for an app's job" '^no($| )' \
   allowed sample_job_may get secrets --namespace sample \
   refused sample_job_may get secrets --namespace flux-system

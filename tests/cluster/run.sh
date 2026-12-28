@@ -167,14 +167,14 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/server"
 # Makes the fake admin repo look as it does in a commit of this repo, and
 # points Flux to that commit
 fill_admin_repo() {
-  local commit=$1
+  local version=$1
   find "$admin_repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -r {} +
-  git -C "$here" archive "$commit" admin-repo | tar -x -C "$admin_repo" --strip-components=1
+  git -C "$here" archive "$version" admin-repo | tar -x -C "$admin_repo" --strip-components=1
   grep -rlE --exclude-dir=.git 'ADMIN_REPO_URL|PUBLIC_REPO_URL|COMMIT_BEING_TESTED|CLUSTER_KEY' "$admin_repo" |
     xargs sed -i \
       -e "s#ADMIN_REPO_URL#ssh://$(id -un)@$HOST:$ADMIN_REPO_PORT/admin-repo#" \
       -e "s#PUBLIC_REPO_URL#$repo_url#" \
-      -e "s#COMMIT_BEING_TESTED#$commit#" \
+      -e "s#COMMIT_BEING_TESTED#$version#" \
       -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
   (
     cd "$admin_repo"
@@ -182,7 +182,7 @@ fill_admin_repo() {
     ! grep -rnE --exclude-dir=.git 'example\.com|fake-value' . ||
       fail "the fake admin repo has a value that is not encrypted."
     git add --all
-    git -c user.name=test -c user.email=test@example.com commit -q -m "Use $commit"
+    git -c user.name=test -c user.email=test@example.com commit -q -m "Use $version"
   )
 }
 fill_admin_repo "$main_commit"
@@ -221,11 +221,11 @@ finish_step
 
 # Waits until a Flux job has installed a commit and everything in it is ready
 wait_for_job() {
-  local namespace=$1 job=$2 commit=$3 deadline=$((SECONDS + 240)) installed=
+  local namespace=$1 job=$2 version=$3 deadline=$((SECONDS + 240)) installed=
   kubectl -n "$namespace" wait "kustomization/$job" --for=create --timeout=2m
-  until [[ $installed == *"$commit" ]]; do
+  until [[ $installed == *"$version" ]]; do
     [ "$SECONDS" -lt "$deadline" ] ||
-      fail "Flux job $namespace/$job did not install $commit. It is at ${installed:-nothing}."
+      fail "Flux job $namespace/$job did not install $version. It is at ${installed:-nothing}."
     sleep 2
     installed=$(kubectl -n "$namespace" get kustomization "$job" -o jsonpath='{.status.lastAppliedRevision}')
   done
@@ -234,13 +234,13 @@ wait_for_job() {
 
 # Waits until everything runs a commit of this repo
 wait_for_commit() {
-  local commit=$1 admin_commit job
+  local version=$1 admin_commit job
   admin_commit=$(git -C "$admin_repo" rev-parse HEAD)
   for job in flux-system platform-values app-secrets; do
     wait_for_job flux-system "$job" "$admin_commit"
   done
-  wait_for_job flux-system apps "$commit"
-  wait_for_job sample sample "$commit"
+  wait_for_job flux-system apps "$version"
+  wait_for_job sample sample "$version"
 }
 
 start_step "Install main"

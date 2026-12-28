@@ -50,11 +50,16 @@ jobs:
       - name: Build docs
         run: nix develop -c scripts/build-docs.sh
 
-  # Drafts and changes to only docs or research don't need the test cluster
+  # Drafts, pull requests into another branch than main, and changes to only docs
+  # or research don't need the test cluster
   changes:
     name: Test cluster needed
     runs-on: ubuntu-latest
+    env:
+      # Whether this run may allow merging into main
+      READY: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft }}
     outputs:
+      ready: ${{ env.READY }}
       test-cluster: ${{ steps.changes.outputs.test-cluster }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,8 +68,6 @@ jobs:
           persist-credentials: false
       - name: Look at the changed files
         id: changes
-        env:
-          READY: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
         run: |
           needed=false
           if [ "$READY" = true ]; then
@@ -83,11 +86,12 @@ jobs:
     uses: ./.github/workflows/test-cluster.yml
 
   # The only check a branch rule needs. GitHub counts a skipped job as passed,
-  # so this one always runs and looks at the others itself. On a draft it has
-  # another name, or its result would let the pull request merge as soon as it is
-  # marked ready, before the test cluster has run.
+  # so this one always runs and looks at the others itself. A result belongs to a
+  # commit, so on a draft or a pull request into another branch it has another
+  # name. Otherwise marking it ready, or changing its base to main, would let it
+  # merge before the test cluster has run.
   all-checks:
-    name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'All checks' || 'All cheap checks' }}
+    name: ${{ needs.changes.outputs.ready == 'true' && 'All checks' || 'All cheap checks' }}
     if: always()
     needs: [hooks, mistakes, docs, changes, test-cluster]
     runs-on: ubuntu-latest

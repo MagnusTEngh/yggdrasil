@@ -24,10 +24,10 @@ Open the failed job and read its log from the bottom.
 | **Hooks** | Every hook in the table below passed. | Find the hook marked `Failed` and look it up below. |
 | **Checks catch mistakes** | Every check still fails on a mistake planted for it. | See [A check doesn't catch its mistake](#a-check-doesnt-catch-its-mistake). |
 | **Docs build** | The docs site can be built and has no broken links. | Fix the page and line it names. Try it with `nix develop -c scripts/build-docs.sh`. |
-| **Test cluster needed** | It found out whether the test cluster has to run. Drafts and changes to only `docs/`, `research/` or Markdown files in the top folder don't need it. | Run it again. |
-| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, and everything that must be refused was refused. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed while installing `main`, tell the platform admin. |
+| **Test cluster needed** | It found out whether the test cluster has to run. Drafts, pull requests into another branch than `main`, and changes to only `docs/`, `research/` or Markdown files in the top folder don't need it. | Run it again. |
+| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, and everything that must be refused was refused. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
 | **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped, except a test cluster that wasn't needed. | Fix the other job. If one was cancelled, run it again. |
-| **All cheap checks** | The same on a draft, without the test cluster. It doesn't allow merging. | Fix the other job. |
+| **All cheap checks** | The same without the test cluster, on a draft or a pull request into another branch than `main`. It doesn't allow merging into `main`. | Fix the other job. If you changed the base to `main`, push again to get the full run. |
 
 ## Hooks
 

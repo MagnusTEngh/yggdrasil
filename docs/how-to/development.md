@@ -77,9 +77,9 @@ An access case proves that something is refused where it should be. All of them 
 
 ### Start a run
 
-A run starts by itself when a pull request is marked ready for review, and again on every push to it. It is skipped if only `docs/`, `research/` or Markdown files in the top folder changed.
+A run starts by itself when a pull request into `main` is ready for review, and again on every push to it. It is skipped if only `docs/`, `research/` or Markdown files in the top folder changed.
 
-To try a draft, wait until the cheap checks pass and push your branch, because Flux fetches the commit from GitHub. Then open [Test Cluster](https://github.com/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml), choose **Run workflow** and pick the branch. Or start it from a terminal:
+To try a draft, push your branch, because Flux fetches the commit from GitHub, and wait until the cheap checks pass. Then open [Test Cluster](https://github.com/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml), choose **Run workflow** and pick the branch. Or start it from a terminal:
 
 ```bash
 gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches -f ref=<branch>
@@ -102,7 +102,7 @@ nix develop -c tests/cluster/run.sh
       --jq '.workflow_runs[] | [.id, .name, .status, .conclusion, .head_sha] | @tsv'
     ```
 
-2. Read the log. The line starting with `FAILED during` names the step, and the pods, Flux's status and the latest events follow it. If it failed during `Install main`, the cause is on `main` or outside the repo, not in your change:
+2. Read the log. The line starting with `FAILED during` names the step, and the pods, Flux's status and the latest events follow it. If it failed during `Install main`, the sample from `main` did not come up. Unless you changed the test cluster itself, the cause is not in your change:
 
     ```bash
     job=$(gh api repos/MagnusTEngh/yggdrasil/actions/runs/<run>/jobs --jq '.jobs[] | select(.name | endswith("Test Cluster")).id')
