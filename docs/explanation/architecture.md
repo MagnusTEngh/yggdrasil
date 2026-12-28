@@ -1,5 +1,5 @@
 ---
-what: How Flux starts from the admin repo, what each folder in both repos is for, and what an app's Flux job can reach
+what: How Flux starts from the admin repo, how an app file becomes a running app, what each folder in both repos is for, and what an app's Flux job can reach
 when: you need to know how the parts of the project fit together, or where a file belongs
 ---
 
@@ -59,7 +59,9 @@ A new folder in `apps/` is found by itself. Nothing else has to be edited.
 
 1. `find-apps.yaml` finds each folder and makes a namespace with the folder's name. In it, it puts a copy of the chart in `infrastructure/apps/chart/` together with the app file. This is one of Flux's [ArtifactGenerators](https://fluxcd.io/flux/components/source/artifactgenerators/).
 2. `run-apps.yaml` gives each namespace a service account and a Flux job, here a `HelmRelease`, which installs that chart.
-3. The chart checks the app file and turns it into Kubernetes files. A mistake stops only that app. The check on pull requests uses the same chart, so both give the same messages.
+3. The chart checks the app file and turns it into Kubernetes files. A mistake in the file stops only that app. The check on pull requests uses the same chart, so both give the same messages.
+
+A folder without an app file, or with a name the platform uses, stops updates for every app. The check refuses both before they are merged.
 
 When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake.
 

@@ -5,8 +5,8 @@ Usage: nix develop -c scripts/app-files.py
 
 The rules for what is in a file are in infrastructure/apps/chart, so that the
 cluster refuses the same things. This adds what only a check can see: the
-folder's name, and the fingerprint that is missing from an image. It also checks
-that the example in the docs is the app that runs on the test cluster.
+folder's name, lines that YAML would silently drop, and the fingerprint that is
+missing from an image. It also checks that the example in the docs is the app that runs on the test cluster.
 """
 
 import re
@@ -41,7 +41,28 @@ def name_problems(name: str) -> list[str]:
     return []
 
 
-def file_problems(path: Path) -> list[str]:
+class StrictLoader(yaml.SafeLoader):
+    """Refuses an option written twice. YAML would keep only the last one."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [key.value for key, _ in node.value]
+        for key, _ in node.value:
+            if keys.count(key.value) > 1:
+                raise yaml.MarkedYAMLError(problem=f"{key.value} is there twice", problem_mark=key.start_mark)
+        return super().construct_mapping(node, deep)
+
+
+def yaml_problems(path: Path) -> list[str]:
+    try:
+        file = yaml.load(path.read_text(), StrictLoader)
+    except yaml.MarkedYAMLError as error:
+        return [f"The file can't be read. Line {error.problem_mark.line + 1}: {error.problem}."]
+    if not isinstance(file, dict):
+        return ["The file must have lines such as port: 8080."]
+    return []
+
+
+def rule_problems(path: Path) -> list[str]:
     """Asks the chart, which gives one line for each problem."""
     with tempfile.TemporaryDirectory() as folder:
         chart = Path(folder) / "chart"
@@ -72,7 +93,7 @@ def check(folder: Path) -> list[str]:
     path = folder / "app.yaml"
     if not path.is_file():
         return [*problems, "The folder has no file named app.yaml."]
-    for problem in file_problems(path):
+    for problem in yaml_problems(path) or rule_problems(path):
         if problem.startswith("image has no fingerprint"):
             problem += f" {line_with_fingerprint(path)}"
         problems.append(problem)

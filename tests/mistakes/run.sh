@@ -129,6 +129,18 @@ expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a valu
 plant_app planted 's/^image: .*/image: ghcr.io\/stefanprodan\/podinfo:latest/'
 expect app-files "image must name one exact version" "an image without an exact version"
 
+plant_app planted 's/^image: ghcr.io.stefanprodan/image: ghcr.io\/StefanProdan/'
+expect app-files "only small letters before the version" "an image name with capitals"
+
+plant_app planted '$a secrets: [TOKEN, TOKEN]'
+expect app-files "secrets has the same name twice" "a secret listed twice"
+
+plant_app planted '$a memory: 64Mi'
+expect app-files "memory is there twice" "an option written twice"
+
+plant_app planted '$a ---\nstorage: {/data: 1Gi}'
+expect app-files "The file can't be read" "a second part that would be ignored"
+
 plant_app planted 's/@sha256:.*//'
 expect app-files "$(grep '^image: ' tests/cluster/apps/hello-world/app.yaml)" "an image without its fingerprint"
 

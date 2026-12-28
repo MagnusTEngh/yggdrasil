@@ -50,7 +50,7 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : An AI agent that looks at the real cluster to find out what is wrong. It changes nothing and only suggests what to do.
 
 **Flux job**
-: One Flux `Kustomization`: it installs one folder from Git and keeps the cluster matching it. Every app instance has its own.
+: One Flux `Kustomization` or `HelmRelease`: it installs one part from Git and keeps the cluster matching it. Every app instance has its own.
 
 **On-demand node**
 : A worker-only machine that is powered on when work needs it and off when idle.
@@ -81,6 +81,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **Sign of life**
 : A regular ping from the cluster to a machine outside it. When it stays away, that machine warns the platform admin.
+
+**Space**
+: The Kubernetes namespace that belongs to one app instance. Its Flux job can only change things there.
 
 **Start page**
 : The web page where players start a game server. Everyone in the access groups that may play can use it, and the server stops by itself when nobody is playing.

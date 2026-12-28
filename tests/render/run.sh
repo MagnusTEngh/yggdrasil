@@ -51,7 +51,7 @@ YAML
   for app in "${apps[@]}"; do
     # The fake admin repo looks only in the test cluster's folder
     [ "${app%/*}" = tests/cluster/apps ] || cp -R "$app" "$repo/tests/cluster/apps/"
-    echo "          - {name: app, namespace: ${app##*/}}"
+    echo "          - {name: app, namespace: \"${app##*/}\"}"
   done
 } >>"$repo/infrastructure/apps/kustomization.yaml"
 

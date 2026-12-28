@@ -10,7 +10,7 @@ when: you write or review an app file, or want to turn on something such as stor
 
 An app file describes one web app. Save it as `apps/<name>/app.yaml`. The folder name becomes the address, so `apps/mealie-home/` will open at `mealie-home.<domain>`. It may have small letters, numbers and `-`, starts with a letter and has at most 63 characters. A second copy of the same app gets its own folder and its own complete file.
 
-You write only what differs from the defaults, and the defaults are the safe choices. A misspelled or unknown option fails the checks.
+You write only what differs from the defaults, and the defaults are the safe choices. A misspelled or unknown option fails the checks. Later, the pull request will also list the defaults your app gets.
 
 Game servers don't use this file yet. The platform admin sets them up.
 

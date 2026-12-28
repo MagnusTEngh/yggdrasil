@@ -43,9 +43,11 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- $image := toString $file.image }}
 {{- if not (regexMatch "^[^@\\s]+:[^@:/\\s]*[0-9][^@:/\\s]*(@.*)?$" $image) }}
 - image must name one exact version, such as :1.0.0. A name such as latest can change.
+{{- else if not (regexMatch "^[a-z0-9][a-z0-9._/-]*(:[0-9]+/[a-z0-9._/-]+)?:[A-Za-z0-9_.-]+(@.*)?$" $image) }}
+- image must have only small letters before the version, and no https://, such as ghcr.io/name/app:1.0.0.
 {{- else if not (contains "@" $image) }}
 - image has no fingerprint, the part that starts with @sha256.
-{{- else if not (regexMatch "@sha256:[0-9a-f]{64}$" $image) }}
+{{- else if not (regexMatch "^[^@]+@sha256:[0-9a-f]{64}$" $image) }}
 - image has a fingerprint that isn't complete. It is @sha256: and 64 letters and numbers.
 {{- end }}
 {{- end }}
@@ -80,7 +82,7 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - backup must say none, with a reason.
 {{- else }}
 {{- if not (include "reason" $file.backup.none) }}
-- backup.none needs a reason in a few words, such as "It saves nothing".
+- backup.none needs a reason of at least 10 characters, such as "It saves nothing".
 {{- end }}
 {{- range $option, $_ := omit $file.backup "none" }}
 - backup.{{ $option }} can't be used together with backup.none.
@@ -88,7 +90,7 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- end }}
 {{- end }}
 {{- if not (include "reason" $file.outsideSandbox) }}
-- outsideSandbox needs a reason in a few words. The sandbox isn't built yet, so for now every app must say why it can run without it.
+- outsideSandbox needs a reason of at least 10 characters. The sandbox isn't built yet, so for now every app must say why it can run without it.
 {{- end }}
 {{- if not (kindIs "invalid" $file.user) }}
 {{- if not (include "whole number" (list $file.user 1 2147483647)) }}
@@ -105,6 +107,9 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- if not (include "list of names" (list $file.secrets "^[A-Z][A-Z0-9_]*$")) }}
 - secrets must be a list of names in capitals, such as [WEATHER_API_KEY].
 {{- else }}
+{{- if ne (len $file.secrets) (len (uniq $file.secrets)) }}
+- secrets has the same name twice.
+{{- end }}
 {{- if has "APP_URL" $file.secrets }}
 - secrets can't contain APP_URL, because the platform fills it in.
 {{- end }}
@@ -124,7 +129,7 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - settings.{{ $key }} must be text. Put quotes around the value.
 {{- else }}
 {{- /* $$(NAME) is how Kubernetes writes a plain $(NAME) */}}
-{{- range regexFindAll "\\$\\([A-Za-z0-9_]+\\)" ($value | replace "$$" "") -1 }}
+{{- range regexFindAll "\\$\\([^()]+\\)" ($value | replace "$$" "") -1 }}
 {{- if not (has (. | trimPrefix "$(" | trimSuffix ")") $names) }}
 - settings.{{ $key }} uses {{ . }}, which isn't filled in. For now it can use {{ range $i, $name := $names }}{{ if $i }}, {{ end }}$({{ $name }}){{ end }}.
 {{- end }}

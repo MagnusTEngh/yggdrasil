@@ -3,6 +3,7 @@
 {{- fail (printf "the app file has problems:\n%s" .) }}
 {{- end }}
 {{- $name := .Release.Namespace }}
+{{- $user := $file.user | default 10001 | int64 }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,19 +14,19 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: {{ $name }}
+      app: {{ $name | quote }}
   template:
     metadata:
       labels:
-        app: {{ $name }}
+        app: {{ $name | quote }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: {{ $file.user | default 10001 | int64 }}
-        runAsGroup: {{ $file.user | default 10001 | int64 }}
-        fsGroup: {{ $file.user | default 10001 | int64 }}
+        runAsUser: {{ $user }}
+        runAsGroup: {{ $user }}
+        fsGroup: {{ $user }}
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -70,7 +71,7 @@ metadata:
   name: app
 spec:
   selector:
-    app: {{ $name }}
+    app: {{ $name | quote }}
   ports:
     - name: http
       port: 80

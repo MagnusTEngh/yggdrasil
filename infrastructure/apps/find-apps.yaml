@@ -26,7 +26,7 @@ spec:
         - from: "@yggdrasil/${apps_folder:=apps}/{app}/app.yaml"
           to: "@artifact/chart/app.yaml"
   managedNamespaces:
-    # scripts/app-files.py refuses the same names
+    # scripts/app-files.py refuses these names too
     allowedNames:
       - "!ns.matches('^(default$|kube-|flux-|cilium-)')"
     # A folder removed by mistake must not take the app's data with it

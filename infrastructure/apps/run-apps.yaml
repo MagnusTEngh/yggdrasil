@@ -17,14 +17,14 @@ spec:
       kind: ServiceAccount
       metadata:
         name: flux
-        namespace: << inputs.namespace >>
+        namespace: << inputs.namespace | quote >>
         annotations:
           fluxcd.controlplane.io/prune: disabled
     - apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
       metadata:
         name: flux
-        namespace: << inputs.namespace >>
+        namespace: << inputs.namespace | quote >>
         annotations:
           fluxcd.controlplane.io/prune: disabled
       roleRef:
@@ -34,12 +34,12 @@ spec:
       subjects:
         - kind: ServiceAccount
           name: flux
-          namespace: << inputs.namespace >>
+          namespace: << inputs.namespace | quote >>
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
       metadata:
         name: app
-        namespace: << inputs.namespace >>
+        namespace: << inputs.namespace | quote >>
       spec:
         serviceAccountName: flux
         chartRef:
