@@ -1,0 +1,38 @@
+name: Test Cluster
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-cluster:
+    name: Test Cluster
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf
+      - name: Run the test cluster
+        run: nix develop -c tests/cluster/run.sh
+      - name: Show the summary
+        if: always()
+        run: |
+          if [ -f tests/cluster/output/summary.txt ]; then
+            { echo '```text'; cat tests/cluster/output/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save the logs and the cluster's state
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cluster
+          path: tests/cluster/output/
+          retention-days: 7
