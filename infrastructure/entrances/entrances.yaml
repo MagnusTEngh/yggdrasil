@@ -16,16 +16,14 @@ spec:
       tls:
         certificateRefs:
           - name: wildcard
-      # Only infrastructure/apps/run-apps.yaml gives an app its name, because the
-      # app's own Flux job has no right to. The admin's tools can't end up here.
+      # Only apps: find-apps.yaml labels their spaces. The platform ties each name to
+      # its app, because the app's own Flux job has no right to.
       allowedRoutes:
         namespaces:
           from: Selector
           selector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: NotIn
-                values: [flux-system]
+            matchLabels:
+              yggdrasil/entrance: shared
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
@@ -44,6 +42,7 @@ spec:
       tls:
         certificateRefs:
           - name: wildcard
+      # A new admin tool's namespace goes in this list
       allowedRoutes:
         namespaces:
           from: Selector

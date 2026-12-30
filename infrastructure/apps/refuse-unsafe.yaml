@@ -162,6 +162,12 @@ spec:
     # These could catch what others send to that address
     - message: It must not take an address from someone else. Remove externalIPs.
       expression: object.kind != 'Service' || object.spec.?externalIPs.orValue([]).size() == 0
+    # With one, Tailscale would give the app an address and name of its own, past the
+    # shared entrance: https://tailscale.com/docs/kubernetes-operator/ingress
+    - message: Apps open through the shared entrance. Remove the tailscale.com annotations.
+      expression: >-
+        object.kind != 'Service' ||
+        !object.metadata.?annotations.orValue({}).exists(name, name.startsWith('tailscale.com/'))
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

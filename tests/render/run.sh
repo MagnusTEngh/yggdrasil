@@ -71,7 +71,7 @@ sed -i \
   -e "s#COMMIT_BEING_TESTED#$(git -C "$repo" rev-parse HEAD)#" \
   "$admin_repo"/cluster/*.yaml
 
-# --- Add a Flux job for every other platform part ---
+# --- Add a Flux job for every platform part that the fake admin repo has none for ---
 
 parts=()
 for part in infrastructure/*/; do

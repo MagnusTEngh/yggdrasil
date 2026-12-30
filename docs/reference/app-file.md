@@ -49,6 +49,7 @@ Until the login is built, `access` is only written down. The app already has its
 
 | Option | If you leave it out | Example |
 | --- | --- | --- |
+| `agentsMayReadLogs` | Debugging agents can't read its logs. | `true`. The logs are then sent to the AI provider and may contain personal data. Read [what it means](../explanation/debugging-agents.md) first. |
 | `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
 | `sharedMemory` | All its memory is reserved. | `true`, which reserves 16 MB |
@@ -65,7 +66,6 @@ Leave these out for now.
 | `database` | No database. | `postgres: 17`, `memory: 256Mi`, `storage: 2Gi` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
-| `agentsMayReadLogs` | Debugging agents can't read its logs. | `true` |
 
 The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the whole internet. Other apps, the cluster and the home network are always closed.
 

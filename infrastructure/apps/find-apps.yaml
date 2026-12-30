@@ -40,6 +40,8 @@ spec:
           strategy: Merge
           labels:
             pod-security.kubernetes.io/enforce: restricted
+            # Lets infrastructure/entrances/ open the app
+            yggdrasil/entrance: shared
 ---
 apiVersion: v1
 kind: ServiceAccount

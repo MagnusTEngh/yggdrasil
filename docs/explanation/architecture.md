@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, and `entrances/` |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, and `entrances/` |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -45,13 +45,14 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 
 ## How Flux starts
 
-The platform admin installs the Flux Operator, and makes two secrets by hand: the cluster key and a login that can only read the admin repo. Then they apply `cluster/flux-instance.yaml` from the admin repo. Flux does the rest, in this order:
+The platform admin installs the Flux Operator, and makes two secrets by hand: the cluster key and a login that can only read the admin repo. Then they apply `cluster/flux-instance.yaml` from the admin repo. Flux does the rest, in this order, except that nothing waits for the entrances:
 
 1. **`platform-values`** decrypts the values in the admin repo's `infrastructure/`.
 2. **`cert-manager`**, **`certificates`** and **`entrances`** open the [two entrances](#how-an-app-gets-its-address).
-3. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
-4. **`app-secrets`** decrypts each app's secrets into that app's space.
-5. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
+3. **`debugging-agents`** installs what debugging agents may read.
+4. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
+5. **`app-secrets`** decrypts each app's secrets into that app's space.
+6. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -80,17 +81,19 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
 - **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `run-apps.yaml`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`.
-- **Admin tools can't end up on the shared entrance.** Each entrance lists which namespaces may use it. A new admin tool needs its namespace in both lists in `entrances.yaml`.
+- **Only apps open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
 - **Admin tools may have no login of their own.** Flux's page has none, so whoever can reach the admin entrance can read it.
 
 Nothing leads to the entrances from outside the cluster yet. Tailscale will.
+
+Cilium looks for the kinds that describe the entrances, from the Gateway API, only when it starts. So they must be installed together with Cilium, as `tests/cluster/run.sh` does.
 
 ## What an app's Flux job can reach
 
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs, and `log-access.yaml` refuses the rest
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).

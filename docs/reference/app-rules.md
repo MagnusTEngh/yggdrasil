@@ -67,7 +67,7 @@ The checks on the pull request, and the cluster itself, refuse an app that break
 | Special privileges, such as `privileged`, added capabilities or a turned off `seccompProfile` | None |
 | The machine's files, and folders on the home network | The app's own volumes, settings and secrets |
 | The machine's network, ports or processes, also through a health check with a `host` | The app's own network |
-| A `NetworkPolicy`, `externalIPs` or a Service that opens a port on the machine | A Service inside the cluster. The platform decides who can connect |
+| A `NetworkPolicy`, `externalIPs`, a Service that opens a port on the machine, or one with a `tailscale.com/` annotation | A Service inside the cluster. The platform decides who can connect |
 | No memory limit or no CPU limit | Both, on every container |
 | An image without an exact version | An image that ends with its fingerprint, `@sha256:…` |
 
@@ -81,7 +81,7 @@ The cluster leaves only the platform parts alone that need more than an app may 
 
 1. Run the app on your own computer with the same limits.
 2. If it works there, ask the platform admin, who sends you the relevant log lines privately.
-3. A debugging agent may look at the logs only if you turned that on in the app file.
+3. A debugging agent may look at the logs only if you turned that on in the app file. Read [what that means](../explanation/debugging-agents.md) first.
 
 ## Stopping and removing an app
 
