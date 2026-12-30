@@ -1,0 +1,59 @@
+# An app that keeps data on the machine, for upgrade.sh. It writes a random name
+# once, and a line in a log at every start and every clean stop.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keeps-data
+  labels:
+    # This test doesn't install the storage driver, so the data is in a plain folder
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keeps-data
+  namespace: keeps-data
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: keeps-data
+  template:
+    metadata:
+      labels:
+        app: keeps-data
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+          command:
+            - sh
+            - -c
+            - |
+              [ -s /data/name ] || cat /proc/sys/kernel/random/uuid >/data/name
+              echo started >>/data/log
+              trap 'echo stopped >>/data/log; sync; exit 0' TERM
+              while true; do sleep 1 & wait $!; done
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          hostPath:
+            path: /var/lib/keeps-data
+            type: DirectoryOrCreate
+---
+# Forbids stopping the only copy, as the operators that run databases do
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: keeps-data
+  namespace: keeps-data
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: keeps-data

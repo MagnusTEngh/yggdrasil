@@ -127,7 +127,7 @@ helm template flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-oper
   --version "$operator_version" --include-crds >"$work/flux-operator.yaml" ||
   fail "could not download the Flux Operator's chart, see above."
 # Cilium brings its own kinds when it starts
-cilium_version=$(sed -n 's/^CILIUM_VERSION=//p' tests/cluster/run.sh)
+cilium_version=$(sed -n 's/^CILIUM_VERSION=//p' tests/cluster/cluster.sh)
 for kind in ciliumnetworkpolicies ciliumclusterwidenetworkpolicies; do
   echo ---
   curl --fail --silent --show-error --location --retry 3 \

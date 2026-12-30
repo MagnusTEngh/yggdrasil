@@ -94,7 +94,7 @@ class Finds(unittest.TestCase):
         self.assert_finds("home-operations/flate", "flake.nix", 5)
         self.assert_finds("fluxcd/flux-schema", "flake.nix", 6)
         self.assert_finds("kubernetes/kubernetes", "nodes/shared/versions.yaml")
-        self.assert_finds("cilium", "tests/cluster/run.sh")
+        self.assert_finds("cilium", "tests/cluster/cluster.sh")
         self.assert_finds("controlplaneio-fluxcd/flux-operator", "tests/cluster/run.sh")
         self.assert_finds("fluxcd/flux2", "tests/cluster/admin-repo/cluster/flux-instance.yaml")
 

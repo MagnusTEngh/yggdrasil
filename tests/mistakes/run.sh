@@ -80,6 +80,9 @@ expect node-tests "test_control_plane_also_runs_apps" "a control plane that can'
 sed -i 's/"r-apps"/"r-app"/' nodes/shared/control-plane.yaml
 expect node-tests "test_storage_uses_its_own_partition" "storage on a partition that doesn't exist"
 
+sed -i 's/current\[1\] + 1:/current[1] + 9:/' scripts/upgrade.py
+expect upgrade-tests "test_wrong_versions" "an upgrade that skips a version"
+
 sed -i 's/audit-log-maxage: "90"/audit-log-maxage: "30"/' nodes/shared/control-plane.yaml
 expect node-tests "test_record_of_debugging_agents" "a record of debugging agents that is removed too early"
 
@@ -215,8 +218,8 @@ expect app-files "The smallest example must be the same" "an example in the docs
 sed -i 's/"matchUpdateTypes": \["minor", "patch"\]/"matchUpdateTypes": ["major", "minor", "patch"]/' .github/renovate.json
 expect renovate "test_major_updates_wait" "major updates that merge by themselves"
 
-sed -i '/^# renovate: .*depName=cilium/d' tests/cluster/run.sh
-expect renovate "cilium in tests/cluster/run.sh" "a version that Renovate can't find"
+sed -i '/^# renovate: .*depName=cilium/d' tests/cluster/cluster.sh
+expect renovate "cilium in tests/cluster/cluster.sh" "a version that Renovate can't find"
 
 # --- What the cluster refuses ---
 
