@@ -184,6 +184,21 @@ class HealthCheck(unittest.TestCase):
         })  # fmt: skip
         self.assert_all_well()
 
+    def test_what_was_just_installed_or_switched_on(self):
+        def new(value):
+            return lambda age: value if age <= 2 * MINUTE else None
+
+        self.measured({name: new(value) for name, value in HEALTHY.items()} | {
+            f"kube_deployment_status_replicas_available{APP}": new(0),
+            'kube_statefulset_status_replicas_available{namespace="monitoring",statefulset="logs"}': new(0),
+            'kube_daemonset_status_number_unavailable{namespace="monitoring",daemonset="log-collector"}': new(1),
+            f"container_memory_working_set_bytes{CONTAINER}": new(95 * MIB),
+            'node_memory_MemAvailable_bytes{node="home"}': new(1),
+            READY: lambda age: None,
+            FLUX.format("Unknown", "Progressing", "False"): new(1),
+        })  # fmt: skip
+        self.assert_all_well()
+
     def test_short_troubles_do_not_count(self):
         self.measured({
             f"kube_deployment_status_replicas_available{APP}": lambda age: int(age > 5 * MINUTE),
@@ -228,11 +243,11 @@ class HealthCheck(unittest.TestCase):
 
     def test_app_with_high_memory_use(self):
         self.measured({f"container_memory_working_set_bytes{CONTAINER}": lambda age: (95 if age < 2 * HOUR else 50) * MIB})
-        self.assert_reports("`mealie/app` used 95% of the memory it may use")
+        self.assert_reports("`mealie/app` used over 90% of the memory it may use, for 2 hours since yesterday")
 
     def test_machine_with_high_memory_use(self):
         self.measured({'node_memory_MemAvailable_bytes{node="home"}': 1})
-        self.assert_reports("The machine `home` used 94% of its memory")
+        self.assert_reports("The machine `home` used over 90% of its memory, for 24 hours since yesterday")
 
     def test_failed_flux_update(self):
         self.measured({

@@ -1,5 +1,5 @@
 """The daily health check: sends one message to Discord if something in the cluster
-needs attention, and always ends with a sign of life. health-check.yaml runs it.
+needs attention, and ends with a sign of life. health-check.yaml runs it.
 
 What it looks for: docs/reference/monitoring.md
 """
@@ -17,44 +17,49 @@ from datetime import datetime, timedelta, timezone
 # {label} in a message is a label of the measurement, and {value} its value. An app
 # that is stopped on purpose, such as a game server, should have no copies running.
 CHECKS = [
-    # Down for 15 minutes, so that a backup, an update or a slow start doesn't count
+    # Down for 15 minutes, so that a backup, an update or a slow start doesn't count.
+    # `offset` leaves out what wasn't measured yet at that time, such as a new app.
     (
         "`{namespace}/{deployment}` is down",
         """min_over_time(kube_deployment_spec_replicas[15m])
-           > on(namespace, deployment) max_over_time(kube_deployment_status_replicas_available[15m])""",
+           > on(namespace, deployment) max_over_time(kube_deployment_status_replicas_available[15m])
+           and on(namespace, deployment) kube_deployment_spec_replicas offset 15m""",
     ),
     (
         "`{namespace}/{statefulset}` is down",
         """min_over_time(kube_statefulset_replicas[15m])
-           > on(namespace, statefulset) max_over_time(kube_statefulset_status_replicas_available[15m])""",
+           > on(namespace, statefulset) max_over_time(kube_statefulset_status_replicas_available[15m])
+           and on(namespace, statefulset) kube_statefulset_replicas offset 15m""",
     ),
     (
         "`{namespace}/{daemonset}` is down",
-        "min_over_time(kube_daemonset_status_number_unavailable[15m]) > 0",
+        """min_over_time(kube_daemonset_status_number_unavailable[15m]) > 0
+           and on(namespace, daemonset) kube_daemonset_status_number_unavailable offset 15m""",
     ),
     (
         "`{namespace}/{container}` restarted {value:.0f} times since yesterday",
         "sum by (namespace, container) (increase(kube_pod_container_status_restarts_total[24h])) >= 3",
     ),
-    # For more than 5% of the day, which is over an hour. A short peak is harmless.
+    # Looks every 5 minutes, so 12 times is an hour. A short peak is harmless.
     (
-        "`{namespace}/{container}` used {value:.0%} of the memory it may use",
-        """max by (namespace, container) (
-             max by (namespace, pod, container) (quantile_over_time(0.95, container_memory_working_set_bytes[24h]))
+        "`{namespace}/{container}` used over 90% of the memory it may use, for {value:.0f} hours since yesterday",
+        """count_over_time((max by (namespace, container) (
+             max by (namespace, pod, container) (container_memory_working_set_bytes)
              / max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory"})
-           ) > 0.9""",
+           ) > 0.9)[24h:5m]) / 12 >= 1""",
     ),
     (
-        "The machine `{node}` used {value:.0%} of its memory",
-        """quantile_over_time(0.95,
-             (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)[24h:5m]) > 0.9""",
+        "The machine `{node}` used over 90% of its memory, for {value:.0f} hours since yesterday",
+        """count_over_time(
+             (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.9)[24h:5m]) / 12 >= 1""",
     ),
     # Not ready for 30 minutes. Flux is also briefly not ready when all goes well. What
     # never says whether it is ready has no reason either.
     (
         "Flux can't update the {kind} `{exported_namespace}/{name}`",
         """{__name__=~"flux_(instance|resource|resourceset)_info", ready!="True", reason!="", suspended!="True"}
-           unless on(uid) last_over_time({__name__=~"flux_(instance|resource|resourceset)_info", ready="True"}[30m])""",
+           unless on(uid) last_over_time({__name__=~"flux_(instance|resource|resourceset)_info", ready="True"}[30m])
+           and on(uid) {__name__=~"flux_(instance|resource|resourceset)_info"} offset 30m""",
     ),
     # One that was never issued counts as expired in 1970
     (

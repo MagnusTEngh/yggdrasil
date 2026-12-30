@@ -1,14 +1,5 @@
 # Looks for problems every morning, and sends one message if there are any.
 # What it looks for: docs/reference/monitoring.md
-apiVersion: v1
-kind: Secret
-metadata:
-  name: health-check
-  namespace: monitoring
-stringData:
-  DISCORD_URL: "${discord_webhook}"
-  PING_URL: "${health_check_ping}"
----
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -48,6 +39,7 @@ spec:
                   value: http://metrics.monitoring:8428
                 - name: PULL_REQUESTS
                   value: https://api.github.com/repos/MagnusTEngh/yggdrasil/pulls
+              # DISCORD_URL and PING_URL, from the admin repo
               envFrom:
                 - secretRef:
                     name: health-check

@@ -17,7 +17,7 @@ Yggdrasil collects measurements and logs of every app, so that the platform admi
 | Whether it is up, its restarts, CPU, memory and storage | 90 days |
 | Everything its containers write to their log | 14 days, or less if all logs together reach 8 GiB. Then the oldest day goes first, but never the last two days |
 
-The same is collected about the machine and the platform's own parts. Nothing is backed up, so a rebuild starts empty.
+The same is collected about the machine and the platform's own parts, and also whether Flux can update everything and when certificates expire. Nothing is backed up, so a rebuild starts empty.
 
 There are no statistics on who uses your app. But many apps write names, email addresses or internet addresses to their log, and nothing is removed from it. If your app lets you choose what it logs, leave out what you don't need.
 
@@ -40,18 +40,18 @@ Every morning at 06:00 UTC, the cluster looks for problems. If there are any, th
 | --- | --- |
 | Something that is down | Fewer copies are running than there should be, for 15 minutes |
 | Something that keeps restarting | 3 restarts or more since yesterday |
-| High memory use of an app | Over 90% of its limit, for more than about an hour of the last day |
+| High memory use of an app | Over 90% of its limit, for an hour or more since yesterday |
 | High memory use of the machine | Over 90% of its memory, for as long |
 | A failed Flux update | Not ready for 30 minutes |
 | A certificate that expires | Less than 14 days left. It should have been renewed long before |
 | A Talos or Kubernetes upgrade that waits | Renovate's pull request has been open for three weeks |
 | A blind spot | Measurements are missing, or it can't reach GitHub |
 
-It covers apps and platform parts alike. An app that was stopped on purpose, such as a game server when nobody plays, doesn't count as down.
+It covers apps and platform parts alike. What is newer than the time in the table, or was switched on more recently, isn't reported until the next day. An app that was stopped on purpose, such as a game server when nobody plays, doesn't count as down.
 
 Each time it has run, it also sends a sign of life to a machine outside the cluster, whether or not there was a message. If the message can't be delivered, the sign of life stays away too, so that machine warns the platform admin.
 
-The check is a [small script](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/monitoring/health-check.py) that looks up the measurements below.
+The check is a [small script](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/monitoring/health-check.py) that looks up measurements, also of Flux and of certificates, and the open pull requests on GitHub.
 
 ## Look something up
 

@@ -36,6 +36,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | `infrastructure/` | Encrypted values that this repo leaves open, such as the domain |
 | `certificates/` | Who issues the certificate for the entrances, and the encrypted DNS key for it |
 | `apps/` | Encrypted secrets, one folder per app instance |
+| `monitoring/` | The encrypted addresses that the [daily health check](../reference/monitoring.md#the-daily-health-check) sends to |
 | `nodes/` | Encrypted Talos secrets, and addresses. The cluster never reads this folder |
 
 ### Where does a file belong?
@@ -54,7 +55,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** installs `infrastructure/storage/`. The others don't wait for it, so a problem with storage doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either.
+Meanwhile, **`storage`** installs `infrastructure/storage/`. The others don't wait for it, so a problem with storage doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either. **`monitoring-secrets`** then decrypts the addresses it sends to.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
