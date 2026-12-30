@@ -80,6 +80,10 @@ def describe(option: str, app: dict) -> str:
         return plain(", ".join(f"{folder}: {size}" for folder, size in value.items()))
     if option == "backup" and "none" in value:
         return "No backup, with a reason"
+    if option == "backup" and "nightly" in value:
+        second = ", with a second copy" if value.get("secondCopy") else ""
+        stays = "the app stays up, with a reason" if value.get("staysUp") else "the app stops meanwhile"
+        return f"Every night{second}, and {stays}"
     if option == "settings":
         return plain(", ".join(sorted(value)))
     if option in ("access", "internet", "secrets"):
