@@ -11,7 +11,7 @@ set -euo pipefail
 # The version of Talos is in flake.nix, and of Kubernetes in nodes/shared/versions.yaml.
 # renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
 CILIUM_VERSION=1.20.6
-# The one this version of Cilium supports:
+# Must be one that this version of Cilium supports, so check that before an update:
 # https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
 # renovate: datasource=github-releases depName=kubernetes-sigs/gateway-api
 GATEWAY_API_VERSION=1.6.1
@@ -345,7 +345,7 @@ environment=$(kubectl get --raw "$sample/env")
 finish_step
 
 start_step "Check the apps from app files"
-for app in hello-world hello-again; do
+for app in hello-world hello-again whole-internet; do
   wait_for_app "$app"
 done
 

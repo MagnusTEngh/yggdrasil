@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. The sandbox, storage, databases, backups and internet names aren't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. So does [internet access](#internet-access). The sandbox, storage, databases and backups aren't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -46,9 +46,7 @@ An app with shared memory reserves less than its limit. It fits more easily, but
 
 ## Internet access
 
-An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason.
-
-Listing names isn't built yet. Until it is, every app can reach the whole internet.
+An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason. [App File](app-file.md#internet) shows how to write both.
 
 An app doesn't use Tailscale's own names or logins, only its address on our domain, so that Tailscale can be replaced later.
 
@@ -57,6 +55,7 @@ These are always closed, and no option opens them:
 - other apps, also through the shared entrance
 - the cluster's controls and the machine
 - the home network and Tailscale
+- DNS servers other than the cluster's own, on the usual ports 53 and 853
 
 ## What is refused
 

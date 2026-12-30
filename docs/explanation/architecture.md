@@ -49,7 +49,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 
 1. **`platform-values`** decrypts the values in the admin repo's `infrastructure/`.
 2. **`cert-manager`**, **`certificates`** and **`entrances`** open the [two entrances](#how-an-app-gets-its-address).
-3. **`debugging-agents`** installs what debugging agents may read.
+3. **`debugging-agents`** installs what debugging agents may read. It waits for `cert-manager`, because it opens the logs there.
 4. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
@@ -93,7 +93,7 @@ Cilium looks for the kinds that describe the entrances, from the Gateway API, on
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs, and `log-access.yaml` refuses the rest
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. The role `app-job` in `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. The role `app-internet` beside it is only for apps with an app file. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs, and `log-access.yaml` refuses the rest
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
@@ -103,7 +103,9 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can use the cluster's DNS and the internet, and only the entrances can connect to it. It can't use the entrances itself, because they lead to other apps. An app's own files can't change that. The other file refuses network rules and open ports on the machine, and the app's Flux job [has no right](#what-an-apps-flux-job-can-reach) to make Cilium's rules.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and only the entrances can connect to it. It can't use the entrances itself, because they lead to other apps. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The other file refuses Kubernetes' own network rules and open ports on the machine.
+
+Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBinding `flux-internet` before the same space gets an app written by hand. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 

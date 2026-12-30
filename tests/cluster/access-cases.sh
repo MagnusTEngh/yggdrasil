@@ -128,16 +128,21 @@ may_do_more_than_read() {
   [ -n "$more" ]
 }
 
-# Opens a connection from an app to an address and a port. "platform" is a pod of
-# the platform, which may reach everything.
+# Opens a connection from an app to an address and a port. whole-internet may
+# reach the most of all apps, so what it can't reach is closed to every app.
+# "platform" is a pod of the platform, which may reach everything.
 connects() {
-  local from=$1 address=$2 port=$3
-  run_in "$from" nc -zv -w 5 "$address" "$port"
+  run_in "$1" nc -zv -w 5 "$2" "$3"
+}
+
+# Asks a DNS server for an address
+asks_dns() {
+  run_in "$1" nslookup -type=a github.com "$2"
 }
 
 # Gets a page straight from an app, past the entrances. connects isn't enough here:
 # after an app has connected to itself, Cilium sometimes lets the start of someone
-# else's connection to it through, but never anything that is sent over it.
+# else's connection to it through, but no answer to what is sent over it.
 gets_page() {
   local from=$1 app=$2
   run_in "$from" curl --fail --silent --show-error --max-time 5 --output /dev/null "http://app.$app/"
@@ -174,6 +179,28 @@ YAML
 opens_page() {
   opens "$@" >/dev/null
 }
+
+# A name that leads to the home network, which hello-again lists in its app file
+kubectl apply -f - <<YAML >/dev/null
+apiVersion: v1
+kind: Service
+metadata:
+  name: home
+  namespace: flux-system
+spec:
+  clusterIP: None
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: home
+  namespace: flux-system
+  labels:
+    kubernetes.io/service-name: home
+addressType: IPv4
+endpoints:
+  - addresses: ["$HOST"]
+YAML
 
 # --- The cases ---
 
@@ -266,22 +293,26 @@ access_case "rights in the whole cluster for an app file's job" '(^|[[:space:]])
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create clusterrolebindings --namespace hello-world
 
-access_case "another app for an app" 'timed out' \
+access_case "another app for an app" 'Connection timed out' \
   allowed gets_page hello-again hello-again \
-  refused gets_page hello-world hello-again
+  refused gets_page whole-internet hello-again
 
-access_case "an app for anyone else, even the platform" 'timed out' \
+access_case "an app for anyone else, even the platform" 'Connection timed out' \
   allowed gets_page hello-world hello-world \
   refused gets_page platform hello-world
 
 # Its DNS server also shows statistics, which nothing else keeps an app from
 access_case "the platform's own parts for an app" 'timed out' \
   allowed connects platform kube-dns.kube-system 9153 \
-  refused connects hello-world kube-dns.kube-system 9153
+  refused connects whole-internet kube-dns.kube-system 9153
 
-access_case "network rules for an app file's job" '^no($| )' \
-  allowed job_may hello-world create deployments --namespace hello-world \
-  refused job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-world
+access_case "network rules for the job of an app without an app file" '^no($| )' \
+  allowed job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-world \
+  refused job_may sample create ciliumnetworkpolicies.cilium.io --namespace sample
+
+access_case "network rules in another app's space for an app file's job" '^no($| )' \
+  allowed job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-world \
+  refused job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-again
 
 # The Flux Operator makes what is in one with rights to the whole cluster
 access_case "a ResourceSet for an app file's job" '^no($| )' \
@@ -299,25 +330,53 @@ access_case "a source for an app file's job" '^no($| )' \
 
 access_case "the cluster's controls for an app" 'timed out' \
   allowed connects platform kubernetes.default 443 \
-  refused connects hello-world kubernetes.default 443
+  refused connects whole-internet kubernetes.default 443
 
 access_case "Kubernetes on the machine for an app" 'timed out' \
   allowed connects platform "$NODE" 10250 \
-  refused connects hello-world "$NODE" 10250
+  refused connects whole-internet "$NODE" 10250
 
 access_case "Talos on the machine for an app" 'timed out' \
   allowed connects platform "$NODE" 50000 \
-  refused connects hello-world "$NODE" 50000
+  refused connects whole-internet "$NODE" 50000
 
 # The machine that runs this script is next to the cluster, like one at home
 access_case "the home network for an app" 'timed out' \
   allowed connects platform "$HOST" "$PUBLIC_REPO_PORT" \
-  refused connects hello-world "$HOST" "$PUBLIC_REPO_PORT"
+  refused connects whole-internet "$HOST" "$PUBLIC_REPO_PORT"
 
 # Nothing listens there, so without the rule it would say so at once
 access_case "the home network for an app that can reach the internet" 'timed out' \
-  allowed connects hello-world github.com 443 \
-  refused connects hello-world "$HOST" 443
+  allowed connects whole-internet github.com 443 \
+  refused connects whole-internet "$HOST" 443
+
+# If the name weren't opened, it would time out too
+kubectl -n hello-again get ciliumnetworkpolicy internet -o yaml | grep -q 'matchName: home.flux-system' ||
+  fail "hello-again must list the name that leads to the home network"
+access_case "the home network through a name that an app lists" 'timed out' \
+  allowed connects platform home.flux-system "$PUBLIC_REPO_PORT" \
+  refused connects hello-again home.flux-system "$PUBLIC_REPO_PORT"
+
+access_case "a name that an app doesn't list" 'does not resolve' \
+  allowed connects hello-again github.com 443 \
+  refused connects hello-again gitlab.com 443
+
+access_case "a name for an app that lists nothing" 'does not resolve' \
+  allowed connects hello-again github.com 443 \
+  refused connects hello-world github.com 443
+
+# An app can also know an address without asking for its name
+access_case "an address on the internet for an app that lists names" 'timed out' \
+  allowed connects whole-internet 1.1.1.1 443 \
+  refused connects hello-again 1.1.1.1 443
+
+access_case "an address on the internet for an app that lists nothing" 'timed out' \
+  allowed connects whole-internet 1.1.1.1 443 \
+  refused connects hello-world 1.1.1.1 443
+
+access_case "a DNS server outside the cluster, even for an app with the whole internet" 'timed out' \
+  allowed asks_dns platform 1.1.1.1 \
+  refused asks_dns whole-internet 1.1.1.1
 
 access_case "an admin tool on the shared entrance" 'error: 404' \
   allowed opens_page platform flux.admin admin \
@@ -327,17 +386,21 @@ access_case "the shared entrance for the admin's tools" 'NotAllowedByListeners' 
   allowed joins_entrance hello-world shared \
   refused joins_entrance flux-system shared
 
+access_case "the shared entrance for a space that isn't an app's" 'NotAllowedByListeners' \
+  allowed joins_entrance hello-world shared \
+  refused joins_entrance default shared
+
 access_case "the admin entrance for an app" 'NotAllowedByListeners' \
   allowed joins_entrance flux-system admin \
   refused joins_entrance hello-world admin
 
 access_case "another app for an app that goes through the shared entrance" 'error: 403' \
   allowed opens_page platform hello-again shared \
-  refused opens_page hello-world hello-again shared
+  refused opens_page whole-internet hello-again shared
 
 access_case "an admin tool for an app that goes through the admin entrance" 'error: 403' \
   allowed opens_page platform flux.admin admin \
-  refused opens_page hello-world flux.admin admin
+  refused opens_page whole-internet flux.admin admin
 
 access_case "a name on the entrance for an app file's job" '^no($| )' \
   allowed job_may hello-world create deployments --namespace hello-world \
