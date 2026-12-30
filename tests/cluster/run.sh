@@ -445,6 +445,10 @@ check_record before-upgrade
 check_record after-upgrade
 [ "$(retry 180 kubectl -n saves-files exec deployment/app -- cat /data/note)" = "keep me" ] ||
   fail "saves-files lost its files in the upgrade"
-# Also proves that measurements from before the restart are still there
-expect_measured 'resets((time() - node_boot_time_seconds)[1h:30s]) == 1'
+# Also proves that measurements from before the restart are still there. The
+# platform's pod isn't, so this doesn't go through the entrance.
+query=$(url_encode 'resets((time() - node_boot_time_seconds)[1h:30s]) == 1')
+# shellcheck disable=SC2016 # The inner shell fills this in
+retry 180 bash -c 'kubectl get --raw "$1" | grep -F "\"value\":["' bash \
+  "/api/v1/namespaces/monitoring/services/metrics:http/proxy/api/v1/query?query=$query"
 finish_step
