@@ -1,0 +1,10 @@
+# Keeps Flux out of chart/, which holds templates
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - find-apps.yaml
+  - run-apps.yaml
+  - app-job.yaml
+  - log-access.yaml
+  - refuse-unsafe.yaml
+  - keep-apart.yaml

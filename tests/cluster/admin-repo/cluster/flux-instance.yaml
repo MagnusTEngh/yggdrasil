@@ -9,7 +9,7 @@ spec:
   distribution:
     version: "2.10.2"
     registry: ghcr.io/fluxcd
-  components: [source-controller, kustomize-controller, helm-controller, notification-controller]
+  components: [source-controller, source-watcher, kustomize-controller, helm-controller, notification-controller]
   cluster:
     # A Flux job uses only what is in its own namespace, and has no rights
     # unless it names a service account

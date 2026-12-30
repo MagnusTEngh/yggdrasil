@@ -1,0 +1,270 @@
+# Examples of what the cluster refuses, each beside the closest thing it allows.
+# run.py asks both the checks' tool and the test cluster about every example, and
+# fails unless both answer as written here.
+#
+# "safe" is allowed. Each example changes it twice: "refused" must be refused with
+# a message that contains "because", and "allowed" must be allowed. A change can
+# have settings for the pod, for its container, and another namespace. null
+# removes a setting. An example can also hold a Service or a NetworkPolicy instead.
+
+safe:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: &image registry.example.com/app:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      resources: &resources
+        limits:
+          cpu: 500m
+          memory: 64Mi
+      securityContext: &safe-container
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+
+examples:
+  # --- Root ---
+  - name: root-not-ruled-out
+    because: Set runAsNonRoot to true
+    refused:
+      pod: {securityContext: {runAsNonRoot: null}}
+    allowed:
+      pod: {securityContext: {runAsNonRoot: null}}
+      container: {securityContext: {runAsNonRoot: true}}
+  - name: root-in-one-container
+    because: Set runAsNonRoot to true
+    refused:
+      container: {securityContext: {runAsNonRoot: false}}
+    allowed:
+      container: {securityContext: {runAsNonRoot: true}}
+  - name: root-user
+    because: Set runAsUser to a number other than 0
+    refused:
+      pod: {securityContext: {runAsUser: 0}}
+    allowed:
+      pod: {securityContext: {runAsUser: 10001}}
+  - name: root-user-in-one-container
+    because: Set runAsUser to a number other than 0
+    refused:
+      container: {securityContext: {runAsUser: 0}}
+    allowed:
+      container: {securityContext: {runAsUser: 10001}}
+  - name: root-before-the-app-starts
+    because: Set runAsNonRoot to true
+    refused:
+      pod:
+        initContainers:
+          - name: prepare
+            image: *image
+            resources: *resources
+            securityContext: {<<: *safe-container, runAsNonRoot: false}
+    allowed:
+      pod:
+        initContainers:
+          - name: prepare
+            image: *image
+            resources: *resources
+            securityContext: *safe-container
+
+  # --- Special privileges ---
+  - name: privileged
+    because: Remove privileged
+    refused:
+      # Kubernetes itself refuses privileged together with false here
+      container: {securityContext: {privileged: true, allowPrivilegeEscalation: null}}
+    allowed:
+      container: {securityContext: {privileged: false}}
+  - name: more-privileges-later
+    because: Set allowPrivilegeEscalation to false
+    refused:
+      container: {securityContext: {allowPrivilegeEscalation: null}}
+    allowed:
+      container: {securityContext: {allowPrivilegeEscalation: false}}
+  - name: capabilities-kept
+    because: Drop ALL capabilities
+    refused:
+      container: {securityContext: {capabilities: {drop: [NET_RAW]}}}
+    allowed:
+      container: {securityContext: {capabilities: {drop: [NET_RAW, ALL]}}}
+  - name: capability-added
+    because: Drop ALL capabilities and add none
+    refused:
+      container: {securityContext: {capabilities: {add: [NET_ADMIN]}}}
+    allowed:
+      container: {securityContext: {capabilities: {add: []}}}
+  - name: every-system-call
+    because: Set seccompProfile to RuntimeDefault
+    refused:
+      pod: {securityContext: {seccompProfile: null}}
+    allowed:
+      pod: {securityContext: {seccompProfile: null}}
+      container: {securityContext: {seccompProfile: {type: RuntimeDefault}}}
+  - name: every-system-call-in-one-container
+    because: Set seccompProfile to RuntimeDefault
+    refused:
+      container: {securityContext: {seccompProfile: {type: Unconfined}}}
+    allowed:
+      container: {securityContext: {seccompProfile: {type: RuntimeDefault}}}
+  - name: machine-settings
+    because: Remove procMount and sysctls
+    refused:
+      pod: {securityContext: {sysctls: [{name: kernel.shm_rmid_forced, value: "1"}]}}
+    allowed:
+      pod: {securityContext: {sysctls: []}}
+  - name: unmasked-proc
+    because: Remove procMount and sysctls
+    refused:
+      pod: {hostUsers: false}
+      container: {securityContext: {procMount: Unmasked}}
+    allowed:
+      pod: {hostUsers: false}
+      container: {securityContext: {procMount: Default}}
+  - name: no-apparmor
+    because: Remove appArmorProfile
+    refused:
+      container: {securityContext: {appArmorProfile: {type: Unconfined}}}
+    allowed:
+      container: {securityContext: {appArmorProfile: {type: RuntimeDefault}}}
+  - name: other-selinux-type
+    because: Remove appArmorProfile
+    refused:
+      pod: {securityContext: {seLinuxOptions: {type: spc_t}}}
+    allowed:
+      pod: {securityContext: {seLinuxOptions: null}}
+
+  # --- The machine's files and network ---
+  - name: machine-files
+    because: It must not use the machine's files
+    refused:
+      pod: {volumes: [{name: files, hostPath: {path: /var}}]}
+    allowed:
+      pod: {volumes: [{name: files, emptyDir: {}}]}
+  - name: files-on-the-home-network
+    because: Volumes can only be
+    refused:
+      pod: {volumes: [{name: files, nfs: {server: nas.example.com, path: /files}}]}
+    allowed:
+      pod: {volumes: [{name: files, persistentVolumeClaim: {claimName: files}}]}
+  - name: machine-network
+    because: Remove hostNetwork
+    refused:
+      pod: {hostNetwork: true}
+    allowed:
+      pod: {hostNetwork: false}
+  - name: machine-processes
+    because: Remove hostNetwork, hostPID
+    refused:
+      pod: {hostPID: true}
+    allowed:
+      pod: {hostPID: false}
+  - name: machine-memory
+    because: hostPID and hostIPC
+    refused:
+      pod: {hostIPC: true}
+    allowed:
+      pod: {hostIPC: false}
+  - name: machine-port
+    because: Remove hostPort
+    refused:
+      container: {ports: [{containerPort: 8080, hostPort: 8080}]}
+    allowed:
+      container: {ports: [{containerPort: 8080}]}
+  - name: health-check-elsewhere
+    because: Remove host from the probes
+    refused:
+      # The machine does the check, and can reach the home network
+      container: {livenessProbe: {httpGet: {port: 8080, host: 192.0.2.7}}}
+    allowed:
+      container: {livenessProbe: {httpGet: {port: 8080}}}
+  - name: start-command-elsewhere
+    because: Remove host from the probes
+    refused:
+      container: {lifecycle: {postStart: {httpGet: {port: 8080, host: 192.0.2.7}}}}
+    allowed:
+      container: {lifecycle: {postStart: {httpGet: {port: 8080}}}}
+
+  # --- Limits ---
+  - name: no-limits
+    because: Set a memory and a CPU limit
+    refused:
+      container: {resources: null}
+    allowed:
+      container: {resources: {requests: {cpu: 10m}}}
+  - name: no-memory-limit
+    because: Set a memory and a CPU limit
+    refused:
+      container: {resources: {limits: {memory: null}}}
+    allowed:
+      container: {resources: {limits: {memory: 1Gi}}}
+  - name: no-cpu-limit
+    because: Set a memory and a CPU limit
+    refused:
+      container: {resources: {limits: {cpu: null}}}
+    allowed:
+      container: {resources: {limits: {cpu: 2}}}
+  - name: no-limits-before-the-app-starts
+    because: Set a memory and a CPU limit
+    refused:
+      pod: {initContainers: [{name: prepare, image: *image, securityContext: *safe-container}]}
+    allowed:
+      pod: {initContainers: [{name: prepare, image: *image, securityContext: *safe-container, resources: *resources}]}
+  - name: zero-limits
+    because: Set a memory and a CPU limit
+    refused:
+      # Zero means no limit
+      container: {resources: {limits: {memory: 0, cpu: 0}}}
+    allowed:
+      container: {resources: {limits: {memory: 16Mi, cpu: 10m}}}
+
+  # --- Images ---
+  - name: image-without-fingerprint
+    because: Its image must have an exact version
+    refused:
+      container: {image: "registry.example.com/app:1.0.0"}
+    allowed:
+      container: {image: *image}
+  - name: image-with-half-a-fingerprint
+    because: Its image must have an exact version
+    refused:
+      # Kubernetes only reads it when it starts the app
+      container: {image: "registry.example.com/app:1.0.0@sha256:0000"}
+    allowed:
+      container: {image: *image}
+
+  # --- Openings that an app makes itself ---
+  - name: port-on-the-machine
+    because: Services can only be
+    refused:
+      Service: {type: NodePort, ports: [{port: 80}]}
+    allowed:
+      Service: {type: ClusterIP, ports: [{port: 80}]}
+  - name: load-balancer-with-port-on-the-machine
+    because: Services can only be
+    refused:
+      Service: {type: LoadBalancer, allocateLoadBalancerNodePorts: false, ports: [{port: 80, nodePort: 30080}]}
+    allowed:
+      Service: {type: ClusterIP, ports: [{port: 80}]}
+  - name: address-of-someone-else
+    because: Remove externalIPs
+    refused:
+      Service: {externalIPs: [192.0.2.7], ports: [{port: 80}]}
+    allowed:
+      Service: {ports: [{port: 80}]}
+  - name: own-network-rules
+    because: Only the platform decides
+    refused:
+      NetworkPolicy: {podSelector: {}, policyTypes: [Egress], egress: [{}]}
+    allowed:
+      namespace: kube-system
+      NetworkPolicy: {podSelector: {}, policyTypes: [Egress], egress: [{}]}
+
+  # --- Where the rules apply ---
+  - name: platform-part
+    because: Remove hostNetwork
+    refused:
+      pod: {hostNetwork: true}
+    allowed:
+      namespace: kube-system
+      pod: {hostNetwork: true}

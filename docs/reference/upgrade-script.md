@@ -39,4 +39,4 @@ The copy of the state doesn't contain the apps' files or databases.
 | `the upgrade failed. The machine runs Talos <old version>` | The new version was not installed, or it could not start and Talos returned to the old one by itself. |
 | `but talosctl reported the error above` | The new version runs, but a step failed. A Kubernetes upgrade can be [started again](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes) and continues where it stopped. |
 | `the cluster is not healthy` | The new version runs, but something did not start within 10 minutes. The lines above name it. |
-| `the machine does not answer` | The machine was silent for 10 minutes after the upgrade. Look at its screen. |
+| `the machine does not answer` | The machine stayed silent after the upgrade. Look at its screen. |

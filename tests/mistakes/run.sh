@@ -80,6 +80,9 @@ expect node-tests "test_control_plane_also_runs_apps" "a control plane that can'
 sed -i 's/current\[1\] + 1:/current[1] + 9:/' scripts/upgrade.py
 expect upgrade-tests "test_wrong_versions" "an upgrade that skips a version"
 
+sed -i 's/audit-log-maxage: "90"/audit-log-maxage: "30"/' nodes/shared/control-plane.yaml
+expect node-tests "test_record_of_debugging_agents" "a record of debugging agents that is removed too early"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
@@ -103,6 +106,100 @@ git rm --quiet planted.yaml
 git -c user.name=test -c user.email=test@example.com commit --quiet --no-verify -m "Remove it again"
 expect gitleaks "github-pat" "a secret that a later commit removed"
 
+# --- App files ---
+
+# Copies the example app to apps/<name>/ and changes it with a sed command
+plant_app() {
+  mkdir -p "apps/$1"
+  sed "$2" tests/cluster/apps/hello-world/app.yaml >"apps/$1/app.yaml"
+}
+
+plant_app planted '$a statistic: true'
+expect app-files "statistic isn't an option" "a misspelled option in a new folder"
+
+plant_app planted '$a database: {postgres: 17}'
+expect app-files "database isn't built yet" "an option that isn't built yet"
+
+plant_app planted '/^access:/d'
+expect app-files "access is missing" "no access groups"
+
+plant_app planted '/^owner:/d'
+expect app-files "owner is missing" "no app owner"
+
+plant_app planted '/^backup:/,$d'
+expect app-files "backup is missing" "no backup choice"
+
+plant_app planted '/^outsideSandbox:/d'
+expect app-files "outsideSandbox needs a reason" "no reason to run outside the sandbox"
+
+plant_app planted 's/^port:.*/port: 80/'
+expect app-files "port must be a number from 1024" "a port only root can use"
+
+plant_app planted 's/^memory:.*/memory: 128/'
+expect app-files "memory must be a whole number with Mi or Gi" "memory without a unit"
+
+plant_app planted '$a user: 0'
+expect app-files "An app can't run as root" "an app that runs as root"
+
+plant_app planted '$a agentsMayReadLogs: "false"'
+expect app-files "agentsMayReadLogs must be true or false" "log access that isn't clearly on or off"
+
+plant_app planted '$a settings: {HOST: $(DB_HOST)}'
+expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a value the platform doesn't fill in"
+
+plant_app planted 's/^image: .*/image: ghcr.io\/stefanprodan\/podinfo:latest/'
+expect app-files "image must name one exact version" "an image without an exact version"
+
+plant_app planted 's/^image: ghcr.io.stefanprodan/image: ghcr.io\/StefanProdan/'
+expect app-files "only small letters before the version" "an image name with capitals"
+
+plant_app planted '$a secrets: [TOKEN, TOKEN]'
+expect app-files "secrets has the same name twice" "a secret listed twice"
+
+plant_app planted '$a memory: 64Mi'
+expect app-files "memory is there twice" "an option written twice"
+
+plant_app planted '$a settings: {NO: "1"}'
+expect app-files "put quotes around NO" "a setting that YAML renames"
+
+plant_app planted 's/^owner:.*/owner: 2024-13-45/'
+expect app-files "The file can't be read" "a date that doesn't exist"
+
+plant_app planted '$a ---\nstorage: {/data: 1Gi}'
+expect app-files "The file can't be read" "a second part that would be ignored"
+
+plant_app planted 's/@sha256:.*//'
+expect app-files "$(grep '^image: ' tests/cluster/apps/hello-world/app.yaml)" "an image without its fingerprint"
+
+for name in Planted kube-planted apps; do
+  plant_app "$name" ''
+  expect app-files "The folder name" "an app folder named $name"
+done
+
+mkdir -p apps/planted
+touch apps/planted/app.yml
+expect app-files "no file named app.yaml" "an app file with the wrong name"
+
+sed -i 's/^memory: 128Mi$/memory: 256Mi/' docs/reference/app-file.md
+expect app-files "The smallest example must be the same" "an example in the docs that isn't tested"
+
+# --- What the cluster refuses ---
+
+sed -i 's/hostNetwork.orValue(false)/hostNetwork.orValue(false) || true/' infrastructure/apps/refuse-unsafe.yaml
+expect rule-examples "machine-network-refused-deployment should be refused, but was allowed" "a rule that no longer refuses anything"
+
+sed -i "s/matches('@/matches('never@/" infrastructure/apps/refuse-unsafe.yaml
+expect rule-examples "should be allowed, but was refused" "a rule that refuses everything"
+
+sed -i 's/kube-system, flux-system/kube-system/' infrastructure/apps/keep-apart.yaml
+expect rule-examples "must leave the same platform parts alone" "a platform part that only one of the rules knows"
+
+sed -i '/cpu: 500m/d' "$sample"
+expect render "would be refused: It must have limits" "an app without a CPU limit"
+
+sed -i '/runAsNonRoot/d' infrastructure/apps/chart/templates/app.yaml
+expect render "would be refused: It must not run as root" "a chart for app files that allows root"
+
 # --- Rendering ---
 
 # shellcheck disable=SC2016 # Flux fills this in, not the shell
@@ -118,11 +215,16 @@ expect render "could not render everything" "a file that isn't valid YAML"
 sed -i 's/^kind: Service$/kind: Servce/' "$sample"
 expect render "Servce" "a kind that doesn't exist"
 
-for folder in apps infrastructure; do
-  mkdir -p "$folder/planted"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: planted\ndata: wrong\n' >"$folder/planted/planted.yaml"
-  expect render "ConfigMap/planted is invalid" "an invalid file in a new folder in $folder/"
-done
+mkdir -p infrastructure/planted
+printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: planted\ndata: wrong\n' >infrastructure/planted/planted.yaml
+expect render "ConfigMap/planted is invalid" "an invalid file in a new folder in infrastructure/"
+
+sed -i 's/runAsNonRoot/runAsNonRot/' infrastructure/apps/chart/templates/app.yaml
+expect render "'runAsNonRot' not allowed" "a misspelled setting in the chart for app files"
+
+# shellcheck disable=SC2016 # Flux fills this in, not the shell
+sed -i 's/${domain}/${missing_value}/' infrastructure/apps/run-apps.yaml
+expect render 'variable not set (strict mode): "missing_value"' "a value that app files need but doesn't exist"
 
 [ "$failures" -eq 0 ] || {
   echo "error: $failures mistakes were not caught as expected." >&2

@@ -1,0 +1,17 @@
+# A second copy of hello-world, with every other option that works so far
+owner: other-github-name
+image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+outsideSandbox: Well-known image from the makers of podinfo
+port: 9898
+memory: 64Mi
+sharedMemory: true
+cpu: 0.25
+user: 911
+access: [family]
+backup:
+  none: It saves nothing
+# The logs are sent to the AI provider and may contain personal data
+agentsMayReadLogs: true
+secrets: [FROM_ADMIN_REPO]
+settings:
+  PODINFO_UI_MESSAGE: Hello from $(APP_URL)

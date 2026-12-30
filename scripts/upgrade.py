@@ -22,7 +22,7 @@ from nodes import Problem, refuse_git_repo, run
 NAMES = {"talos": "Talos", "kubernetes": "Kubernetes"}
 
 # How long the machine may take to answer again after talosctl is done
-ANSWER_SECONDS = 600
+ANSWER_SECONDS = 300
 
 Version = tuple[int, int, int]
 
@@ -140,6 +140,8 @@ def upgrade(part: str, target: Version, machine: Machine, folder: Path, schemati
         # machine to go to, and a disruption budget would block it.
         # Talos still stops every app before it restarts.
         arguments = ["upgrade", "--talos-version", f"v{show(target)}", "--drain=false"]
+        # Without a limit, a version that can't start keeps the person waiting
+        arguments += ["--timeout", "15m"]
         if schematic:
             arguments += ["--schematic-id", schematic]
     else:

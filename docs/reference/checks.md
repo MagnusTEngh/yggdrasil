@@ -25,7 +25,7 @@ Open the failed job and read its log from the bottom.
 | **Checks catch mistakes** | Every check still fails on a mistake planted for it. | See [A check doesn't catch its mistake](#a-check-doesnt-catch-its-mistake). |
 | **Docs build** | The docs site can be built and has no broken links. | Fix the page and line it names. Try it with `nix develop -c scripts/build-docs.sh`. |
 | **Test cluster needed** | It found out whether the test cluster has to run. Drafts, pull requests into another branch than `main`, and changes to only `docs/`, `research/` or Markdown files in the top folder don't need it. | Run it again. |
-| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, and everything that must be refused was refused. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
+| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, everything that must be refused was refused, and the record of debugging agents survived an upgrade of Talos. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
 | **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped, except a test cluster that wasn't needed. | Fix the other job. If one was cancelled, run it again. |
 | **All cheap checks** | The same without the test cluster, on a draft or a pull request into another branch than `main`. It doesn't allow merging into `main`. | Fix the other job. If you changed the base to `main`, push again to get the full run. |
 
@@ -41,14 +41,16 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | `node-tests` | The command that makes Talos settings still works. | Read the name of the failed test. Try it with `nix develop -c tests/nodes/test_nodes.py`. |
 | `upgrade-tests` | The [upgrade script](upgrade-script.md) still refuses what it should. | Read the name of the failed test. Try it with `nix develop -c tests/upgrade/test_upgrade.py`. |
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
-| `render` | Everything Flux would install can be filled in with fake values, and every file is valid. | See [Rendering failed](#rendering-failed). |
+| `app-files` | Every [app file](app-file.md) follows the rules, and its folder has a valid name. | Each line says what is wrong and what to write. If a fingerprint is missing, it shows the full `image` line to paste in. Try it with `nix develop -c scripts/app-files.py`. |
+| `rule-examples` | The rules for what the cluster refuses give the expected answer on every example. | See [An example was judged wrongly](#an-example-was-judged-wrongly). |
+| `render` | Everything Flux would install can be filled in with fake values, every file is valid, and the platform's rules refuse none of it. | See [Rendering failed](#rendering-failed). |
 | `nixfmt` | Nix files are formatted. | The hook has already formatted them, so commit the change. |
 | `statix` | Nix files avoid known bad patterns. | Follow its suggestion, or run `nix develop -c statix fix`. |
 | `deadnix` | Nix files have no unused code. | Remove what it names. |
 
 ## Rendering failed
 
-The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample. It also makes one Flux job for each folder in `infrastructure/` and `apps/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
+The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample and to every app file. It also makes one Flux job for each folder in `infrastructure/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
 
 | What you see | What to do |
 | --- | --- |
@@ -56,11 +58,26 @@ The hook starts where the test cluster's Flux does, in the fake admin repo in `t
 | `additional properties 'name' not allowed` | The setting is misspelled or in the wrong place. The line above it names the file's kind and name. |
 | `missing property 'name'` | Add the required setting. |
 | A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
+| `the app file has problems` | Fix the `app-files` hook first. |
+| `would be refused` | The cluster would refuse this file. The message says what to change, and [Rules for Apps](app-rules.md#what-is-refused) lists the rules. A new platform part that needs more than an app may have can be left out of the rules, see [Architecture](../explanation/architecture.md#what-keeps-apps-apart). |
 | `could not render everything` | Read the lines above it. Usually a file isn't valid YAML, or a Helm chart or its version doesn't exist. |
 
 To write a `$` that Flux must leave alone, write `$${name}`.
 
 The filled-in files are in `tests/render/output/rendered.yaml`.
+
+## An example was judged wrongly
+
+`tests/rules/examples.yaml` holds examples of what is refused, each beside the closest thing that is allowed. The hook judges them with the [Kyverno CLI](https://kyverno.io/docs/subprojects/kyverno-cli/), and the test cluster with Kubernetes itself. Both use the rules in `infrastructure/apps/refuse-unsafe.yaml`.
+
+| What you see | What to do |
+| --- | --- |
+| `should be refused, but was allowed` | Your change made a rule weaker. |
+| `should be allowed, but was refused` | Your change made a rule too strict. |
+| `was refused for another reason` | Another rule refuses the example first. If you only changed a message, update `because` in the example. |
+| `kyverno could not judge` or `got no answer` | The rule can't be read, or the example isn't a valid file. |
+| `must leave the same platform parts alone` | Write the same names in `refuse-unsafe.yaml` and `keep-apart.yaml`. |
+| It passes here and fails only on the test cluster | The two judge a rule differently. Write the rule in a simpler way. |
 
 ## A secret was found
 

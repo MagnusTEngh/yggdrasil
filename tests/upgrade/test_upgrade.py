@@ -91,7 +91,7 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.changes(),
-            ["snapshot", "upgrade --talos-version v1.15.0 --drain=false", "health"],
+            ["snapshot", "upgrade --talos-version v1.15.0 --drain=false --timeout 15m", "health"],
         )
         (snapshot,) = self.saved.iterdir()
         self.assertEqual(snapshot.read_text(), "state\n")

@@ -147,6 +147,21 @@ wait_for_commit() {
   kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 }
 
+# Waits until an app runs its app file from the commit being tested
+wait_for_app() {
+  local app=$1 deadline=$((SECONDS + 240)) found= digest= installed=
+  kubectl -n "$app" wait helmrelease/app --for=create --timeout=2m
+  until [[ $found == *"$commit" && -n $digest && $installed == *"+${digest:7:12}" ]]; do
+    [ "$SECONDS" -lt "$deadline" ] ||
+      fail "$app did not get its app file from $commit. Flux found ${found:-nothing} and installed ${installed:-nothing}."
+    sleep 2
+    found=$(kubectl -n "$app" get externalartifact app -o jsonpath='{.status.artifact.metadata.org\.opencontainers\.image\.revision}')
+    digest=$(kubectl -n "$app" get externalartifact app -o jsonpath='{.status.artifact.digest}')
+    installed=$(kubectl -n "$app" get helmrelease app -o jsonpath='{.status.lastAttemptedRevision}')
+  done
+  kubectl -n "$app" wait helmrelease/app --for=condition=Ready --timeout=4m
+}
+
 start_step "Install main"
 wait_for_commit "$main_commit"
 finish_step
@@ -170,9 +185,71 @@ environment=$(kubectl get --raw "$sample/env")
   fail "the sample did not get its secret from the admin repo"
 finish_step
 
+start_step "Check the apps from app files"
+for app in hello-world hello-again; do
+  wait_for_app "$app"
+done
+
+# Prints a page of an app: its folder name, and the path
+open_app() {
+  kubectl get --raw "/api/v1/namespaces/$1/services/app:http/proxy$2"
+}
+answer=$(open_app hello-world /env)
+[[ $answer == *APP_URL=https://hello-world.example.com* ]] || fail "hello-world has the wrong address: $answer"
+[[ $answer != *FROM_ADMIN_REPO* ]] || fail "hello-world got the secret of hello-again"
+answer=$(open_app hello-again /env)
+[[ $answer == *FROM_ADMIN_REPO=fake-value-for-hello-again* ]] || fail "hello-again did not get its secret"
+answer=$(open_app hello-again /)
+[[ $answer == *"Hello from https://hello-again.example.com"* ]] || fail "hello-again did not get its settings: $answer"
+
+expect_limits() {
+  local app=$1 expected=$2 actual
+  actual=$(kubectl -n "$app" get pods -l "app=$app" -o jsonpath='{range .items[*].spec.containers[*].resources}{.requests.memory} {.limits.memory} {.limits.cpu}{end}')
+  [ "$actual" = "$expected" ] ||
+    fail "$app should have reserved memory, memory limit and CPU limit $expected, but has $actual"
+}
+expect_limits hello-world "128Mi 128Mi 500m"
+expect_limits hello-again "16Mi 64Mi 250m"
+finish_step
+
 # --- What is allowed, and what is refused ---
 
+start_step "Check what the cluster refuses"
+# Without Kubernetes' own standards for pods, so that only the platform's rules
+# can refuse an example
+kubectl create namespace rule-examples
+kubectl label namespace rule-examples pod-security.kubernetes.io/enforce=privileged
+kubectl -n rule-examples wait serviceaccount/default --for=create --timeout=1m
+"$here/../rules/run.py" --cluster || fail "the cluster and tests/rules/examples.yaml disagree, see above"
+finish_step
+
 start_step "Check the access cases"
+# shellcheck source=tests/cluster/debugging-agent.sh
+source "$here/debugging-agent.sh"
+prepare_agent
+as_agent get nodes,pods,deployments,events,kustomizations,helmreleases --all-namespaces >/dev/null ||
+  fail "a debugging agent can't read the cluster's state"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
+finish_step
+
+start_step "Check the agents' record"
+ask_for_secret before-upgrade
+check_record before-upgrade
+finish_step
+
+# --- The record must outlive a restart and an upgrade. This does both at once:
+# it installs the same version of Talos again, and the machine restarts. ---
+
+start_step "Upgrade Talos"
+boot_id() {
+  talosctl --nodes "$NODE" --endpoints "$NODE" read /proc/sys/kernel/random/boot_id
+}
+boot_before=$(boot_id)
+# There is no other machine to move the apps to first
+talosctl --nodes "$NODE" --endpoints "$NODE" upgrade --drain=false --timeout 10m
+ask_for_secret after-upgrade
+[ "$(boot_id)" != "$boot_before" ] || fail "the machine did not restart."
+check_record before-upgrade
+check_record after-upgrade
 finish_step

@@ -1,0 +1,17 @@
+# Lets debugging agents read the state of the cluster and the platform's logs
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: debugging-agents
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  wait: true
+  path: ./infrastructure/debugging-agents
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil

@@ -1,4 +1,4 @@
-# Makes a space for each app in the public repo, with a Flux job of its own.
+# Makes a space for each app file in the public repo, with a Flux job of its own.
 # It doesn't wait for the apps, because they need the secrets that come after it.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -9,32 +9,29 @@ spec:
   serviceAccountName: kustomize-controller
   dependsOn:
     - name: platform-values
+    # An app file can only open its logs once the role for that exists
+    - name: debugging-agents
+    # Only for tests: this job used to make the sample's space, and must not
+    # remove it before the sample's own job has taken it over
+    - name: sample
   interval: 10m
   retryInterval: 1m
   timeout: 3m
   prune: true
-  path: ./tests/cluster/sample/space
+  wait: true
+  path: ./infrastructure/apps
   sourceRef:
     kind: GitRepository
     name: yggdrasil
   postBuild:
     # Fail on a missing value, even when there are no values at all
     substituteStrategy: Always
+    # Only for tests: the real admin repo leaves this out and gets apps/
+    substitute:
+      apps_folder: tests/cluster/apps
     substituteFrom:
       - kind: Secret
         name: platform-values
-  # Only for tests: apps come from the commit being tested instead of main
-  patches:
-    - target:
-        kind: GitRepository
-      patch: |
-        - op: replace
-          path: /spec/url
-          value: PUBLIC_REPO_URL
-        - op: replace
-          path: /spec/ref
-          value:
-            commit: COMMIT_BEING_TESTED
 ---
 # Decrypts each app's secrets into that app's own space
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -46,6 +43,7 @@ spec:
   serviceAccountName: kustomize-controller
   dependsOn:
     - name: apps
+    - name: sample
   interval: 10m
   retryInterval: 1m
   timeout: 3m

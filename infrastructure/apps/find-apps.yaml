@@ -1,0 +1,93 @@
+# Finds every folder in apps/, makes a space (namespace) for each, and puts a
+# copy of the chart with that folder's app file in it.
+# https://fluxcd.io/flux/components/source/artifactgenerators/
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  serviceAccountName: find-apps
+  sources:
+    - alias: yggdrasil
+      kind: GitRepository
+      name: yggdrasil
+  # Only the test cluster sets another folder
+  pathPattern: "@yggdrasil/${apps_folder:=apps}/{app}"
+  commonMetadata:
+    labels:
+      yggdrasil/app-file: "true"
+  artifacts:
+    - name: app
+      namespace: "{app}"
+      # Shows which commit each app's file came from
+      originRevision: "@yggdrasil"
+      copy:
+        - from: "@yggdrasil/infrastructure/apps/chart/**"
+          to: "@artifact/chart/"
+        - from: "@yggdrasil/${apps_folder:=apps}/{app}/app.yaml"
+          to: "@artifact/chart/app.yaml"
+  managedNamespaces:
+    # scripts/app-files.py refuses these names too
+    allowedNames:
+      - "!ns.matches('^(default$|kube-|flux-|cilium-)')"
+    # A folder removed by mistake must not take the app's data with it
+    prune: false
+    metadata:
+      from:
+        - namespace: "*"
+          strategy: Merge
+          labels:
+            pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: find-apps
+  namespace: flux-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: find-apps
+rules:
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts/status]
+    verbs: [patch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, create, patch, delete]
+---
+# Flux asks for both: the account above says what is allowed, and its
+# controller does the work
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: find-apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: find-apps
+subjects:
+  - kind: ServiceAccount
+    name: find-apps
+    namespace: flux-system
+  - kind: ServiceAccount
+    name: source-watcher
+    namespace: flux-system
+---
+# Tells run-apps.yaml which apps were found
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: ExternalArtifact
+  selectors:
+    - namespace: "*"
+      matchLabels:
+        yggdrasil/app-file: "true"
