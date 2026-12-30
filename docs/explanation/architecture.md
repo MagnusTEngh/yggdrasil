@@ -117,4 +117,5 @@ Both files name the platform parts that they leave alone, now `kube-system`, `fl
 | Network | Cilium | Connects apps and keeps them apart |
 | Entrances | Cilium's Gateway API, cert-manager | Leads each name to its app, with one certificate |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
+| Updates | Renovate | Opens a pull request for each new version |
 | Secrets | sops with age | Keeps secrets encrypted in the admin repo |

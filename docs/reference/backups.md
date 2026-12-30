@@ -21,7 +21,7 @@ An app with nightly backups can also have a second copy on a machine outside the
 
 ## During the backup
 
-The app stops for a few minutes at night, so that its files and database match. An app stays up only if it has a proven safe way to be copied while running.
+The app stops for a few minutes at night, so that its files and database match. Backups must be done by 03:00 UTC, because [app updates](updates.md) merge after that. An app stays up only if it has a proven safe way to be copied while running.
 
 ## How long backups are kept
 

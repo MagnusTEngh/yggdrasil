@@ -8,12 +8,14 @@
 # Results are written to tests/cluster/output/. See docs/how-to/development.md.
 set -euo pipefail
 
-# Talos and Kubernetes follow talosctl, which flake.nix fixes to one version.
+# The version of Talos is in flake.nix, and of Kubernetes in nodes/shared/versions.yaml.
+# renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
 CILIUM_VERSION=1.20.6
 # The one this version of Cilium supports:
 # https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
 GATEWAY_API_VERSION=1.6.1
 # Flux's own version is in admin-repo/cluster/flux-instance.yaml.
+# renovate: datasource=github-releases depName=controlplaneio-fluxcd/flux-operator
 FLUX_OPERATOR_VERSION=0.65.0
 
 CLUSTER=yggdrasil-test
@@ -150,8 +152,8 @@ echo "Testing an update from main ($main_commit) to $commit" | tee "$output/summ
 # --- Talos with Cilium ---
 
 start_step "Start Talos and Cilium"
-kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubernetes-version .*default "([^"]+)".*/\1/p')
-[ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from talosctl."
+kubernetes_version=$(sed -n 's/^kubernetes: //p' "$here/../../nodes/shared/versions.yaml")
+[ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from nodes/shared/versions.yaml."
 {
   # The kinds that describe the entrances. Cilium looks for them only when it starts.
   printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: gateway-api\nmanifest: |\n'
