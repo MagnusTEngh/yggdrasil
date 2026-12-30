@@ -113,7 +113,7 @@ class Backup(AppWithFiles):
 
         def back_up_then(days: int):
             # As if the app had another folder then, which must not keep them forever
-            folder = "files/data" if days < 100 else "files"
+            folder = "files/data" if days > 100 else "files"
             time = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
             self.assertEqual(self.old_backup(time, folder).returncode, 0)
 
