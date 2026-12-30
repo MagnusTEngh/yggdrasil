@@ -52,7 +52,7 @@ The rights belong to a group named `debugging-agents`, in `infrastructure/debugg
 
 Keep it safe when you add something to the platform:
 
-- A new platform part gets its own permission for its logs in that file. Authentik never does.
+- A new platform part gets its own permission for its logs, in the file that makes its namespace, such as `infrastructure/cert-manager/namespace.yaml`, or in the file above if it has none of its own. Authentik never does.
 - Agents can read Flux jobs and the settings of every container. Take secrets from a Secret there, and never write them out. A value that Flux fills in, such as `${domain}`, is written out too, so never use that for a secret.
 
 ## The record of what agents asked for

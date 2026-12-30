@@ -95,7 +95,8 @@ rules:
     resources: [pods/log]
     verbs: [get]
 ---
-# A new platform part gets a RoleBinding like these. Authentik never does.
+# A new platform part gets a RoleBinding like these two, next to its own
+# namespace if it has one. Authentik never does.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -115,20 +116,6 @@ kind: RoleBinding
 metadata:
   name: debugging-agents
   namespace: kube-system
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: debugging-agents-read-logs
-subjects:
-  - apiGroup: rbac.authorization.k8s.io
-    kind: Group
-    name: debugging-agents
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: debugging-agents
-  namespace: cert-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

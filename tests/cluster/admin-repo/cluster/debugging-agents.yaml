@@ -6,9 +6,6 @@ metadata:
   namespace: flux-system
 spec:
   serviceAccountName: kustomize-controller
-  dependsOn:
-    # The logs of a platform part open in its own space
-    - name: cert-manager
   interval: 10m
   retryInterval: 1m
   timeout: 3m

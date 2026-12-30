@@ -49,7 +49,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 
 1. **`platform-values`** decrypts the values in the admin repo's `infrastructure/`.
 2. **`cert-manager`**, **`certificates`** and **`entrances`** open the [two entrances](#how-an-app-gets-its-address).
-3. **`debugging-agents`** installs what debugging agents may read. It waits for `cert-manager`, because it opens the logs there.
+3. **`debugging-agents`** installs what debugging agents may read.
 4. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
