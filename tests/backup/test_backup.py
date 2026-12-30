@@ -177,11 +177,12 @@ class Backup(AppWithFiles):
         self.back_up(**{**self.second(), "SECOND_COPY": ""})
         self.assertFalse((self.folder / "second").exists())
 
-    def test_backs_up_even_if_the_second_store_is_gone(self):
-        (self.folder / "second").write_text("not a folder")
-        self.assertEqual(self.run_script("prepare", **self.second()).returncode, 0)
-        self.assertNotEqual(self.run_script("copy", **self.second()).returncode, 0)
-        self.assertEqual(self.ages(), [0])
+    def test_backs_up_even_if_the_second_store_does_not_open(self):
+        self.back_up(**self.second())
+        wrong = {**self.second(), "SECOND_PASSWORD": "another"}
+        self.assertEqual(self.run_script("prepare", **wrong).returncode, 0)
+        self.assertNotEqual(self.run_script("copy", **wrong).returncode, 0)
+        self.assertEqual(self.ages(), [0, 0])
 
     def test_second_copy_without_its_secret(self):
         self.expect_problem("SECOND_REPOSITORY is missing", **{**self.second(), "SECOND_REPOSITORY": ""})

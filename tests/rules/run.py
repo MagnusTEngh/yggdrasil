@@ -100,6 +100,7 @@ def make_examples() -> tuple[list[dict], dict]:
                     "metadata": {
                         "name": f"{example['name']}-{answer}-{kind.lower()}",
                         "namespace": change.get("namespace", NAMESPACE),
+                        "annotations": change.get("annotations", {}),
                     },
                     "spec": spec,
                 }
