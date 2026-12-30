@@ -261,8 +261,9 @@ expect rule-examples "should be allowed, but was refused" "a rule that refuses e
 sed -i 's/kube-system, flux-system/kube-system/' infrastructure/apps/keep-apart.yaml
 expect rule-examples "must leave the same platform parts alone" "a platform part that only one of the rules knows"
 
-sed -i 's/^\("17": [^@]*\)@.*/\1/' infrastructure/apps/chart/postgres-versions.yaml
-expect render "postgres-versions.yaml: every image must end with its fingerprint" "a Postgres image without its fingerprint"
+# shellcheck disable=SC2016 # The dollar is part of the sed command
+sed -i 's/^\( *image: .*postgresql:17[^@]*\)@.*/\1/' infrastructure/postgres-versions/versions.yaml
+expect render "infrastructure/postgres-versions/versions.yaml: every image must end with its fingerprint" "a Postgres image without its fingerprint"
 
 sed -i '/cpu: 500m/d' "$sample"
 expect render "would be refused: It must have limits" "an app without a CPU limit"

@@ -103,7 +103,7 @@ settings:
 
 | Option | Meaning |
 | --- | --- |
-| `postgres` | The major version, one of those in `infrastructure/apps/chart/postgres-versions.yaml`. Choose the newest that your app supports. |
+| `postgres` | The major version, one of those in `infrastructure/postgres-versions/versions.yaml`. Choose the newest that your app supports. |
 | `memory` | Its memory limit, at least `256Mi`. All of it is reserved. It comes on top of the app's own `memory`. |
 | `storage` | The size of its storage, at least `1Gi`. All of it is reserved. Leave some room, because Postgres stops when it is full. |
 

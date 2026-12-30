@@ -209,6 +209,7 @@ finish_step
 
 start_step "Check the apps from app files"
 wait_for_job flux-system databases "$commit"
+wait_for_job flux-system postgres-versions "$commit"
 for app in hello-world hello-again saves-files whole-internet keeps-records outside-database; do
   wait_for_app "$app"
 done
@@ -358,6 +359,7 @@ finish_step
 start_step "Put the apps back"
 switch_commit "$removed_commit" "$commit"
 wait_for_job flux-system databases "$commit"
+wait_for_job flux-system postgres-versions "$commit"
 wait_for_app saves-files
 wait_for_app keeps-records
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"

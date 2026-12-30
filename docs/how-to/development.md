@@ -205,7 +205,7 @@ nix develop -c tests/renovate/test_renovate.py
 CILIUM_VERSION=1.20.6
 ```
 
-The Postgres versions in `infrastructure/apps/chart/postgres-versions.yaml` each stay on their major version. To offer a new one, add a line by hand.
+The Postgres versions in `infrastructure/postgres-versions/versions.yaml` each stay on their major version. To offer a new one, add a line by hand.
 
 This comment works in `flake.nix`, `nodes/shared/versions.yaml` and the scripts and YAML files in `tests/cluster/`. In `flake.nix`, each checksum of a GitHub release also has the release behind it, such as `# siderolabs/talos v1.15.0`, so that both change together.
 

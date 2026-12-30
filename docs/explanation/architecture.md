@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -54,7 +54,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`. The others don't wait for them, so a problem there doesn't stop their updates.
+Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. The others don't wait for them, so a problem there doesn't stop their updates.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -94,7 +94,7 @@ Cilium looks for the kinds that describe the entrances, from the Gateway API, on
 
 The chart asks for a database with a `Cluster`, a kind that comes with the operator [CloudNativePG](https://cloudnative-pg.io/). Here it always means one Postgres, not several. The operator starts it in the app's space and makes its password.
 
-- **Versions:** `infrastructure/apps/chart/postgres-versions.yaml` lists one image for each major version. The chart uses it for every database, and refuses a version that isn't there. A database whose app was removed keeps the image it had.
+- **Versions:** `infrastructure/postgres-versions/versions.yaml` lists one image for each major version. The operator uses it for every database, also one whose app was removed, and the chart uses it to refuse a version that isn't there. It has its own job, because its kind comes with the operator.
 - **Operator:** it also starts a part of its own image inside every database. An update of the operator therefore restarts them all.
 - **On a new cluster:** an app with a database fails until the operator is installed. Flux tries again every minute.
 - **If the operator stops:** databases keep running. An app with a database gets no updates of its app file until the operator is back, because it has to approve every change to a `Cluster`.
