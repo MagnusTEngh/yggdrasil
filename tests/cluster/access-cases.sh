@@ -393,6 +393,14 @@ access_case "everyone's logs for an app" 'timed out' \
   allowed connects platform logs.monitoring 9428 \
   refused connects whole-internet logs.monitoring 9428
 
+access_case "everyone's measurements for an app" 'timed out' \
+  allowed connects platform metrics.monitoring 8428 \
+  refused connects whole-internet metrics.monitoring 8428
+
+access_case "everyone's logs for a debugging agent" 'cannot get resource "services/proxy"' \
+  allowed as_admin get --raw /api/v1/namespaces/monitoring/services/logs:http/proxy/ \
+  refused as_agent get --raw /api/v1/namespaces/monitoring/services/logs:http/proxy/
+
 access_case "the shared entrance for the admin's tools" 'NotAllowedByListeners' \
   allowed joins_entrance hello-world shared \
   refused joins_entrance flux-system shared

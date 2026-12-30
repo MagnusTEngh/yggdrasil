@@ -130,12 +130,15 @@ spec:
                     - __meta_kubernetes_namespace
                     - __meta_kubernetes_service_name
                     - __meta_kubernetes_endpointslice_port_name
-                  regex: monitoring;(machine;metrics|apps;http)|storage;.+-node-service;metrics
+                  regex: monitoring;(machine-metrics;metrics|app-metrics;http)|storage;.+-node-service;metrics
                   action: keep
                 - source_labels: [__meta_kubernetes_service_name]
                   target_label: job
                 - source_labels: [__meta_kubernetes_pod_node_name]
                   target_label: node
+                # Otherwise it is the pod's address, and every new pod starts a new line
+                - source_labels: [__meta_kubernetes_pod_node_name]
+                  target_label: instance
 ---
 # Uptime, CPU, memory and disk of the machine
 # https://github.com/prometheus/node_exporter
@@ -147,7 +150,7 @@ metadata:
 spec:
   serviceAccountName: helm-controller
   targetNamespace: monitoring
-  releaseName: machine
+  releaseName: machine-metrics
   interval: 10m
   timeout: 5m
   chart:
@@ -168,7 +171,7 @@ spec:
       name: RetryOnFailure
       retryInterval: 1m
   values:
-    fullnameOverride: machine
+    fullnameOverride: machine-metrics
     # Otherwise it opens a port on the machine, for the whole home network
     hostNetwork: false
     hostPID: false
@@ -189,7 +192,7 @@ metadata:
 spec:
   serviceAccountName: helm-controller
   targetNamespace: monitoring
-  releaseName: apps
+  releaseName: app-metrics
   interval: 10m
   timeout: 5m
   chart:
@@ -210,7 +213,7 @@ spec:
       name: RetryOnFailure
       retryInterval: 1m
   values:
-    fullnameOverride: apps
+    fullnameOverride: app-metrics
     # It may read only these, so no Secrets or ConfigMaps
     collectors:
       - cronjobs

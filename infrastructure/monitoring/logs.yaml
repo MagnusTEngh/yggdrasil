@@ -1,5 +1,5 @@
 # Collects the logs of the machine and every app. They are removed after 14 days,
-# or sooner if they take up too much space.
+# or sooner if they take up too much space. metrics.yaml says where its charts come from.
 # https://docs.victoriametrics.com/victorialogs/
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -33,7 +33,8 @@ spec:
     server:
       fullnameOverride: logs
       retentionPeriod: 14d
-      # The oldest logs go first. The volume is larger, because merging files needs space.
+      # The oldest day goes first, but the last two days always stay. If those fill the
+      # volume, new logs are dropped until the next day. The rest of the disk is safe.
       retentionDiskSpaceUsage: 8GiB
       extraArgs:
         # Its warnings can quote a line of an app's log, and debugging agents may

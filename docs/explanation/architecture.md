@@ -45,7 +45,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 
 ## How Flux starts
 
-The platform admin installs the Flux Operator, and makes two secrets by hand: the cluster key and a login that can only read the admin repo. Then they apply `cluster/flux-instance.yaml` from the admin repo. Flux does the rest, in this order, except that nothing waits for the entrances or for monitoring:
+The platform admin installs the Flux Operator, and makes two secrets by hand: the cluster key and a login that can only read the admin repo. Then they apply `cluster/flux-instance.yaml` from the admin repo. Flux does the rest, in this order, except that nothing waits for the entrances:
 
 1. **`platform-values`** decrypts the values in the admin repo's `infrastructure/`.
 2. **`cert-manager`**, **`certificates`** and **`entrances`** open the [two entrances](#how-an-app-gets-its-address).
@@ -54,7 +54,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** installs `infrastructure/storage/`. The others don't wait for it, so a problem with storage doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` beside them.
+Meanwhile, **`storage`** installs `infrastructure/storage/`. The others don't wait for it, so a problem with storage doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
