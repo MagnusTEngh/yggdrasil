@@ -23,8 +23,8 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - {{ $option }} is missing. Add {{ $meaning }}.
 {{- end }}
 {{- end }}
-{{- $optional := list "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "user" }}
-{{- $notBuilt := list "agentsMayReadLogs" "database" "login" "statistics" "storage" }}
+{{- $optional := list "agentsMayReadLogs" "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "user" }}
+{{- $notBuilt := list "database" "login" "statistics" "storage" }}
 {{- range $option, $_ := $file }}
 {{- if has $option $notBuilt }}
 - {{ $option }} isn't built yet. Leave it out for now.
@@ -97,8 +97,11 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - user must be a number, 1 or higher. An app can't run as root, which is 0.
 {{- end }}
 {{- end }}
-{{- if not (or (kindIs "invalid" $file.sharedMemory) (kindIs "bool" $file.sharedMemory)) }}
-- sharedMemory must be true or false.
+{{- range $option := list "agentsMayReadLogs" "sharedMemory" }}
+{{- $value := index $file $option }}
+{{- if not (or (kindIs "invalid" $value) (kindIs "bool" $value)) }}
+- {{ $option }} must be true or false.
+{{- end }}
 {{- end }}
 
 {{- /* Internet */}}

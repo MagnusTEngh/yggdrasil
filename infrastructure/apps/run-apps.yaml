@@ -40,6 +40,21 @@ spec:
     - apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
       metadata:
+        name: flux-log-access
+        namespace: << inputs.namespace | quote >>
+        annotations:
+          fluxcd.controlplane.io/prune: disabled
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: app-log-access
+      subjects:
+        - kind: ServiceAccount
+          name: flux
+          namespace: << inputs.namespace | quote >>
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
         name: flux-internet
         namespace: << inputs.namespace | quote >>
         annotations:

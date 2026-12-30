@@ -77,6 +77,9 @@ expect node-table "contains an address" "an address in a machine file"
 sed -i '/^taints:/,$d' nodes/shared/control-plane.yaml
 expect node-tests "test_control_plane_also_runs_apps" "a control plane that can't run apps"
 
+sed -i 's/audit-log-maxage: "90"/audit-log-maxage: "30"/' nodes/shared/control-plane.yaml
+expect node-tests "test_record_of_debugging_agents" "a record of debugging agents that is removed too early"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
@@ -143,6 +146,9 @@ expect app-files "internet must be a list of names" "a web address where only it
 
 plant_app planted '$a internet: [192.0.2.7]'
 expect app-files "internet must be a list of names" "a number address the app may reach"
+
+plant_app planted '$a agentsMayReadLogs: "false"'
+expect app-files "agentsMayReadLogs must be true or false" "log access that isn't clearly on or off"
 
 plant_app planted '$a settings: {HOST: $(DB_HOST)}'
 expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a value the platform doesn't fill in"

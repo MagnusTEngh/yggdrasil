@@ -49,6 +49,7 @@ Until the login and the shared entrance are built, `access` is only written down
 
 | Option | If you leave it out | Example |
 | --- | --- | --- |
+| `agentsMayReadLogs` | Debugging agents can't read its logs. | `true`. The logs are then sent to the AI provider and may contain personal data. Read [what it means](../explanation/debugging-agents.md) first. |
 | `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason. See [Internet](#internet) |
@@ -65,7 +66,6 @@ Leave these out for now.
 | `storage` | Nothing is saved. | `/app/data: 5Gi`, one line per folder |
 | `database` | No database. | `postgres: 17`, `memory: 256Mi`, `storage: 2Gi` |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
-| `agentsMayReadLogs` | Debugging agents can't read its logs. | `true` |
 
 The default for `login` isn't built either.
 

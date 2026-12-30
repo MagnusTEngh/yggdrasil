@@ -1,0 +1,52 @@
+# Lets an app's Flux job turn agentsMayReadLogs on and off, only in the app's own
+# space. Otherwise Kubernetes lets it hand out only rights that it has itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: app-log-access
+rules:
+  # These can't be limited to one name
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create, list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    resourceNames: [debugging-agents]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [debugging-agents-read-logs]
+    verbs: [bind]
+---
+# An app's Flux job could also hand out other rights that it has itself, such as
+# reading the app's secrets, so refuse every other RoleBinding that it makes.
+# https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: app-log-access
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [rolebindings]
+  matchConditions:
+    - name: by-the-flux-job-of-an-app
+      expression: request.userInfo.username.matches('^system:serviceaccount:[^:]+:flux$')
+  validations:
+    - message: An app's Flux job may only let debugging agents read its logs.
+      expression: >-
+        object.roleRef.kind == 'ClusterRole' &&
+        object.roleRef.name == 'debugging-agents-read-logs' &&
+        object.?subjects.orValue([]).all(s, s.kind == 'Group' && s.name == 'debugging-agents')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: app-log-access
+spec:
+  policyName: app-log-access
+  validationActions: [Deny]
