@@ -107,7 +107,7 @@ nix develop -c tests/cluster/run.sh
 
 ### Try an upgrade
 
-`tests/cluster/upgrade.sh` starts the previous minor version of Talos and Kubernetes instead, and upgrades both with the [upgrade script](../reference/upgrade-script.md) to the versions this repo uses. It checks that an app and its data survive, also when the new Talos version can't start.
+`tests/cluster/upgrade.sh` starts the previous minor version of Talos and Kubernetes instead, and upgrades both with the [upgrade script](../reference/upgrade-script.md) to the versions this repo uses. It checks that an app and its data survive, also when the new Talos version can't start and someone picks the old one in the start menu.
 
 Run it when you change the script, or the version of `talosctl` in `flake.nix`. Choose **upgrade** under **What to test**, or start it from a terminal:
 

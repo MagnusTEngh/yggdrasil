@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts a test cluster with the previous minor version of Talos and Kubernetes,
 # and upgrades both with scripts/upgrade.py to the versions this repo uses. An
-# app and its data must survive.
+# app and its data must survive, also when the new Talos version can't start and
+# a person picks the old one in the start menu.
 #
 # Usage: nix develop -c tests/cluster/upgrade.sh
 #
@@ -91,6 +92,31 @@ expect_failure "skips a version" talos "$major.$((minor + 2)).0"
 [ "$(snapshots)" -eq 0 ] || fail "a refused upgrade should not get as far as saving the state."
 finish_step
 
+# The new version with kernel settings that stop it right after it starts. It
+# doesn't return by itself, so this follows the platform admin's guide.
+start_step "Return from a broken Talos"
+broken=$(curl -fsS --retry 3 --data-binary @- https://factory.talos.dev/schematics <<'YAML' |
+customization:
+  extraKernelArgs:
+    - rdinit=/does-not-exist
+    - panic=5
+YAML
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+expect_failure "The machine runs Talos $OLD_TALOS, not $new_talos" talos "$new_talos" --schematic "$broken" &
+attempt=$!
+machine=$work/.talos/clusters/$CLUSTER/$CLUSTER-controlplane-1
+talos_root "$here/pick-old-talos.py" "$machine.log" "$machine.monitor"
+wait "$attempt"
+check_app
+# Without this, the next restart starts the broken version again
+talosctl --nodes "$NODE" --endpoints "$NODE" rollback
+check_app
+# A full restart, so that the start menu decides
+talosctl --nodes "$NODE" --endpoints "$NODE" reboot --mode powercycle
+check_app
+[ "$(talos_root grep -c 'Kernel panic' "$machine.log")" -eq 1 ] || fail "the broken Talos started again."
+finish_step
+
 start_step "Upgrade Talos"
 kubernetes_before=$(kubectl version -o json | python3 -c 'import json, sys; print(json.load(sys.stdin)["serverVersion"]["gitVersion"])')
 upgrade talos "$new_talos"
@@ -105,4 +131,4 @@ kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kubeletVersion}{"\n"}
 [ "$(retry 120 "${in_app[@]}" cat /data/name)" = "$name" ] || fail "the app lost its data."
 finish_step
 
-[ "$(snapshots)" -eq 2 ] || fail "both upgrades should have saved the state first."
+[ "$(snapshots)" -eq 3 ] || fail "each of the three upgrades should have saved the state first."
