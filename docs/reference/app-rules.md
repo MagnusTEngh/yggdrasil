@@ -100,7 +100,7 @@ The cluster leaves only the platform parts alone that need more than an app may 
 
 You accept this with a tick in your first pull request:
 
-- The app's setup is public, and the platform admin can technically read all its data.
+- The app's setup is public, and the platform admin can technically read all its data. [Measurements and Logs](monitoring.md) says what is collected.
 - Up to 24 hours of data can be lost, and there is no promise of uptime.
 - You answer for your app and what is stored in it. Nothing illegal, and no crypto mining.
 - The platform admin may stop the app, as described above.

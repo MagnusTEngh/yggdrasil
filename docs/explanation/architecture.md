@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `monitoring/`, which collects [measurements and logs](../reference/monitoring.md), `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -54,7 +54,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. The others don't wait for them, so a problem there doesn't stop their updates.
+Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -79,12 +79,12 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 | Entrance | Names | What opens there |
 | --- | --- | --- |
 | Shared entrance | `<app>.<domain>` | Every app, under the name of its folder |
-| Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page |
+| Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page, and `metrics.admin.<domain>` and `logs.admin.<domain>` for [measurements and logs](../reference/monitoring.md) |
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
 - **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `run-apps.yaml`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`.
 - **Only apps open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
-- **Admin tools may have no login of their own.** Flux's page has none, so whoever can reach the admin entrance can read it.
+- **Admin tools may have no login of their own.** None of them has one now, so whoever can reach the admin entrance can read them, everyone's logs included.
 
 Nothing leads to the entrances from outside the cluster yet. Tailscale will.
 
@@ -122,7 +122,7 @@ Only the Flux job of an app with an app file may make Cilium's rules, because th
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 
-The first two files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `databases`, `storage`, `cert-manager` and `entrances`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
+The first two files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `databases`, `storage`, `cert-manager`, `entrances` and `monitoring`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
 
 ## Technology Stack
 
@@ -133,6 +133,7 @@ The first two files name the platform parts that they leave alone, now `kube-sys
 | Entrances | Cilium's Gateway API, cert-manager | Leads each name to its app, with one certificate |
 | Storage | OpenEBS LVM | Gives each app volumes of a fixed size |
 | Databases | CloudNativePG | Runs a Postgres for each app that needs one |
+| Measurements and logs | VictoriaMetrics, VictoriaLogs | Shows the platform admin what the machine and each app do |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
 | Updates | Renovate | Opens a pull request for each new version |
 | Secrets | sops with age | Keeps secrets encrypted in the admin repo |
