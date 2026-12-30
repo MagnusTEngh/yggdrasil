@@ -7,7 +7,6 @@ tests/cluster/upgrade.sh does a real upgrade.
 
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -149,7 +148,7 @@ class Upgrade(unittest.TestCase):
 
     def test_talos_returns_to_the_old_version(self):
         self.set("returns-to-old")
-        self.refuse("The machine runs Talos 1.14.9, not 1.15.0", "talos", "1.15.0")
+        self.refuse("the machine runs Talos 1.14.9, not 1.15.0", "talos", "1.15.0")
 
     def test_waits_until_the_machine_answers(self):
         self.set("answers-late")
@@ -166,5 +165,4 @@ class Upgrade(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    sys.dont_write_bytecode = True
     unittest.main()

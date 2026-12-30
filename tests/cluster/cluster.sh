@@ -65,7 +65,7 @@ finish_step() {
   printf '%-32s %4s s\n' "$step" "$((SECONDS - step_started))" | tee -a "$output/summary.txt"
 }
 
-save_state() {
+save_logs() {
   echo "Saving logs and the cluster's state to $output"
   own_work_files
   cp "$work/.talos/clusters/$CLUSTER"/*.log "$output/" 2>/dev/null || true
@@ -91,7 +91,7 @@ clean_up() {
   set +e
   if [ "$status" -ne 0 ]; then
     echo "FAILED during: $step" | tee -a "$output/summary.txt"
-    save_state
+    save_logs
   fi
   kill "${background[@]}" 2>/dev/null
   echo "Peak memory in use on this machine: $(sort -n "$work/memory" | tail -n 1) MB" | tee -a "$output/summary.txt"

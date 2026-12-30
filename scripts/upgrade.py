@@ -148,14 +148,16 @@ def upgrade(part: str, target: Version, machine: Machine, folder: Path, schemati
         arguments = ["upgrade-k8s", "--to", show(target), "--with-docs=false", "--with-examples=false"]
     worked = machine.follow(*arguments)
 
-    # Talos goes back to the old version by itself, so don't trust talosctl alone
+    # The old version may run again, because Talos went back or a person picked
+    # it in the start menu. So don't trust talosctl alone.
     now = machine.version_after_restart(part)
+    running = f"the machine runs {name} {show(now)}"
     if now != target:
-        raise Problem(f"the upgrade failed. The machine runs {name} {show(now)}, not {show(target)}")
+        raise Problem(f"the upgrade failed: {running}, not {show(target)}")
     if not worked:
-        raise Problem(f"the machine runs {name} {show(now)}, but talosctl reported the error above")
+        raise Problem(f"{running}, but talosctl reported the error above")
     if not machine.follow("health", "--wait-timeout", "10m"):
-        raise Problem(f"the machine runs {name} {show(now)}, but the cluster is not healthy")
+        raise Problem(f"{running}, but the cluster is not healthy")
     print(f"Done. The machine runs {name} {show(now)}.")
 
 

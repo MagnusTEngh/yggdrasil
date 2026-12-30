@@ -10,7 +10,8 @@ import sys
 import time
 from pathlib import Path
 
-WAIT_SECONDS = 180
+# Saving the state and downloading the new version come before the restart
+WAIT_SECONDS = 600
 
 # The menu lists the new version, how to reset it, and then the old version
 KEYS = ("down", "down", "ret")

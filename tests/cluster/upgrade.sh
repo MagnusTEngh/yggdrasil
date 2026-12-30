@@ -47,7 +47,7 @@ count_in_log() {
   retry 120 "${in_app[@]}" sh -c "grep -c $1 /data/log || true"
 }
 
-# Checks that the app has restarted cleanly, once, and still has its data
+# Checks that the app has restarted cleanly and still has its data
 check_app() {
   local starts=$((starts_before + 1)) deadline=$((SECONDS + 180))
   until [ "$(count_in_log started)" -ge "$starts" ]; do
@@ -102,7 +102,7 @@ customization:
     - panic=5
 YAML
   python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
-expect_failure "The machine runs Talos $OLD_TALOS, not $new_talos" talos "$new_talos" --schematic "$broken" &
+expect_failure "the machine runs Talos $OLD_TALOS, not $new_talos" talos "$new_talos" --schematic "$broken" &
 attempt=$!
 machine=$work/.talos/clusters/$CLUSTER/$CLUSTER-controlplane-1
 talos_root "$here/pick-old-talos.py" "$machine.log" "$machine.monitor"

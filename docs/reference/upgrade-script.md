@@ -36,21 +36,15 @@ The copy of the state doesn't contain the apps' files or databases.
 | --- | --- |
 | `skips a version` | Upgrade to the version it names first. |
 | `nothing was upgraded` | The state could not be saved. The reason follows. |
-| `the upgrade failed. The machine runs Talos <old version>` | The new version was not installed, or someone picked the old one in the start menu. |
+| `the upgrade failed: the machine runs Talos <old version>` | The new version was not installed, did not start, or someone picked the old one in the start menu. If it was installed, the next restart may start it. |
 | `but talosctl reported the error above` | The new version runs, but a step failed. A Kubernetes upgrade can be [started again](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes) and continues where it stopped. |
 | `the cluster is not healthy` | The new version runs, but something did not start within 10 minutes. The lines above name it. |
 | `the machine does not answer` | The machine stayed silent. The new Talos version probably can't start, see below. |
 
 ## When the new Talos can't start
 
-Talos doesn't always return to the old version by itself. A version that failed early in its start restarted again and again, or stopped without a message on the network. The old version stays on the disk:
+Talos doesn't always return to the old version by itself. A version that failed early in its start restarted again and again, or stopped without a message on the network.
 
-1. Connect a screen and keyboard, and restart the machine. The start menu shows for five seconds.
-2. Choose `Talos (v<old version>)` with the arrow keys and press Enter. **Don't choose a line with `Reset`**, because it erases the machine.
-3. When the machine runs again, make the choice last. Otherwise the next restart starts the broken version:
+The old version stays on the disk, as `Talos (v<old version>)` in the start menu that shows for five seconds on a connected screen. Picking it there lasts for one start. `talosctl rollback` then makes it the version that always starts. The lines with `Reset` in that menu erase the machine.
 
-    ```bash
-    nix develop -c talosctl --nodes <address> --endpoints <address> rollback
-    ```
-
-The machine restarts once more, into the old version. `tests/cluster/upgrade.sh` tries exactly this.
+The steps are in the admin repo, and `tests/cluster/upgrade.sh` tries exactly those.
