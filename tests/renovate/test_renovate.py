@@ -96,6 +96,11 @@ class Finds(unittest.TestCase):
         self.assert_finds("kubernetes/kubernetes", "nodes/shared/versions.yaml")
         self.assert_finds("cilium", "tests/cluster/cluster.sh")
         self.assert_finds("controlplaneio-fluxcd/flux-operator", "tests/cluster/run.sh")
+        self.assert_finds("cloudnative-pg", "infrastructure/databases/cloudnative-pg.yaml")
+        self.assert_finds(
+            "ghcr.io/cloudnative-pg/cloudnative-pg", "infrastructure/databases/cloudnative-pg.yaml"
+        )
+        self.assert_finds("ghcr.io/cloudnative-pg/postgresql", "infrastructure/databases/versions.yaml", 2)
         self.assert_finds("fluxcd/flux2", "tests/cluster/admin-repo/cluster/flux-instance.yaml")
 
     def test_leaves_the_name_that_a_test_fills_in(self):
@@ -112,6 +117,7 @@ CHECKSUM = f'hash = "{OLD}"; # {{}} v1.0.0\n'
 SHOW = [
     {"matchJsonata": ["$count(assignees) > 0"], "branchPrefix": "assigned/"},
     {"matchJsonata": ["automerge"], "branchPrefix": "merges-itself/"},
+    {"matchJsonata": ["enabled = false"], "branchPrefix": "turned-off/"},
 ]
 
 
@@ -178,11 +184,17 @@ class Proposes(unittest.TestCase):
         for name in ("example/database", "example/test"):
             releases[name] = [release("1.0.0", 90), release("1.1.0", 8)]
         releases["example/rebuilt"].pop(0)
+        releases["example/postgres"] = [
+            release(version, 8) for version in ("1.0.0", "1.1.0", "11.0.0", "11.1.0")
+        ]
         cls.updates = updates(
             {
                 **{f"apps/{name}/app.yaml": APP.format(f"example/{name}") for name in apps},
                 "apps/second-instance/app.yaml": APP.format("example/minor"),
                 "infrastructure/database/database.yaml": MANIFEST.format("example/database"),
+                "infrastructure/databases/versions.yaml": MANIFEST.format("example/postgres")
+                + "    - "
+                + APP.format("example/postgres").replace(":1.0.0@", ":11.0.0@"),
                 "flake.nix": "".join(
                     VERSION.format(name) + CHECKSUM.format(name) for name in ("siderolabs/talos", "example/tool")
                 ),
@@ -227,6 +239,16 @@ class Proposes(unittest.TestCase):
     def test_platform_parts_wait(self):
         self.assertEqual(
             self.updates["infrastructure/database/database.yaml"], {("1.1.0", "renovate/example-database-1.x")}
+        )
+
+    def test_each_postgres_version_stays_on_its_major_version(self):
+        self.assertEqual(
+            self.updates["infrastructure/databases/versions.yaml"],
+            {
+                ("1.1.0", "renovate/postgres"),
+                ("11.1.0", "renovate/postgres"),
+                ("11.1.0", "turned-off/major-postgres"),
+            },
         )
 
     def test_talos_is_assigned(self):

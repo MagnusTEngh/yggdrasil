@@ -27,10 +27,12 @@ spec:
           to: "@artifact/chart/"
         - from: "@yggdrasil/${apps_folder:=apps}/{app}/app.yaml"
           to: "@artifact/chart/app.yaml"
+        - from: "@yggdrasil/infrastructure/databases/versions.yaml"
+          to: "@artifact/chart/postgres-versions.yaml"
   managedNamespaces:
     # scripts/app-files.py refuses these names too
     allowedNames:
-      - "!ns.matches('^(default$|storage$|kube-|flux-|cilium-)')"
+      - "!ns.matches('^(default$|databases$|storage$|kube-|flux-|cilium-)')"
     # A folder removed by mistake must not take the app's data with it
     prune: false
     metadata:

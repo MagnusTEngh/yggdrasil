@@ -25,6 +25,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
 | Secrets | `sops`, `age` |
 | Serving the fake admin repo | `openssh` |
+| A database outside the test cluster | `postgresql` |
 | GitHub | `gh` |
 
 `flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Renovate](#renovate) updates all of these except `flake.lock`.
@@ -70,8 +71,9 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 3. Flux starts from that repo, which points it to `main` here, the sample in `tests/cluster/sample/` and the app files in `tests/cluster/apps/`.
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
 5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits.
-6. It fills the storage of one app while another keeps saving, removes the app's folder, deletes the job that installs storage, and puts both back to check that the files are still there. It also gives a folder more room.
-7. It asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. Last, it checks that the machine recorded what the agent asked for. That record and the apps' files must still be there after an upgrade of Talos, which here installs the same version again.
+6. It saves a record in the database of one app, and checks that the app still finds it while the operator is stopped. Another app uses a Postgres that runs outside the cluster, on the machine that runs the script.
+7. It fills the storage of one app while another keeps saving, removes the folders of an app with files and one with a database, deletes the jobs that install storage and databases, and puts everything back to check that nothing is lost. It also gives a folder more room.
+8. It asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. Last, it checks that the machine recorded what the agent asked for. That record, the apps' files and the database must still be there after an upgrade of Talos, which here installs the same version again.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
@@ -151,6 +153,7 @@ When Talos or Kubernetes moves to a new minor version, change its old version at
 | `state.txt` | Pods, Flux's status and the latest events, as in the log |
 | `flux.log` | Logs from Flux |
 | `admin-repo-server.log` | Whether Flux could log in to the fake admin repo |
+| `outside-database.log` | What the Postgres outside the cluster wrote |
 | `public-repo-server.log` | What Flux fetched from the copy of this repo |
 | `kubernetes/` | Every pod's log and description, one folder per namespace |
 | `talos-support.zip` | Logs and state from Talos |
@@ -193,6 +196,8 @@ nix develop -c tests/renovate/test_renovate.py
 # renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
 CILIUM_VERSION=1.20.6
 ```
+
+The Postgres versions in `infrastructure/databases/versions.yaml` each stay on their major version. To offer a new one, add a line by hand.
 
 This comment works in `flake.nix`, `nodes/shared/versions.yaml` and the scripts and YAML files in `tests/cluster/`. In `flake.nix`, each checksum of a GitHub release also has the release behind it, such as `# siderolabs/talos v1.15.0`, so that both change together.
 

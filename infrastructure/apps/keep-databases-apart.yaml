@@ -1,0 +1,33 @@
+# What the databases of apps can reach, and who can reach them. keep-apart.yaml
+# leaves them out, because each one has to ask Kubernetes for its own settings. The
+# chart adds the app itself, through chart/templates/database.yaml. This file is
+# not in infrastructure/databases/, so that they stay closed if that is removed.
+# https://cloudnative-pg.io/docs/1.31/networking
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: keep-databases-apart
+spec:
+  # The operator makes this account for each database. An app can't use it to get
+  # around keep-apart.yaml: a chart for an app file never sets an account, and the
+  # Flux job of any other app can't make one.
+  endpointSelector:
+    matchLabels:
+      k8s:io.cilium.k8s.policy.serviceaccount: database
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+            k8s:app.kubernetes.io/name: cloudnative-pg
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+            - port: "8000"
+              protocol: TCP
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

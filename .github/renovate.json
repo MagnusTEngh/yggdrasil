@@ -48,6 +48,22 @@
       "separateMultipleMinor": true
     },
     {
+      "description": "The operator for databases has its chart and its image in one file, and both must be the same version",
+      "matchFileNames": ["infrastructure/databases/cloudnative-pg.yaml"],
+      "groupName": "CloudNativePG"
+    },
+    {
+      "description": "Every Postgres version gets its small updates together, so that databases restart once",
+      "matchFileNames": ["infrastructure/databases/versions.yaml"],
+      "groupName": "Postgres"
+    },
+    {
+      "description": "Each line stays on its own major version. A new one is a new line, written by hand",
+      "matchFileNames": ["infrastructure/databases/versions.yaml"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "The version of a Kubernetes API is not a release",
       "matchDatasources": ["kubernetes-api"],
       "enabled": false

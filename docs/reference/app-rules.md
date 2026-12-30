@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access) and storage. The sandbox, databases and backups aren't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access) and storage and databases. The sandbox and backups aren't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -31,6 +31,13 @@ You add one [app file](app-file.md) and choose from its options. You don't write
 ## Database
 
 Use what the app supports best. SQLite is a good choice for a small app, because a separate Postgres uses more memory. In the sandbox, turn off SQLite's WAL mode if the app lets you, because [damaged files have been reported](https://github.com/gke-labs/kube-agents/issues/610).
+
+An app that needs Postgres gets [one of its own](app-file.md#database):
+
+- Only the app itself, its backup and the operator that runs the databases can reach it. An operator is a program that sets up and repairs databases by itself.
+- The platform admin decides which versions there are, and installs small updates for all databases together.
+- An app may stay on an older major version for as long as Postgres supports it. Before a jump to a newer one, the app owner and the platform admin agree on a time, because the app stops meanwhile.
+- If the operator is down, databases keep running, but nothing is repaired or changed until it is back.
 
 ## Memory, CPU and storage
 

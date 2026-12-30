@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md), and `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md), `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, and `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -52,7 +52,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 4. **`app-secrets`** decrypts each app's secrets into that app's space.
 5. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** installs `infrastructure/storage/`. The others don't wait for it, so a problem with storage doesn't stop their updates.
+Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`. The others don't wait for them, so a problem there doesn't stop their updates.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -66,32 +66,42 @@ A new folder in `apps/` is found by itself. Nothing else has to be edited.
 
 A folder without an app file, or with a name the platform uses, stops updates for every app. The check refuses both before they are merged.
 
-When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage is marked to stay as well, and is used again if the folder comes back.
+When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage and database are marked to stay as well, and are used again if the folder comes back.
 
 An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that yet.
+
+## How an app gets its database
+
+The chart asks for a database with a `Cluster`, a kind that comes with the operator [CloudNativePG](https://cloudnative-pg.io/). Here it always means one Postgres, not several. The operator starts it in the app's space and makes its password.
+
+- **Versions:** `infrastructure/databases/versions.yaml` lists one image for each major version. The operator uses it for every database, and the chart uses it to refuse a version that isn't there.
+- **Operator:** it also starts a part of its own image inside every database. An update of the operator therefore restarts them all.
+- **If the operator stops:** databases keep running. An app with a database gets no updates of its app file until the operator is back, because it has to approve every change to a `Cluster`.
+- **If its job disappears:** the operator, its kinds and all databases stay.
 
 ## What an app's Flux job can reach
 
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
 
 - reads values and secrets only from its own namespace. It can't ask for the platform's by name.
-- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. The role `app-job` in `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. The role `app-internet` beside it is only for apps with an app file. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs, and `log-access.yaml` refuses the rest
+- changes things only in its own namespace, because it uses a service account that has no rights elsewhere. The role `app-job` in `infrastructure/apps/app-job.yaml` lists the few kinds of files it can install, so add a kind there if an app needs it. The roles `app-internet` and `app-database` beside it are only for apps with an app file. With the last one, the job can make and change a database, but not delete it. It can't make Flux jobs or sources, because those could reach further. The only right it can hand out is to let debugging agents read its own logs, and `log-access.yaml` refuses the rest
 - can't use the admin repo as a source
 
 This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns on [Flux's lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/).
 
 ## What keeps apps apart
 
-Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
+Three files in `infrastructure/apps/` keep them apart. The first two apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
 - **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and nobody can connect to it. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The other file refuses Kubernetes' own network rules and open ports on the machine.
+- **`keep-databases-apart.yaml`** does the same for databases, which `keep-apart.yaml` leaves out because each of them has to reach the cluster's controls. That and the operator is all it opens. The chart lets in what has the label `yggdrasil/uses-database: "true"` in the same space: the app, and later its backup job.
 
-Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBinding `flux-internet` before the same space gets an app written by hand. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
+Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBindings `flux-internet` and `flux-database` before the same space gets an app written by hand. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 
-Both files name the platform parts that they leave alone, now `kube-system`, `flux-system` and `storage`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
+The first two files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `databases` and `storage`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
 
 ## Technology Stack
 
@@ -100,6 +110,7 @@ Both files name the platform parts that they leave alone, now `kube-system`, `fl
 | Operating system | Talos Linux | Runs Kubernetes and nothing else |
 | Network | Cilium | Connects apps and keeps them apart |
 | Storage | OpenEBS LVM | Gives each app volumes of a fixed size |
+| Databases | CloudNativePG | Runs a Postgres for each app that needs one |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
 | Updates | Renovate | Opens a pull request for each new version |
 | Secrets | sops with age | Keeps secrets encrypted in the admin repo |

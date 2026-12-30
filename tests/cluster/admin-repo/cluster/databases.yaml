@@ -1,0 +1,17 @@
+# Installs the operator that runs the databases of apps
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: databases
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  wait: true
+  path: ./infrastructure/databases
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil

@@ -1,5 +1,5 @@
 {{- $file := .Files.Get "app.yaml" | fromYaml }}
-{{- with include "problems" $file }}
+{{- with include "problems" . }}
 {{- fail (printf "the app file has problems:\n%s" .) }}
 {{- end }}
 {{- $name := .Release.Namespace }}
@@ -19,6 +19,10 @@ spec:
     metadata:
       labels:
         app: {{ $name | quote }}
+        {{- if kindIs "map" $file.database }}
+        # database.yaml lets it in
+        yggdrasil/uses-database: "true"
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -42,6 +46,28 @@ spec:
           env:
             - name: APP_URL
               value: https://{{ $name }}.{{ required "the value domain is missing" .Values.domain }}
+            {{- if eq (toString $file.database) "outside" }}
+            {{- range list "DB_HOST" "DB_NAME" "DB_USER" "DB_PASSWORD" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: secrets
+                  key: {{ . }}
+            {{- end }}
+            {{- else if $file.database }}
+            - name: DB_HOST
+              value: database-rw
+            - name: DB_NAME
+              value: app
+            - name: DB_USER
+              value: app
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  # The operator makes it
+                  name: database-app
+                  key: password
+            {{- end }}
             {{- range $file.secrets }}
             - name: {{ . | quote }}
               valueFrom:

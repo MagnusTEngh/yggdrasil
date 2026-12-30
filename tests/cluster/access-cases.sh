@@ -138,14 +138,58 @@ asks_dns() {
   run_in "$1" nslookup -type=a github.com "$2"
 }
 
+# The same from the database of keeps-records, which has fewer tools
+database_connects() {
+  local status=0
+  # shellcheck disable=SC2016 # The pod fills these in
+  kubectl -n keeps-records exec database-1 -c postgres -- \
+    timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' bash "$1" "$2" || status=$?
+  # What the command "timeout" gives
+  [ "$status" -ne 124 ] || echo "timed out"
+  return "$status"
+}
+
+# Makes a pod beside keeps-records, with a label. It succeeds if the pod can reach
+# the database.
+beside_connects() {
+  local name=$1 label=$2
+  kubectl -n keeps-records apply -f - <<YAML >/dev/null || return
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $name
+  labels:
+    $label
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: $name
+      image: $podinfo
+      resources:
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+YAML
+  kubectl -n keeps-records wait "pod/$name" --for=condition=Ready --timeout=2m >/dev/null &&
+    kubectl -n keeps-records exec "$name" -- nc -zv -w 5 database-rw 5432
+}
+
 run_in() {
   local from=$1 pod=(-n "$1" deployment/app)
   shift
   [ "$from" != platform ] || pod=(-n flux-system pod/platform)
   kubectl exec "${pod[@]}" -- "$@"
 }
-kubectl -n flux-system run platform \
-  --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
+podinfo=$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")
+kubectl -n flux-system run platform --image="$podinfo" >/dev/null
 kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
 
 # A name that leads to the home network, which hello-again lists in its app file
@@ -345,3 +389,40 @@ access_case "an address on the internet for an app that lists nothing" 'timed ou
 access_case "a DNS server outside the cluster, even for an app with the whole internet" 'timed out' \
   allowed asks_dns platform 1.1.1.1 \
   refused asks_dns whole-internet 1.1.1.1
+
+# --- Databases ---
+
+access_case "another app's database for an app" 'timed out' \
+  allowed connects keeps-records database-rw.keeps-records 5432 \
+  refused connects whole-internet database-rw.keeps-records 5432
+
+access_case "an app's database for the platform" 'timed out' \
+  allowed connects keeps-records database-rw.keeps-records 5432 \
+  refused connects platform database-rw.keeps-records 5432
+
+# A backup job uses the same label as the app
+access_case "a database for something else in its app's space" 'timed out' \
+  allowed beside_connects like-a-backup 'yggdrasil/uses-database: "true"' \
+  refused beside_connects something-else 'yggdrasil/something-else: "true"'
+
+# It has to reach Kubernetes itself, for its own settings
+kubernetes=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')
+access_case "the machine for a database" 'timed out' \
+  allowed database_connects "$kubernetes" 443 \
+  refused database_connects "$NODE" 10250
+
+access_case "the internet for a database" 'timed out' \
+  allowed database_connects "$kubernetes" 443 \
+  refused database_connects 1.1.1.1 443
+
+access_case "another app for a database" 'timed out' \
+  allowed database_connects "$kubernetes" 443 \
+  refused database_connects "$(kubectl -n hello-world get service app -o jsonpath='{.spec.clusterIP}')" 80
+
+access_case "deleting a database for an app file's job" '^no($| )' \
+  allowed job_may keeps-records patch clusters.postgresql.cnpg.io --namespace keeps-records \
+  refused job_may keeps-records delete clusters.postgresql.cnpg.io --namespace keeps-records
+
+access_case "a database for the job of an app without an app file" '^no($| )' \
+  allowed job_may hello-world create clusters.postgresql.cnpg.io --namespace hello-world \
+  refused job_may sample create clusters.postgresql.cnpg.io --namespace sample

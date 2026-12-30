@@ -144,6 +144,14 @@ flux-schema validate "$output/rendered.yaml" \
 # flux-schema also passes when it was given nothing
 grep -q 'Valid: [1-9]' "$output/result.txt" || fail "nothing was rendered, so nothing was checked."
 
+# --- Check the images that only the operator for databases uses ---
+
+# It starts them in the spaces of apps, where the cluster refuses an image without one
+for file in infrastructure/databases/*.yaml; do
+  ! grep -E '^[ -]+(image|tag): .' "$file" | grep -vE '@sha256:[0-9a-f]{64}$' ||
+    fail "$file: every image must end with its fingerprint, @sha256: and 64 letters and numbers."
+done
+
 # --- Ask whether the cluster would refuse any of it ---
 
 tests/rules/run.py "$output/rendered.yaml" || fail "the platform's rules refuse some rendered files, see above."
