@@ -48,6 +48,8 @@ The machine gets the labels `yggdrasil/availability` and `yggdrasil/cost`.
 | About one machine, safe to show | `nodes/<name>.yaml` |
 | Talos settings for all machines | `nodes/shared/all.yaml`, when there are any |
 | Talos settings for one role | `nodes/shared/control-plane.yaml` or `nodes/shared/worker.yaml` |
+| The version of Kubernetes on every machine | `nodes/shared/versions.yaml` |
+| The version of Talos on every machine | `talosctlVersion` in `flake.nix` |
 | Addresses and secrets | `nodes/` in the admin repo |
 
 The checks fail if an IP or MAC address, or any other kind of file, is in this repo's `nodes/` folder.

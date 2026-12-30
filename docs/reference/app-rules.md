@@ -21,6 +21,7 @@ You add one [app file](app-file.md) and choose from its options. You don't write
 | Well-known: published by the makers of a widely used open source app | No | Merge by themselves after 7 days |
 | Anything else, such as one you built | Yes | Merge by themselves after 7 days |
 
+- An update merges by itself only if its release date is known. [Updates](updates.md) explains when, and what happens when one breaks your app.
 - The image decides, not the person who asked for the app.
 - For an image you build yourself, the source code and the image are public, and GitHub builds the image from that source.
 - The app file names one exact version of the image, so that it can't be swapped afterwards.

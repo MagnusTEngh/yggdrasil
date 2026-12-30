@@ -23,24 +23,26 @@
       };
 
       # nixpkgs is behind on talosctl, so take the official release.
-      # Its version also decides the Talos and Kubernetes versions of the test cluster.
+      # Its version is also the version of Talos on every machine. Kubernetes has its
+      # own, in nodes/shared/versions.yaml.
+      # renovate: datasource=github-releases depName=siderolabs/talos
       talosctlVersion = "1.15.0";
       talosctlReleases = {
         x86_64-linux = {
           name = "linux-amd64";
-          sha256 = "609de34d0484df86edd70c75b6718e5de7260f11ca7b55cd68bc629d8fccd8da";
+          sha256 = "609de34d0484df86edd70c75b6718e5de7260f11ca7b55cd68bc629d8fccd8da"; # siderolabs/talos v1.15.0
         };
         aarch64-linux = {
           name = "linux-arm64";
-          sha256 = "039f7b831dabb96a7811d9e7330a974e9cbf16d6e6f81406a54b1a47ec146399";
+          sha256 = "039f7b831dabb96a7811d9e7330a974e9cbf16d6e6f81406a54b1a47ec146399"; # siderolabs/talos v1.15.0
         };
         x86_64-darwin = {
           name = "darwin-amd64";
-          sha256 = "159d7bc16ed1bf167b695bbf452037293d9cdc5b12621b22ff3b7666e6d4b4a7";
+          sha256 = "159d7bc16ed1bf167b695bbf452037293d9cdc5b12621b22ff3b7666e6d4b4a7"; # siderolabs/talos v1.15.0
         };
         aarch64-darwin = {
           name = "darwin-arm64";
-          sha256 = "09128abdc02211ad46ff4061fddb35e677f899b01cb4d27eb88029a0a9fe88e6";
+          sha256 = "09128abdc02211ad46ff4061fddb35e677f899b01cb4d27eb88029a0a9fe88e6"; # siderolabs/talos v1.15.0
         };
       };
       talosctl =
@@ -57,12 +59,13 @@
         '';
 
       # flate and flux-schema are not in nixpkgs, so take the official releases
+      # renovate: datasource=github-releases depName=home-operations/flate
       flateVersion = "0.8.2";
       flateHashes = {
-        x86_64-linux = "04ace7eae3a7f4ed3b3636ce08aeb5f5146866476501005c820efbde0656f2a1";
-        aarch64-linux = "f7397ec4f0bc5dd490619497338c04b0771a59814c875be104def7dc3c26e741";
-        x86_64-darwin = "1d7722dc35bbc735b33ba88a90ce2e4123c25d16f5083ea5c69eb009c9a16c24";
-        aarch64-darwin = "cc64c10e315d163066719a962e3284d946ea7c794f093cc06e47464c056429ab";
+        x86_64-linux = "04ace7eae3a7f4ed3b3636ce08aeb5f5146866476501005c820efbde0656f2a1"; # home-operations/flate v0.8.2
+        aarch64-linux = "f7397ec4f0bc5dd490619497338c04b0771a59814c875be104def7dc3c26e741"; # home-operations/flate v0.8.2
+        x86_64-darwin = "1d7722dc35bbc735b33ba88a90ce2e4123c25d16f5083ea5c69eb009c9a16c24"; # home-operations/flate v0.8.2
+        aarch64-darwin = "cc64c10e315d163066719a962e3284d946ea7c794f093cc06e47464c056429ab"; # home-operations/flate v0.8.2
       };
       flate =
         pkgs:
@@ -78,12 +81,13 @@
           install -D -m 0755 flate $out/bin/flate
         '';
 
+      # renovate: datasource=github-releases depName=fluxcd/flux-schema
       fluxSchemaVersion = "0.9.0";
       fluxSchemaHashes = {
-        x86_64-linux = "104b764a53bcec30ec856a6a3efaecd13abf606099f0b057932027d755313cdb";
-        aarch64-linux = "9fd66772ccc834647f01228b71ff49fab3afe707e792f5ca0532f0d35f7697c6";
-        x86_64-darwin = "6463b8207b8bf802d1413a02699357d8fee6bf0a522cdff364d5f32db6c633de";
-        aarch64-darwin = "46d565350421303e476168580648903b677e58ccd3bf038ef180d2856e92642b";
+        x86_64-linux = "104b764a53bcec30ec856a6a3efaecd13abf606099f0b057932027d755313cdb"; # fluxcd/flux-schema v0.9.0
+        aarch64-linux = "9fd66772ccc834647f01228b71ff49fab3afe707e792f5ca0532f0d35f7697c6"; # fluxcd/flux-schema v0.9.0
+        x86_64-darwin = "6463b8207b8bf802d1413a02699357d8fee6bf0a522cdff364d5f32db6c633de"; # fluxcd/flux-schema v0.9.0
+        aarch64-darwin = "46d565350421303e476168580648903b677e58ccd3bf038ef180d2856e92642b"; # fluxcd/flux-schema v0.9.0
       };
       fluxSchemaRelease =
         pkgs: file: sha256:
@@ -108,7 +112,7 @@
         let
           source =
             fluxSchemaRelease pkgs "source_code"
-              "e5b39e360cf11ba81c10aa906a77fc52e6ffd56e5a1e010d31e88c7808a3b1ed";
+              "e5b39e360cf11ba81c10aa906a77fc52e6ffd56e5a1e010d31e88c7808a3b1ed"; # fluxcd/flux-schema v0.9.0
         in
         pkgs.runCommand "flux-schema-catalog-${fluxSchemaVersion}" { } ''
           mkdir $out
@@ -139,6 +143,7 @@
           age
           openssh
           gh
+          renovate
         ];
 
     in

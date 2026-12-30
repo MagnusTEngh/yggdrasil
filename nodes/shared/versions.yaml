@@ -1,0 +1,4 @@
+# The version of Kubernetes on every machine. The version of Talos is the one of
+# talosctl in flake.nix.
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
+kubernetes: 1.38.0
