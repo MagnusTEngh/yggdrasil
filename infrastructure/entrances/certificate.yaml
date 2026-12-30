@@ -1,0 +1,17 @@
+# One certificate for every name on both entrances. A new app needs nothing here,
+# and its name doesn't show up in the public certificate logs.
+# https://cert-manager.io/docs/usage/certificate/
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wildcard
+  namespace: entrances
+spec:
+  secretName: wildcard
+  dnsNames:
+    - "*.${domain}"
+    - "*.admin.${domain}"
+  # From the admin repo
+  issuerRef:
+    kind: ClusterIssuer
+    name: entrances

@@ -5,6 +5,10 @@
 # The version of Talos is the one of talosctl.
 # renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
 CILIUM_VERSION=1.20.6
+# Must be one that this version of Cilium supports, so check that before an update:
+# https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
+# renovate: datasource=github-releases depName=kubernetes-sigs/gateway-api
+GATEWAY_API_VERSION=1.6.1
 
 CLUSTER=yggdrasil-test
 NODE=10.5.0.2
@@ -23,7 +27,7 @@ fail() {
 # Stops if one of these tools, or something every test cluster needs, is missing
 need() {
   local tool
-  for tool in talosctl kubectl helm python3 "$@"; do
+  for tool in talosctl kubectl helm python3 curl "$@"; do
     command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
   done
   for tool in qemu-system-x86_64 qemu-img; do
@@ -132,7 +136,12 @@ start_cluster() {
   kubernetes_version=$(sed -n 's/^kubernetes: //p' "$repo/nodes/shared/versions.yaml")
   [ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from nodes/shared/versions.yaml."
   {
-    printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
+    # The kinds that describe the entrances. Cilium looks for them only when it starts.
+    printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: gateway-api\nmanifest: |\n'
+    curl --fail --silent --show-error --location --retry 3 \
+      "https://github.com/kubernetes-sigs/gateway-api/releases/download/v$GATEWAY_API_VERSION/standard-install.yaml" |
+      sed 's/^/  /'
+    printf -- '---\napiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
     helm template cilium cilium --repo https://helm.cilium.io --version "$CILIUM_VERSION" \
       --namespace kube-system --kube-version "$kubernetes_version" \
       --values "$here/cilium-values.yaml" | sed 's/^/  /'

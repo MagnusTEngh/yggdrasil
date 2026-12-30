@@ -1,0 +1,35 @@
+# Flux's own web page: https://fluxoperator.dev/web-ui/
+# It has no login, so the admin entrance is what keeps others out.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: flux-web
+  namespace: flux-system
+spec:
+  parentRefs:
+    - name: admin
+      namespace: entrances
+  hostnames:
+    - "flux.admin.${domain}"
+  rules:
+    - backendRefs:
+        - name: flux-operator
+          port: 9080
+---
+# Flux closes its namespace to everything else. "ingress" is Cilium's name for
+# the entrances.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: flux-web
+  namespace: flux-system
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: flux-operator
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - port: "9080"
+              protocol: TCP
