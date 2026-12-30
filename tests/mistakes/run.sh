@@ -80,6 +80,9 @@ expect node-tests "test_control_plane_also_runs_apps" "a control plane that can'
 sed -i 's/"r-apps"/"r-app"/' nodes/shared/control-plane.yaml
 expect node-tests "test_storage_uses_its_own_partition" "storage on a partition that doesn't exist"
 
+sed -i 's/audit-log-maxage: "90"/audit-log-maxage: "30"/' nodes/shared/control-plane.yaml
+expect node-tests "test_record_of_debugging_agents" "a record of debugging agents that is removed too early"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
@@ -137,6 +140,9 @@ expect app-files "memory must be a whole number with Mi or Gi" "memory without a
 
 plant_app planted '$a user: 0'
 expect app-files "An app can't run as root" "an app that runs as root"
+
+plant_app planted '$a agentsMayReadLogs: "false"'
+expect app-files "agentsMayReadLogs must be true or false" "log access that isn't clearly on or off"
 
 plant_app planted '$a settings: {HOST: $(DB_HOST)}'
 expect app-files "settings.HOST uses \$(DB_HOST), which isn't filled in" "a value the platform doesn't fill in"

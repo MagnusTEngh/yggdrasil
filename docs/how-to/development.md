@@ -70,7 +70,8 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 3. Flux starts from that repo, which points it to `main` here, the sample in `tests/cluster/sample/` and the app files in `tests/cluster/apps/`.
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
 5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits.
-6. It fills the storage of one app while another keeps saving, removes the app's folder, deletes the job that installs storage, and puts both back to check that the files are still there. It also gives a folder more room. Then it asks the cluster about every example of what is refused, and runs the access cases.
+6. It fills the storage of one app while another keeps saving, removes the app's folder, deletes the job that installs storage, and puts both back to check that the files are still there. It also gives a folder more room.
+7. It asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. Last, it checks that the machine recorded what the agent asked for. That record must still be there after an upgrade of Talos, which here installs the same version again.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 

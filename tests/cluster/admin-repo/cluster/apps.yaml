@@ -9,6 +9,8 @@ spec:
   serviceAccountName: kustomize-controller
   dependsOn:
     - name: platform-values
+    # An app file can only open its logs once the role for that exists
+    - name: debugging-agents
     # Only for tests: this job used to make the sample's space, and must not
     # remove it before the sample's own job has taken it over
     - name: sample
