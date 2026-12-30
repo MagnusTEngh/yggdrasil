@@ -24,7 +24,14 @@ case $1 in
     if [ -e restarting ]; then rm restarting; echo "no answer" >&2; exit 1; fi
     printf 'Client:\\n\\tTag: v9.9.9\\nServer:\\n\\tTag: %s\\n' "$(cat talos)"
     ;;
-  get) printf 'spec:\\n  image: example.com:5000/%s:%s\\n' "$2" "$(cat "$2")" ;;
+  get)
+    # Talos 1.15 has two of them for the API server
+    while read -r version; do
+      [ -z "${more-}" ] || echo ---
+      more=1
+      printf 'spec:\\n  image: example.com:5000/%s:%s\\n' "$2" "$version"
+    done <"$2"
+    ;;
   etcd)
     echo snapshot >>changes
     [ ! -e broken-snapshot ] || { echo "no snapshot today" >&2; exit 1; }
@@ -38,7 +45,8 @@ case $1 in
     ;;
   upgrade-k8s)
     echo "$*" >>changes
-    echo "v$3" | tee apiserverconfig >kubeletspec
+    printf 'v%s\\n' "$3" "$3" >apiserverconfig
+    echo "v$3" >kubeletspec
     ;;
   health)
     echo health >>changes
@@ -60,8 +68,8 @@ class Upgrade(unittest.TestCase):
         (self.fake / "talosctl").write_text(FAKE_TALOSCTL)
         (self.fake / "talosctl").chmod(0o755)
         self.set("talos", "v1.14.9")
-        self.set("apiserverconfig", "v1.37.1")
-        self.set("kubeletspec", "v1.37.1")
+        self.set("apiserverconfig", "v1.37.1\nv1.37.1\n")
+        self.set("kubeletspec", "v1.37.1\n")
 
     def set(self, name: str, text: str = ""):
         (self.fake / name).write_text(text)
@@ -125,9 +133,14 @@ class Upgrade(unittest.TestCase):
         self.assertIn("--schematic-id abc", self.changes()[1])
 
     def test_kubernetes_continues_after_stopping_halfway(self):
-        self.set("apiserverconfig", "v1.38.0")
+        self.set("apiserverconfig", "v1.38.0\n")
         self.refuse("Upgrade to the newest 1.38 first", "kubernetes", "1.39.0")
         self.assertEqual(self.upgrade("kubernetes", "1.38.0").returncode, 0)
+
+    def test_stops_without_a_kubernetes_version(self):
+        self.set("kubeletspec", "")
+        self.refuse("did not say which Kubernetes version", "kubernetes", "1.38.0")
+        self.assertEqual(self.changes(), [])
 
     def test_stops_when_the_state_is_not_saved(self):
         for problem in ("broken-snapshot", "empty-snapshot"):

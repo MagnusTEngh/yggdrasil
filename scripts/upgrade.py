@@ -85,9 +85,13 @@ class Machine:
         """
         versions = []
         for resource in ("apiserverconfig", "kubeletspec"):
-            answer = yaml.safe_load(self.ask("get", resource, "--output", "yaml"))
-            image = answer["spec"]["image"].partition("@")[0]
-            versions.append(parse_version(image.rpartition(":")[2]))
+            # Talos 1.15 has more than one for the API server
+            answers = list(yaml.safe_load_all(self.ask("get", resource, "--output", "yaml")))
+            if not answers:
+                raise Problem("the machine did not say which Kubernetes version it runs")
+            for answer in answers:
+                image = answer["spec"]["image"].partition("@")[0]
+                versions.append(parse_version(image.rpartition(":")[2]))
         return min(versions)
 
     def version(self, part: str) -> Version:
