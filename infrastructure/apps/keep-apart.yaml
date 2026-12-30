@@ -19,6 +19,10 @@ spec:
       # Cilium's own health check has no namespace
       - key: k8s:io.kubernetes.pod.namespace
         operator: Exists
+      # The nightly backups have rules of their own, in backup-access.yaml
+      - key: k8s:io.cilium.k8s.policy.serviceaccount
+        operator: NotIn
+        values: [backup]
   # Nobody gets in. Kubernetes itself always can, to see whether an app is ready.
   ingress:
     - {}

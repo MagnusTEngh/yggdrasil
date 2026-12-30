@@ -6,7 +6,7 @@ when: you own an app, choose an image, or review an update from Renovate
 # Updates
 
 !!! warning "Not on the real cluster yet"
-    Renovate already works this way in this repo, but no apps run yet. The nightly backup isn't built.
+    Renovate already works this way in this repo, but no apps run yet.
 
 [Renovate](https://docs.renovatebot.com/) looks for new versions of apps and platform parts. It opens one pull request for each app instance or platform part, so each can be undone alone.
 

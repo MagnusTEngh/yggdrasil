@@ -62,7 +62,7 @@ A new folder in `apps/` is found by itself. Nothing else has to be edited.
 
 1. `find-apps.yaml` finds each folder and makes a namespace with the folder's name. In it, it puts a copy of the chart in `infrastructure/apps/chart/` together with the app file. This is one of Flux's [ArtifactGenerators](https://fluxcd.io/flux/components/source/artifactgenerators/).
 2. `run-apps.yaml` gives each namespace a service account and a Flux job, here a `HelmRelease`, which installs that chart.
-3. The chart checks the app file and turns it into Kubernetes files. A mistake in the file stops only that app. The check on pull requests uses the same chart, so both give the same messages.
+3. The chart checks the app file and turns it into Kubernetes files. For an app with [nightly backups](../reference/backups.md) it also makes a job, `templates/backup.yaml`, which runs in the app's space with an account that can only stop and start the app. A mistake in the file stops only that app. The check on pull requests uses the same chart, so both give the same messages.
 
 A folder without an app file, or with a name the platform uses, stops updates for every app. The check refuses both before they are merged.
 
@@ -85,7 +85,7 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 Two files in `infrastructure/apps/` apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and nobody can connect to it. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The other file refuses Kubernetes' own network rules and open ports on the machine.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and nobody can connect to it. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The nightly backups have a rule of their own in `backup-access.yaml`, because their stores can be in the home network. The other file refuses Kubernetes' own network rules and open ports on the machine.
 
 Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBinding `flux-internet` before the same space gets an app written by hand. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
 

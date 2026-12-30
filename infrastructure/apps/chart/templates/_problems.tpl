@@ -16,7 +16,7 @@ and the cluster both use this file. Gives one line per problem, or nothing.
   "memory" "the most memory the app may use, such as 256Mi"
   "cpu" "the most CPU cores the app may use, such as 0.5"
   "access" "the access groups that may open the app, such as [friends]"
-  "backup" "the backup choice, such as none with a reason"
+  "backup" "the backup choice, nightly or none with a reason"
 }}
 {{- range $option, $meaning := $required }}
 {{- if kindIs "invalid" (index $file $option) }}
@@ -75,18 +75,18 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- end }}
 {{- if not (kindIs "invalid" $file.backup) }}
 {{- if not (kindIs "map" $file.backup) }}
-- backup must be none with a reason on the line below it.
-{{- else if hasKey $file.backup "nightly" }}
-- backup.nightly isn't built yet. For now, only backup.none works.
-{{- else if not (hasKey $file.backup "none") }}
-- backup must say none, with a reason.
-{{- else }}
+- backup must say nightly, or none with a reason, on the line below it.
+{{- else if hasKey $file.backup "none" }}
 {{- if not (include "reason" $file.backup.none) }}
 - backup.none needs a reason of at least 10 characters, such as "It saves nothing".
 {{- end }}
 {{- range $option, $_ := omit $file.backup "none" }}
 - backup.{{ $option }} can't be used together with backup.none.
 {{- end }}
+{{- else if not (hasKey $file.backup "nightly") }}
+- backup must say nightly, or none with a reason.
+{{- else }}
+{{- include "nightly problems" $file }}
 {{- end }}
 {{- end }}
 {{- if not (include "reason" $file.outsideSandbox) }}
@@ -183,6 +183,35 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- end }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* What is wrong with a nightly backup choice and the extras beside it */}}
+{{- define "nightly problems" }}
+{{- $nightly := .backup.nightly }}
+{{- if not (kindIs "map" $nightly) }}
+- backup.nightly must name what the weekly restore check looks for, such as file: notes/index.json.
+{{- else }}
+{{- if hasKey $nightly "table" }}
+- backup.nightly.table isn't built yet, because databases aren't. For now, use file.
+{{- else if not (and (kindIs "string" $nightly.file) (regexMatch "^[^/\\s][^/]*(/[^/]+)*$" (toString $nightly.file)) (not (regexMatch "(^|/)\\.\\.?(/|$)" (toString $nightly.file)))) }}
+- backup.nightly.file must be the path of a file inside the app's storage folder, without / at the start, such as notes/index.json.
+{{- end }}
+{{- range $option, $_ := omit $nightly "file" "table" }}
+- backup.nightly.{{ $option }} isn't an option. Check the spelling in docs/reference/app-file.md.
+{{- end }}
+{{- end }}
+{{- if not .storage }}
+- backup.nightly needs storage, because an app without it saves nothing. Add storage, or choose backup.none.
+{{- end }}
+{{- if and (hasKey .backup "staysUp") (not (include "reason" .backup.staysUp)) }}
+- backup.staysUp must say how the app's files are copied safely while it runs, in at least 10 characters.
+{{- end }}
+{{- if and (hasKey .backup "secondCopy") (not (kindIs "bool" .backup.secondCopy)) }}
+- backup.secondCopy must be true or false.
+{{- end }}
+{{- range $option, $_ := omit .backup "nightly" "staysUp" "secondCopy" }}
+- backup.{{ $option }} isn't an option. Check the spelling in docs/reference/app-file.md.
 {{- end }}
 {{- end }}
 

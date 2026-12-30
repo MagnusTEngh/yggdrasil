@@ -5,6 +5,7 @@ resources:
   - find-apps.yaml
   - run-apps.yaml
   - app-job.yaml
+  - backup-access.yaml
   - log-access.yaml
   - refuse-unsafe.yaml
   - keep-apart.yaml

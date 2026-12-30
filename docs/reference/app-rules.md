@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access) and storage. The sandbox, databases and backups aren't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access), storage and the nightly [backup](backups.md) of files. The sandbox and databases aren't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 

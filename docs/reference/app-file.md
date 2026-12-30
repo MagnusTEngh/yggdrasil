@@ -121,15 +121,24 @@ backup:
 ```yaml
 backup:
   nightly:
-    table: recipes                # or file: notes/index.json
+    file: notes/index.json
 ```
 
-`nightly` isn't built yet, so only `none` works for now. With `nightly`, name one thing the weekly restore check looks for: a database `table` that must have at least one row, or a `file` that must exist.
+With `nightly`, all the app's [storage](#storage) is backed up, so the app needs some. Name one thing the weekly restore check looks for: a `file` that must exist. Write its path inside the storage folder, so `/app/data/notes/index.json` in the folder `/app/data` is `notes/index.json`. For an app with a database it will be a `table` that must have at least one row, but that isn't built yet. Neither is the weekly check itself.
+
+The platform admin adds the app's backup password to the admin repo. Until then, its backups fail.
 
 Two extras go beside `nightly`:
 
-- `staysUp`: the app isn't stopped during the backup. Write how it is copied safely.
-- `secondCopy: true`: a second copy outside the cluster.
+- `staysUp`: the app isn't stopped during the backup. Write how its files are copied safely while it runs, such as `Its files never change`.
+- `secondCopy: true`: a second copy in another store. The platform admin sets that store up first.
+
+```yaml
+backup:
+  nightly:
+    file: notes/index.json
+  secondCopy: true
+```
 
 [Backups](backups.md) explains the choices.
 

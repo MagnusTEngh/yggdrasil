@@ -8,7 +8,7 @@ when: an app instance is no longer wanted, or files, a database or a backup were
 Removing an app instance's folder stops the app but keeps its files and database for 30 days. A mistaken merge can therefore be undone without losing data. Deleting the files and database, and later the backups, are separate steps that only the platform admin can do.
 
 !!! warning "Only tried on the test cluster so far"
-    Databases and backups aren't built yet. Their commands will be added when they are.
+    Databases aren't built yet, and there is no real backup store. Their commands will be added when they are.
 
 ## Stop the app
 

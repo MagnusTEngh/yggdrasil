@@ -85,6 +85,9 @@ class Finds(unittest.TestCase):
         self.assert_finds(podinfo, "tests/cluster/apps/hello-world/app.yaml")
         self.assert_finds(podinfo, "tests/cluster/apps/hello-again/app.yaml")
         self.assert_finds(podinfo, "tests/cluster/sample/app/sample.yaml")
+        backup = "infrastructure/apps/chart/templates/backup.yaml"
+        self.assert_finds("docker.io/restic/restic", backup)
+        self.assert_finds("ghcr.io/fluxcd/flux-cli", backup)
         # The example must stay the same as the test cluster's app
         self.assert_finds(podinfo, "docs/reference/app-file.md")
 
