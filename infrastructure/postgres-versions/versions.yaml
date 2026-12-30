@@ -8,6 +8,9 @@ apiVersion: postgresql.cnpg.io/v1
 kind: ClusterImageCatalog
 metadata:
   name: postgres
+  annotations:
+    # Without this list, the operator stops looking after every database
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   images:
     - major: 17

@@ -227,7 +227,7 @@ def label(item: dict) -> str:
 
 
 # A value is shown only under these names, where it can't be a secret
-SHOWN = {"cpu", "ephemeral-storage", "image", "imageName", "memory", "replicas", "size", "storage", "version"}
+SHOWN = {"cpu", "ephemeral-storage", "image", "memory", "replicas", "size", "storage", "version"}
 HIDDEN = {"annotations", "args", "command", "data", "env", "labels", "stringData", "values"}
 MOST_FIELDS = 8
 QUANTITY = r"([+-]?[0-9.]+(?:[eE][+-]?[0-9]+)?)([a-zA-Z]{0,2})"
@@ -278,10 +278,8 @@ def may_show(name: str, value: object) -> bool:
     """Whether a value looks like what its name says, and not like something that holds a password."""
     if value is None:
         return True
-    image = r"[\w.-]+(:\d+)?(/[\w.-]+)*(:[\w.-]+)?(@sha256:[0-9a-f]{64})?"
     pattern = {
-        "image": image,
-        "imageName": image,
+        "image": r"[\w.-]+(:\d+)?(/[\w.-]+)*(:[\w.-]+)?(@sha256:[0-9a-f]{64})?",
         "version": r"v?\d+(\.\d+)*([-+][\w.+-]{1,20})?",
     }.get(name, QUANTITY)
     return isinstance(value, (str, int, float)) and re.fullmatch(pattern, str(value)) is not None

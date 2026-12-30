@@ -343,13 +343,14 @@ finish_step
 # As when their jobs disappear from the admin repo by mistake. Flux makes the jobs
 # again in the next step.
 start_step "Remove the platform's jobs"
-kubectl -n flux-system delete kustomization storage databases --timeout=2m
+kubectl -n flux-system delete kustomization storage postgres-versions databases --timeout=2m
 for removed in storageclass/lvm "-n flux-system helmrepository/cloudnative-pg"; do
   # shellcheck disable=SC2086 # One of these is separate words
   ! kubectl get $removed 2>/dev/null || fail "Flux did not remove $removed with its job, so this step proves nothing"
 done
 for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm" \
-  namespace/databases "-n flux-system helmrelease/cloudnative-pg" "-n keeps-records cluster.postgresql.cnpg.io/database"; do
+  namespace/databases "-n flux-system helmrelease/cloudnative-pg" clusterimagecatalog/postgres \
+  "-n keeps-records cluster.postgresql.cnpg.io/database"; do
   # shellcheck disable=SC2086 # Two of these are separate words
   deleted=$(kubectl get $kept -o jsonpath='{.metadata.deletionTimestamp}') || fail "$kept is gone, and with it what apps saved"
   [ -z "$deleted" ] || fail "$kept is being deleted, and with it what apps saved"

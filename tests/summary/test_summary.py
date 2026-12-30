@@ -58,9 +58,9 @@ def pods(kind: str, name: str, resources: dict, by: str = FROM_PART, image: str 
     return item(kind, name, "storage", by, spec={**spec, "template": {"spec": {"containers": containers}}})
 
 
-def database(size: str = "2Gi", keep: dict | None = CHART_KEEPS, image: str = "postgres:17.1") -> dict:
+def database(size: str = "2Gi", keep: dict | None = CHART_KEEPS) -> dict:
     resources = {"requests": {"memory": "256Mi", "cpu": "10m"}, "limits": {"memory": "256Mi", "cpu": "1"}}
-    spec = {"instances": 1, "imageName": image, "storage": {"size": size}, "resources": resources}
+    spec = {"instances": 1, "storage": {"size": size}, "resources": resources}
     return item("Cluster", "database", "recipes", "chart/recipes/app", keep, spec=spec)
 
 
@@ -200,10 +200,6 @@ class Storage(Summary):
         text = self.summarise(self.apps, self.apps, [database("2Gi")], [database("1Gi")])
         self.assertIn("the database `recipes/database-1` (2 Gi) can't be made smaller", text)
         self.assertIn("`spec.storage.size` from 2Gi to 1Gi", text)
-
-    def test_other_postgres(self):
-        text = self.summarise(self.apps, self.apps, [database()], [database(image="postgres:17.2")])
-        self.assertIn("`spec.imageName` from postgres:17.1 to postgres:17.2", text)
 
     def test_keep_only_counts_for_the_job_that_reads_it(self):
         old = claim(keep=CHART_KEEPS, namespace="storage", by=FROM_PART)

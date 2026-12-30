@@ -98,7 +98,7 @@ The chart asks for a database with a `Cluster`, a kind that comes with the opera
 - **Operator:** it also starts a part of its own image inside every database. An update of the operator therefore restarts them all.
 - **On a new cluster:** an app with a database fails until the operator is installed. Flux tries again every minute.
 - **If the operator stops:** databases keep running. An app with a database gets no updates of its app file until the operator is back, because it has to approve every change to a `Cluster`.
-- **If its job disappears:** the operator, its kinds and all databases stay.
+- **If its jobs disappear:** the operator, its kinds, the version list and all databases stay.
 
 ## What an app's Flux job can reach
 
