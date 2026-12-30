@@ -38,8 +38,8 @@ def item(kind: str, name: str, namespace: str | None = None, by: str = "", keep:
     return {"apiVersion": groups.get(kind, "apps/v1"), "kind": kind, "metadata": metadata, **content}
 
 
-def job(path: str) -> dict:
-    return item("Kustomization", "part", "flux-system", spec={"path": path})
+def job(path: str, **others) -> dict:
+    return item("Kustomization", "part", "flux-system", spec={"path": path, "prune": True, **others})
 
 
 PART = [job("./infrastructure/storage")]
@@ -98,6 +98,20 @@ class Apps(Summary):
         self.assertIn("| `memory` | 128Mi | 1Gi |", text)
         self.assertIn("| `storage` | Nothing is saved (default) | /data: 5Gi |", text)
         self.assertNotIn("`port`", text)
+
+    def test_option_without_a_value_is_left_out(self):
+        empty = APP | dict.fromkeys(("storage", "settings", "secrets", "internet", "user", "sharedMemory"))
+        text = self.summarise({}, {"recipes": empty})
+        self.assertIn("| `storage` | Nothing is saved (default) |", text)
+        self.assertNotIn("### ", self.summarise({"recipes": APP}, {"recipes": empty}))
+
+    def test_what_is_not_built_yet(self):
+        path = "infrastructure/apps/chart/templates/_problems.tpl"
+        repo = self.repo("after", {"recipes": APP}, [], {})
+        (repo / path).parent.mkdir(parents=True)
+        (repo / path).write_text((ROOT / path).read_text())
+        text = summary.summarise(self.repo("before", {}, [], {}), repo)
+        self.assertIn("Not built yet, so no app gets it: `database`, `login`, `statistics`", text)
 
     def test_removed_app(self):
         text = self.summarise({"recipes": APP, "stays": APP}, {"stays": APP})
@@ -183,6 +197,25 @@ class Storage(Summary):
         self.assertNotIn(DELETED, self.summarise({}, {}, old, PART))
         self.assertIn(DELETED, self.summarise({}, {}, old, [*PART, chart]))
 
+    def test_job_inside_a_platform_part(self):
+        inner = item("Kustomization", "inner", "flux-system", FROM_PART, spec={"path": "./more/thing", "prune": True})
+        old = claim(keep=None, namespace="storage", by="job/flux-system/inner")
+        self.assertIn(DELETED, self.summarise({}, {}, [*PART, inner, old], [*PART, inner]))
+
+    def test_job_that_never_removes_anything(self):
+        never = [job("./infrastructure/storage", prune=False)]
+        old = claim(keep=None, namespace="storage", by=FROM_PART)
+        self.assertNotIn(DELETED, self.summarise({}, {}, [*never, old], never))
+
+    def test_storage_that_another_chart_takes_over(self):
+        def installed_by(name, keep):
+            chart = item("HelmRelease", name, "storage", FROM_PART)
+            return [*PART, chart, claim(keep=keep, namespace="storage", by=f"chart/storage/{name}")]
+
+        text = self.summarise({}, {}, installed_by("old", None), installed_by("new", None))
+        self.assertIn(DELETED, text)
+        self.assertNotIn(DELETED, self.summarise({}, {}, installed_by("old", CHART_KEEPS), installed_by("new", None)))
+
     def test_kind_that_storage_depends_on(self):
         old = item("CustomResourceDefinition", "volumes.example.com", by=FROM_PART)
         text = self.summarise({}, {}, [*PART, old], PART)
@@ -247,6 +280,7 @@ class Platform(Summary):
                 item("Secret", "a", "storage", FROM_PART, stringData={"password": value, value: "x"}),
                 item("ConfigMap", "b", "storage", FROM_PART, data={"image": value}),
                 pods("Deployment", "c", {}, strategy=value),
+                item("Bucket", "e", "storage", FROM_PART, spec=dict.fromkeys(("storage", "image", "version"), f"s3://a:{value}@b")),
                 item("HelmRelease", "d", "storage", FROM_PART, spec={"values": {"image": value}}),
             ]
 
@@ -314,6 +348,20 @@ class Room(Summary):
         self.assertIn("| Taken before | 0 Gi | 0 cores | 0 Gi |", text)
         self.assertIn("| Taken after | 2 Gi | 2 cores | 79 Gi |", text)
         self.assertIn("| **Left** | **14 Gi** | **2 cores** | **300.6 Gi** |", text)
+
+    def test_storage_that_is_kept_is_still_taken(self):
+        text = self.summarise({"recipes": APP}, {}, [claim()], [])
+        self.assertIn("| Taken after | 0 Gi | 0 cores | 5 Gi |", text)
+
+    def test_containers_that_start_first(self):
+        def container(size, **others):
+            return {"name": size, "resources": {"requests": {"memory": size}}, **others}
+
+        first = [container("1Gi", restartPolicy="Always"), container("3Gi")]
+        pod = pods("Deployment", "a", {"requests": {"memory": "1Gi"}})
+        pod["spec"]["template"]["spec"]["initContainers"] = first
+        # The first keeps running, beside the second and then beside the app
+        self.assertIn("| Taken after | 4 Gi |", self.room([pod]))
 
     def test_too_little_left(self):
         text = self.room([claim("400Gi", namespace="storage", by=FROM_PART)], {"nodes/box.yaml": MACHINE})

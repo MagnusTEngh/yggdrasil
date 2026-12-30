@@ -18,13 +18,13 @@ Every pull request gets a summary of what it would change in the real cluster, a
 | **Apps** | Each new, changed or removed app. A new app is listed with every option, and `(default)` after what its app file leaves out. |
 | **Platform** | Each file that is added, changed or removed in a platform part, with the settings that differ. |
 | **Storage** | Files that are kept but no longer used, a size the cluster will refuse, and anything that loses its protection against deletion. |
-| **Memory, CPU and storage** | What is taken before and after, and what is left on the machines that are always on. |
+| **Memory, CPU and storage** | What is taken before and after, and what is left on the always-on nodes. |
 
 Numbers under **Left** below 0 have a ⚠️. Too little memory or storage means that an app can't start.
 
 ## How storage is judged
 
-Storage counts as deleted if Flux would remove a volume, a space (namespace) or a kind of file that storage depends on, and nothing marks it to stay. These marks count, each only for what installs the file:
+Storage counts as deleted if Flux would remove a volume, a space (namespace) or a kind of file that storage depends on, and nothing marks it to stay. It also counts if another chart or job takes the storage over, because the old one can still delete it. These marks count, each only for what installs the file:
 
 | Installed by | Mark |
 | --- | --- |
@@ -40,6 +40,6 @@ When a platform part brings a new kind that holds data, such as a database, add 
 - **The test cluster.** Its apps, sample and fake admin repo don't exist on the real cluster.
 - **The admin repo.** The summary can't see it. If the admin repo stops installing a platform part, that isn't shown.
 - **Machine files and Talos settings.** Flux doesn't install them.
-- **Memory that nobody reserves.** Talos, Kubernetes, Cilium, Flux and some platform parts use memory that isn't counted. Storage that is kept from removed apps isn't counted either.
+- **Memory that nobody reserves.** Talos, Kubernetes, Cilium, Flux and some platform parts use memory that isn't counted. Without any apps, a test cluster took [about 6 GB](https://github.com/MagnusTEngh/yggdrasil/issues/15) in a test. Storage that is kept from apps removed earlier isn't counted either.
 
 Until the first [machine file](machine-file.md) is added, it shows only what is taken, not what is left.

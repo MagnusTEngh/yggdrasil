@@ -45,7 +45,16 @@ def code(text: object) -> str:
 
 
 def read_apps(repo: Path) -> dict[str, dict]:
-    return {path.parent.name: yaml.safe_load(path.read_text()) for path in sorted(repo.glob("apps/*/app.yaml"))}
+    """Every app file, without options that have no value, because those get the default too."""
+    apps = {path.parent.name: yaml.safe_load(path.read_text()) for path in repo.glob("apps/*/app.yaml")}
+    return {name: {key: value for key, value in app.items() if value is not None} for name, app in apps.items()}
+
+
+def not_built(repo: Path) -> list[str]:
+    """The options that the rules for app files refuse for now."""
+    rules = repo / "infrastructure/apps/chart/templates/_problems.tpl"
+    found = re.search(r"\$notBuilt := list (.*)", rules.read_text()) if rules.is_file() else None
+    return re.findall(r'"(\w+)"', found[1]) if found else []
 
 
 def describe(option: str, app: dict) -> str:
@@ -161,8 +170,9 @@ class Rendered:
         if installer is None:
             return None
         if installer["kind"] == "Kustomization":
-            path = Path(installer["spec"].get("path", "")).parts
-            return ("Platform part", path[1]) if path[:1] == ("infrastructure",) and len(path) > 1 else None
+            path = Path(installer["spec"].get("path", "").lstrip("/")).parts
+            if path[:1] == ("infrastructure",) and len(path) > 1:
+                return "Platform part", path[1]
         return self.part(installer)
 
     def stays(self, item: dict, after: "Rendered") -> bool:
@@ -173,11 +183,22 @@ class Rendered:
             finders = [other for other in after.all.values() if other["kind"] == "ArtifactGenerator"]
             return all(finder["spec"].get("managedNamespaces", {}).get("prune") is False for finder in finders)
         installer, marked = self.installer(item)
-        if marked:
+        if marked or (installer and installer["kind"] == "Kustomization" and not installer["spec"].get("prune")):
             return True
         # Flux leaves alone what a chart installed as long as the chart itself stays
         gone = installer is not None and identity(installer) not in after.all
         return gone and self.stays(installer, after)
+
+    def taken_over(self, item: dict, after: "Rendered") -> bool:
+        """Whether something else installs a file now. What installed it before can still delete it."""
+        installer, _ = self.installer(item)
+        now, _ = after.installer(after.all[identity(item)])
+        # The Flux jobs that the fake admin repo makes say nothing about the real one
+        return bool(installer and now and self.part(installer)) and identity(installer) != identity(now)
+
+    def would_delete(self, item: dict, after: "Rendered") -> bool:
+        gone = identity(item) not in after.all or self.taken_over(item, after)
+        return gone and not self.stays(item, after)
 
     def space_stays(self, item: dict, after: "Rendered") -> bool:
         where = "", "Namespace", "", item["metadata"].get("namespace", "")
@@ -199,6 +220,7 @@ def label(item: dict) -> str:
 SHOWN = {"cpu", "ephemeral-storage", "image", "memory", "replicas", "storage", "version"}
 HIDDEN = {"annotations", "args", "command", "data", "env", "labels", "stringData", "values"}
 MOST_FIELDS = 8
+QUANTITY = r"([0-9.]+(?:[eE][0-9]+)?)([a-zA-Z]{0,2})"
 
 
 def named(value: list) -> dict:
@@ -234,12 +256,23 @@ def changed_fields(old: dict, new: dict) -> list[str]:
         if old["kind"] == "ResourceSet" and path[:2] == ("spec", "inputs"):
             continue
         field = code(".".join(path))
-        simple = all(isinstance(value, (str, int, float, type(None))) for value in (before, after))
-        if path[-1] in SHOWN and simple and not HIDDEN.intersection(path):
-            nothing = "nothing"
-            field += f" from {plain(before or nothing)} to {plain(after or nothing)}"
+        shown = path[-1] in SHOWN and not HIDDEN.intersection(path)
+        if shown and all(may_show(path[-1], value) for value in (before, after)):
+            texts = ["nothing" if value is None else plain(value) for value in (before, after)]
+            field += f" from {texts[0]} to {texts[1]}"
         fields.append(field)
     return fields
+
+
+def may_show(name: str, value: object) -> bool:
+    """Whether a value looks like what its name says, and not like something that holds a password."""
+    if value is None:
+        return True
+    pattern = {
+        "image": r"[\w.-]+(:\d+)?(/[\w.-]+)*(:[\w.-]+)?(@sha256:[0-9a-f]{64})?",
+        "version": r"v?\d+(\.\d+)*([-+][\w.+-]{1,20})?",
+    }.get(name, QUANTITY)
+    return isinstance(value, (str, int, float)) and re.fullmatch(pattern, str(value)) is not None
 
 
 def file_changes(before: Rendered, after: Rendered) -> dict[tuple[str, str], list[str]]:
@@ -291,13 +324,15 @@ def claim_size(spec: dict) -> float:
     return quantity(spec["resources"]["requests"]["storage"])
 
 
-def claim_stays(claim: Claim, before: Rendered, after: Rendered) -> bool:
-    if claim.item["kind"] == "StatefulSet" and before.space_stays(claim.item, after):
-        # https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
-        new = after.items.get(identity(claim.item), claim.item)
-        moment = "whenScaled" if identity(claim.item) in after.items else "whenDeleted"
-        return new["spec"].get("persistentVolumeClaimRetentionPolicy", {}).get(moment, "Retain") == "Retain"
-    return before.stays(claim.item, after)
+def claim_deleted(where: tuple[str, str], claim: Claim, before: Rendered, after: Rendered) -> bool:
+    if claim.item["kind"] != "StatefulSet" or not before.space_stays(claim.item, after):
+        return before.would_delete(claim.item, after)
+    if where in claims(after):
+        return False
+    # https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+    new = after.items.get(identity(claim.item))
+    policy = (new or claim.item)["spec"].get("persistentVolumeClaimRetentionPolicy", {})
+    return policy.get("whenScaled" if new else "whenDeleted", "Retain") != "Retain"
 
 
 def storage_section(before: Rendered, after: Rendered) -> tuple[list[str], list[str]]:
@@ -305,8 +340,8 @@ def storage_section(before: Rendered, after: Rendered) -> tuple[list[str], list[
     deleted, notes = [], []
     # Deleting one of these deletes storage too. Add a kind here when a platform
     # part brings one that holds data, such as a database.
-    for where, item in before.items.items():
-        if where in after.items or before.stays(item, after):
+    for item in before.items.values():
+        if not before.would_delete(item, after):
             continue
         name = item["metadata"]["name"]
         if item["kind"] == "Namespace":
@@ -319,7 +354,7 @@ def storage_section(before: Rendered, after: Rendered) -> tuple[list[str], list[
     for (space, name), claim in sorted(old_claims.items()):
         title = f"{code(f'{space}/{name}')} ({amount(claim.size, 'Gi')})"
         new = new_claims.get((space, name))
-        if new is None and not claim_stays(claim, before, after):
+        if claim_deleted((space, name), claim, before, after):
             deleted.append(f"- {title}")
         elif new is None:
             notes.append(f"- {title} is no longer used. It stays until the platform admin deletes it by hand.")
@@ -354,9 +389,10 @@ class Room(NamedTuple):
 
 def quantity(text: object) -> float:
     """Reads an amount as Kubernetes writes it, such as 500m, 1Gi or 2."""
-    number, unit = re.fullmatch(r"([0-9.]+(?:[eE][0-9]+)?)([a-zA-Z]*)", str(text)).groups()
-    powers = {"": 1, "m": 1e-3, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}
-    powers |= {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40}
+    number, unit = re.fullmatch(QUANTITY, str(text)).groups()
+    powers = {"n": 1e-9, "u": 1e-6, "m": 1e-3, "": 1, "k": 1e3}
+    for power, letter in enumerate("KMGTPE", start=1):
+        powers |= {letter: 1000**power, f"{letter}i": 1024**power}
     return float(number) * powers[unit]
 
 
@@ -389,8 +425,15 @@ def needs(pod: dict, resource: str, kind: str) -> float:
         found = (resources.get(kind) or {}).get(resource, (resources.get("limits") or {}).get(resource, 0))
         return quantity(found)
 
-    first = max(map(of, pod.get("initContainers") or []), default=0)
-    return max(first, sum(map(of, pod["containers"])))
+    # https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#resource-sharing-within-containers
+    running = most = 0
+    for container in pod.get("initContainers") or []:
+        if container.get("restartPolicy") == "Always":
+            running += of(container)
+            most = max(most, running)
+        else:
+            most = max(most, running + of(container))
+    return max(most, running + sum(map(of, pod["containers"])))
 
 
 def room_on_machines(repo: Path) -> tuple[Room, int] | None:
@@ -422,6 +465,10 @@ def room_section(before: Rendered, after: Rendered, repo: Path) -> list[str]:
         return f"| {name} | {' | '.join(cells)} |"
 
     old, new = taken(before, count), taken(after, count)
+    # What stays without being used still fills the disk
+    old_claims, new_claims = claims(before), claims(after)
+    kept = [c.size for at, c in old_claims.items() if at not in new_claims and not claim_deleted(at, c, before, after)]
+    new = new._replace(storage=new.storage + sum(kept))
     rows = [row("Taken before", old), row("Taken after", new)]
     if machine:
         left = Room(*(has - uses for has, uses in zip(machine, new)))
@@ -434,7 +481,7 @@ def room_section(before: Rendered, after: Rendered, repo: Path) -> list[str]:
         *lines,
         "Memory and storage are reserved. CPU is shared, so with less than 0 left, apps only slow each other down "
         "when all are busy. Not counted: Talos, Kubernetes, Cilium and Flux themselves, platform parts that reserve "
-        "no memory, and storage kept from removed apps.",
+        "no memory, and storage kept from apps that were removed earlier.",
         "",
     ]
 
@@ -460,6 +507,8 @@ def summarise(before: Path, after: Path) -> str:
         changed = old_apps.get(name) != new_apps.get(name)
         if changed:
             apps += app_section(name, old_apps.get(name), new_apps.get(name))
+            if name not in old_apps and (missing := not_built(after)):
+                apps += [f"Not built yet, so no app gets it: {', '.join(map(code, missing))}.", ""]
         elif files:
             apps += [f"### Changed app {code(name)}", "", "Its app file is the same, but the platform changes it.", ""]
         if files:
@@ -498,7 +547,10 @@ def render(repos: list[Path]) -> None:
     ]
     logs = [run.communicate()[0] for run in runs]
     for repo, run, log in zip(repos, runs, logs):
-        if run.returncode:
+        # Rules can be stricter now than when main was checked. Its files are then still
+        # complete, and a change that repairs them must be able to pass.
+        complete = (repo / RENDERED).is_file() and "could not render everything" not in log
+        if run.returncode and (repo == REPO or not complete):
             which = "this change" if repo == REPO else "what it is compared with"
             fail(f"could not render {which}:\n{log}")
 
