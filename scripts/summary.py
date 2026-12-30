@@ -167,7 +167,7 @@ class Rendered:
         if space in self.apps:
             return "App", space
         installer, _ = self.installer(item)
-        if installer is None:
+        if installer is None or identity(installer) == identity(item):
             return None
         if installer["kind"] == "Kustomization":
             path = Path(installer["spec"].get("path", "").lstrip("/")).parts
@@ -183,7 +183,11 @@ class Rendered:
             finders = [other for other in after.all.values() if other["kind"] == "ArtifactGenerator"]
             return all(finder["spec"].get("managedNamespaces", {}).get("prune") is False for finder in finders)
         installer, marked = self.installer(item)
-        if marked or (installer and installer["kind"] == "Kustomization" and not installer["spec"].get("prune")):
+        if marked:
+            return True
+        # Flux removes files by the newest settings of the job
+        job = after.all.get(identity(installer), installer) if installer else None
+        if job and job["kind"] == "Kustomization" and not job["spec"].get("prune"):
             return True
         # Flux leaves alone what a chart installed as long as the chart itself stays
         gone = installer is not None and identity(installer) not in after.all
@@ -220,7 +224,7 @@ def label(item: dict) -> str:
 SHOWN = {"cpu", "ephemeral-storage", "image", "memory", "replicas", "storage", "version"}
 HIDDEN = {"annotations", "args", "command", "data", "env", "labels", "stringData", "values"}
 MOST_FIELDS = 8
-QUANTITY = r"([0-9.]+(?:[eE][0-9]+)?)([a-zA-Z]{0,2})"
+QUANTITY = r"([+-]?[0-9.]+(?:[eE][+-]?[0-9]+)?)([a-zA-Z]{0,2})"
 
 
 def named(value: list) -> dict:
@@ -327,12 +331,13 @@ def claim_size(spec: dict) -> float:
 def claim_deleted(where: tuple[str, str], claim: Claim, before: Rendered, after: Rendered) -> bool:
     if claim.item["kind"] != "StatefulSet" or not before.space_stays(claim.item, after):
         return before.would_delete(claim.item, after)
-    if where in claims(after):
-        return False
     # https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
-    new = after.items.get(identity(claim.item))
-    policy = (new or claim.item)["spec"].get("persistentVolumeClaimRetentionPolicy", {})
-    return policy.get("whenScaled" if new else "whenDeleted", "Retain") != "Retain"
+    gone = before.would_delete(claim.item, after)
+    if not gone and where in claims(after):
+        return False
+    item = claim.item if gone else after.items.get(identity(claim.item), claim.item)
+    policy = item["spec"].get("persistentVolumeClaimRetentionPolicy", {})
+    return policy.get("whenDeleted" if gone else "whenScaled", "Retain") != "Retain"
 
 
 def storage_section(before: Rendered, after: Rendered) -> tuple[list[str], list[str]]:
@@ -422,8 +427,8 @@ def needs(pod: dict, resource: str, kind: str) -> float:
     def of(container: dict) -> float:
         resources = container.get("resources") or {}
         # Kubernetes reserves the limit if nothing else is written
-        found = (resources.get(kind) or {}).get(resource, (resources.get("limits") or {}).get(resource, 0))
-        return quantity(found)
+        found = (resources.get(kind) or {}).get(resource)
+        return quantity((resources.get("limits") or {}).get(resource) or 0 if found is None else found)
 
     # https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#resource-sharing-within-containers
     running = most = 0

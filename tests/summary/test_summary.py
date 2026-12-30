@@ -206,6 +206,11 @@ class Storage(Summary):
         never = [job("./infrastructure/storage", prune=False)]
         old = claim(keep=None, namespace="storage", by=FROM_PART)
         self.assertNotIn(DELETED, self.summarise({}, {}, [*never, old], never))
+        self.assertIn(DELETED, self.summarise({}, {}, [*never, old], PART))
+
+    def test_job_that_installs_itself(self):
+        itself = item("Kustomization", "flux-system", "flux-system", "job/flux-system/flux-system", spec={"path": "x"})
+        self.assertIn("Nothing that Flux installs changes", self.summarise({}, {}, [itself], [itself]))
 
     def test_storage_that_another_chart_takes_over(self):
         def installed_by(name, keep):
@@ -245,6 +250,13 @@ class Storage(Summary):
         text = self.summarise({}, {}, old("Delete"), PART)
         self.assertIn(DELETED, text)
         self.assertIn("`storage/data-db-1` (2 Gi)", text)
+        charts = []
+        for name in ("old", "new"):
+            chart = item("HelmRelease", name, "storage", FROM_PART)
+            database = old("Delete")[-1]
+            database["metadata"]["labels"] = claim(namespace="storage", by=f"chart/storage/{name}")["metadata"]["labels"]
+            charts.append([*PART, chart, database])
+        self.assertIn(DELETED, self.summarise({}, {}, *charts))
 
 
 class Platform(Summary):
@@ -362,6 +374,12 @@ class Room(Summary):
         pod["spec"]["template"]["spec"]["initContainers"] = first
         # The first keeps running, beside the second and then beside the app
         self.assertIn("| Taken after | 4 Gi |", self.room([pod]))
+
+    def test_other_ways_to_write_an_amount(self):
+        for size, shown in (("1.073741824e+09", "1 Gi"), ("+1Gi", "1 Gi"), ("1024Mi", "1 Gi"), (None, "0 Gi")):
+            with self.subTest(size):
+                pod = pods("Deployment", "a", {"requests": {"memory": size}})
+                self.assertIn(f"| Taken after | {shown} |", self.room([pod]))
 
     def test_too_little_left(self):
         text = self.room([claim("400Gi", namespace="storage", by=FROM_PART)], {"nodes/box.yaml": MACHINE})
