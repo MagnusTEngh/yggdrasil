@@ -65,7 +65,7 @@ rules:
     resources: [alerts]
     verbs: [get, list, watch]
   - apiGroups: [postgresql.cnpg.io]
-    resources: [clusterimagecatalogs, clusters]
+    resources: [clusters]
     verbs: [get, list, watch]
   - apiGroups: [source.extensions.fluxcd.io]
     resources: [artifactgenerators]

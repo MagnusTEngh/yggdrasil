@@ -94,8 +94,9 @@ Cilium looks for the kinds that describe the entrances, from the Gateway API, on
 
 The chart asks for a database with a `Cluster`, a kind that comes with the operator [CloudNativePG](https://cloudnative-pg.io/). Here it always means one Postgres, not several. The operator starts it in the app's space and makes its password.
 
-- **Versions:** `infrastructure/databases/versions.yaml` lists one image for each major version. The operator uses it for every database, and the chart uses it to refuse a version that isn't there.
+- **Versions:** `infrastructure/apps/chart/postgres-versions.yaml` lists one image for each major version. The chart uses it for every database, and refuses a version that isn't there. A database whose app was removed keeps the image it had.
 - **Operator:** it also starts a part of its own image inside every database. An update of the operator therefore restarts them all.
+- **On a new cluster:** an app with a database fails until the operator is installed. Flux tries again every minute.
 - **If the operator stops:** databases keep running. An app with a database gets no updates of its app file until the operator is back, because it has to approve every change to a `Cluster`.
 - **If its job disappears:** the operator, its kinds and all databases stay.
 

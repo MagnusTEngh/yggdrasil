@@ -102,7 +102,9 @@ class Finds(unittest.TestCase):
         self.assert_finds(
             "ghcr.io/cloudnative-pg/cloudnative-pg", "infrastructure/databases/cloudnative-pg.yaml"
         )
-        self.assert_finds("ghcr.io/cloudnative-pg/postgresql", "infrastructure/databases/versions.yaml", 2)
+        self.assert_finds(
+            "ghcr.io/cloudnative-pg/postgresql", "infrastructure/apps/chart/postgres-versions.yaml", 2
+        )
         self.assert_finds("fluxcd/flux2", "tests/cluster/admin-repo/cluster/flux-instance.yaml")
 
     def test_leaves_the_name_that_a_test_fills_in(self):
@@ -194,9 +196,9 @@ class Proposes(unittest.TestCase):
                 **{f"apps/{name}/app.yaml": APP.format(f"example/{name}") for name in apps},
                 "apps/second-instance/app.yaml": APP.format("example/minor"),
                 "infrastructure/database/database.yaml": MANIFEST.format("example/database"),
-                "infrastructure/databases/versions.yaml": MANIFEST.format("example/postgres")
-                + "    - "
-                + APP.format("example/postgres").replace(":1.0.0@", ":11.0.0@"),
+                "infrastructure/apps/chart/postgres-versions.yaml": "".join(
+                    f'"{major}": example/postgres:{major}.0.0@sha256:{OLD}\n' for major in (1, 11)
+                ),
                 "flake.nix": "".join(
                     VERSION.format(name) + CHECKSUM.format(name) for name in ("siderolabs/talos", "example/tool")
                 ),
@@ -245,7 +247,7 @@ class Proposes(unittest.TestCase):
 
     def test_each_postgres_version_stays_on_its_major_version(self):
         self.assertEqual(
-            self.updates["infrastructure/databases/versions.yaml"],
+            self.updates["infrastructure/apps/chart/postgres-versions.yaml"],
             {
                 ("1.1.0", "renovate/postgres"),
                 ("11.1.0", "renovate/postgres"),

@@ -54,12 +54,12 @@
     },
     {
       "description": "Every Postgres version gets its small updates together, so that databases restart once",
-      "matchFileNames": ["infrastructure/databases/versions.yaml"],
+      "matchFileNames": ["infrastructure/apps/chart/postgres-versions.yaml"],
       "groupName": "Postgres"
     },
     {
       "description": "Each line stays on its own major version. A new one is a new line, written by hand",
-      "matchFileNames": ["infrastructure/databases/versions.yaml"],
+      "matchFileNames": ["infrastructure/apps/chart/postgres-versions.yaml"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },
@@ -84,6 +84,15 @@
       "managerFilePatterns": ["/^(tests/cluster/)?apps/[^/]+/app\\.yaml$/", "/^docs/reference/app-file\\.md$/"],
       "matchStrings": [
         "(?:^|\\n)image: *[\"']?(?<depName>[^\\s\"'@]+):(?<currentValue>[^\\s\"'@:/]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "The image for each major version of Postgres",
+      "customType": "regex",
+      "managerFilePatterns": ["/^infrastructure/apps/chart/postgres-versions\\.yaml$/"],
+      "matchStrings": [
+        "\"\\d+\": (?<depName>[^\\s@]+):(?<currentValue>[^\\s@:/]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
     },

@@ -18,11 +18,7 @@ spec:
   instances: 1
   # Otherwise the machine can't be emptied for an upgrade
   enablePDB: false
-  imageCatalogRef:
-    apiGroup: postgresql.cnpg.io
-    kind: ClusterImageCatalog
-    name: postgres
-    major: {{ $file.database.postgres }}
+  imageName: {{ index (.Files.Get "postgres-versions.yaml" | fromYaml) (toString $file.database.postgres) }}
   storage:
     storageClass: lvm
     size: {{ $file.database.storage }}

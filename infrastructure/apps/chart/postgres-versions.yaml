@@ -1,0 +1,7 @@
+# The Postgres versions that an app file can choose from. Every database of a major
+# version runs the image behind it, so a new image restarts all of them. Before you
+# remove a line, check that no app file has it. All images need the same Debian
+# release, such as trixie, or a database can't move from one to the next.
+# https://cloudnative-pg.io/docs/1.31/postgres_upgrades
+"17": ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie@sha256:9f6f30c5471cb84b79178a22c199ab0849dab41f2a167d7b454678b376a5cc8e
+"18": ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:f438b123b736732a3632dd6475336f28f5ba6f0ae947f0a857d554b03d4d980d

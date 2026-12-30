@@ -343,8 +343,9 @@ finish_step
 # again in the next step.
 start_step "Remove the platform's jobs"
 kubectl -n flux-system delete kustomization storage databases --timeout=2m
-for removed in storageclass/lvm clusterimagecatalog/postgres; do
-  ! kubectl get "$removed" 2>/dev/null || fail "Flux did not remove $removed with its job, so this step proves nothing"
+for removed in storageclass/lvm "-n flux-system helmrepository/cloudnative-pg"; do
+  # shellcheck disable=SC2086 # One of these is separate words
+  ! kubectl get $removed 2>/dev/null || fail "Flux did not remove $removed with its job, so this step proves nothing"
 done
 for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm" \
   namespace/databases "-n flux-system helmrelease/cloudnative-pg" "-n keeps-records cluster.postgresql.cnpg.io/database"; do

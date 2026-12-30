@@ -148,8 +148,8 @@ grep -q 'Valid: [1-9]' "$output/result.txt" || fail "nothing was rendered, so no
 # --- Check the images that only the operator for databases uses ---
 
 # It starts them in the spaces of apps, where the cluster refuses an image without one
-for file in infrastructure/databases/*.yaml; do
-  ! grep -E '^[ -]+(image|tag): .' "$file" | grep -vE '@sha256:[0-9a-f]{64}$' ||
+for file in infrastructure/databases/*.yaml infrastructure/apps/chart/postgres-versions.yaml; do
+  ! grep -E '^( +(image|tag)|"[0-9]+"): .' "$file" | grep -vE '@sha256:[0-9a-f]{64}$' ||
     fail "$file: every image must end with its fingerprint, @sha256: and 64 letters and numbers."
 done
 

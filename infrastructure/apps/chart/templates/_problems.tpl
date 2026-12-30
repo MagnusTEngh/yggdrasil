@@ -139,10 +139,7 @@ per problem, or nothing.
 {{- if not (kindIs "invalid" $file.database) }}
 {{- $database = list "DB_HOST" "DB_NAME" "DB_USER" "DB_PASSWORD" }}
 {{- if kindIs "map" $file.database }}
-{{- $versions := list }}
-{{- range (.Files.Get "postgres-versions.yaml" | fromYaml).spec.images }}
-{{- $versions = append $versions (toString .major) }}
-{{- end }}
+{{- $versions := .Files.Get "postgres-versions.yaml" | fromYaml | keys | sortAlpha }}
 {{- if not (has (toString $file.database.postgres) $versions) }}
 - database.postgres must be one of {{ join ", " $versions }}.
 {{- end }}

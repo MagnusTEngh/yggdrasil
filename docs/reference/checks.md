@@ -61,7 +61,7 @@ The hook starts where the test cluster's Flux does, in the fake admin repo in `t
 | A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
 | `the app file has problems` | Fix the `app-files` hook first. |
 | `would be refused` | The cluster would refuse this file. The message says what to change, and [Rules for Apps](app-rules.md#what-is-refused) lists the rules. A new platform part that needs more than an app may have can be left out of the rules, see [Architecture](../explanation/architecture.md#what-keeps-apps-apart). |
-| `every image must end with its fingerprint` | Add `@sha256:…` to the image named in `infrastructure/databases/`. `crane digest <image>` shows it. |
+| `every image must end with its fingerprint` | Add `@sha256:…` to the image in the file that the message names. `crane digest <image>` shows it. |
 | `could not render everything` | Read the lines above it. Usually a file isn't valid YAML, or a Helm chart or its version doesn't exist. |
 
 To write a `$` that Flux must leave alone, write `$${name}`.

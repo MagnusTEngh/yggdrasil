@@ -21,7 +21,6 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 PLATFORM_PARTS = REPO / "infrastructure"
 CHART = PLATFORM_PARTS / "apps" / "chart"
-POSTGRES_VERSIONS = PLATFORM_PARTS / "databases" / "versions.yaml"
 # The test cluster's apps follow the same rules
 TEST_APPS = REPO / "tests" / "cluster" / "apps"
 APP_FOLDERS = [REPO / "apps", TEST_APPS]
@@ -73,9 +72,7 @@ def rule_problems(path: Path) -> list[str]:
     with tempfile.TemporaryDirectory() as folder:
         chart = Path(folder) / "chart"
         shutil.copytree(CHART, chart)
-        # As infrastructure/apps/find-apps.yaml does
         shutil.copyfile(path, chart / "app.yaml")
-        shutil.copyfile(POSTGRES_VERSIONS, chart / "postgres-versions.yaml")
         result = subprocess.run(
             ["helm", "template", "app", chart, "--set", "domain=example.com"],
             capture_output=True,
