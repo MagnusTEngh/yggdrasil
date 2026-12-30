@@ -375,6 +375,25 @@ access_case "an admin tool on the shared entrance" 'error: 404' \
   allowed opens_page platform flux.admin admin \
   refused opens_page platform flux.admin shared
 
+# Everyone's logs are behind these, and neither has a login
+for page in metrics logs; do
+  access_case "the platform admin's $page on the shared entrance" 'error: 404' \
+    allowed opens_page platform "$page.admin" admin \
+    refused opens_page platform "$page.admin" shared
+done
+
+access_case "everyone's logs for an app" 'timed out' \
+  allowed connects platform logs.monitoring 9428 \
+  refused connects whole-internet logs.monitoring 9428
+
+access_case "everyone's measurements for an app" 'timed out' \
+  allowed connects platform metrics.monitoring 8428 \
+  refused connects whole-internet metrics.monitoring 8428
+
+access_case "everyone's logs for a debugging agent" 'cannot get resource "services/proxy"' \
+  allowed as_admin get --raw /api/v1/namespaces/monitoring/services/logs:http/proxy/ \
+  refused as_agent get --raw /api/v1/namespaces/monitoring/services/logs:http/proxy/
+
 access_case "the shared entrance for the admin's tools" 'NotAllowedByListeners' \
   allowed joins_entrance hello-world shared \
   refused joins_entrance flux-system shared

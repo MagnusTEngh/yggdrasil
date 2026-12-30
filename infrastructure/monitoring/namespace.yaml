@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    # Two parts read the machine's own files: its logs, and how full its disk is
+    pod-security.kubernetes.io/enforce: privileged
+---
+# Lets debugging agents read the logs of this platform part. Those must never hold
+# a line of an app's log, which is why logs.yaml sets loggerLevel.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: debugging-agents
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: debugging-agents-read-logs
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: debugging-agents

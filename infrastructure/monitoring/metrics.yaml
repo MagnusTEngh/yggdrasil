@@ -1,0 +1,233 @@
+# Collects measurements of the machine and every app, and keeps them for 90 days.
+# What is measured: docs/reference/monitoring.md
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: victoriametrics
+  namespace: flux-system
+spec:
+  interval: 24h
+  url: https://victoriametrics.github.io/helm-charts/
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: prometheus-community
+  namespace: flux-system
+spec:
+  interval: 24h
+  url: https://prometheus-community.github.io/helm-charts
+---
+# https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metrics
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: metrics
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: victoria-metrics-single
+      version: 0.54.0
+      sourceRef:
+        kind: HelmRepository
+        name: victoriametrics
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    server:
+      fullnameOverride: metrics
+      retentionPeriod: 90d
+      service:
+        # The chart's own default has no address, which the entrance can't lead to
+        clusterIP: ""
+      persistentVolume:
+        storageClassName: lvm
+        size: 10Gi
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      # It fits its caches to the limit by itself
+      resources:
+        requests:
+          cpu: 50m
+          memory: 768Mi
+        limits:
+          memory: 768Mi
+      scrape:
+        enabled: true
+        # https://docs.victoriametrics.com/victoriametrics/sd_configs/#kubernetes_sd_configs
+        config:
+          global:
+            scrape_interval: 30s
+          scrape_configs:
+            # CPU and memory of every container, from Kubernetes on the machine
+            - job_name: containers
+              scheme: https
+              metrics_path: /metrics/cadvisor
+              bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+              tls_config:
+                # The machine signs its certificate itself
+                insecure_skip_verify: true
+              kubernetes_sd_configs: &machines
+                - role: node
+              relabel_configs: &machine-name
+                - source_labels: [__meta_kubernetes_node_name]
+                  target_label: node
+              metric_relabel_configs:
+                - source_labels: [__name__]
+                  regex: container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|oom_events_total)
+                  action: keep
+                # Totals of groups that aren't containers would count everything twice
+                - source_labels: [container]
+                  regex: .+
+                  action: keep
+            # How full each app's storage is
+            - job_name: volumes
+              scheme: https
+              bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+              tls_config:
+                insecure_skip_verify: true
+              kubernetes_sd_configs: *machines
+              relabel_configs: *machine-name
+              metric_relabel_configs:
+                - source_labels: [__name__]
+                  regex: kubelet_volume_stats_.+
+                  action: keep
+            # The machine, what Kubernetes knows about each app, and the disk space
+            # that storage/ gives to apps
+            - job_name: services
+              kubernetes_sd_configs:
+                - role: endpointslice
+                  namespaces:
+                    names: [monitoring, storage]
+              # Otherwise the namespace of an app would be renamed
+              honor_labels: true
+              relabel_configs:
+                - source_labels:
+                    - __meta_kubernetes_namespace
+                    - __meta_kubernetes_service_name
+                    - __meta_kubernetes_endpointslice_port_name
+                  regex: monitoring;(machine-metrics;metrics|app-metrics;http)|storage;.+-node-service;metrics
+                  action: keep
+                - source_labels: [__meta_kubernetes_service_name]
+                  target_label: job
+                - source_labels: [__meta_kubernetes_pod_node_name]
+                  target_label: node
+                # Otherwise it is the pod's address, and every new pod starts a new line
+                - source_labels: [__meta_kubernetes_pod_node_name]
+                  target_label: instance
+---
+# Uptime, CPU, memory and disk of the machine
+# https://github.com/prometheus/node_exporter
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: machine-metrics
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: machine-metrics
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: prometheus-node-exporter
+      version: 6.0.1
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    fullnameOverride: machine-metrics
+    # Otherwise it opens a port on the machine, for the whole home network
+    hostNetwork: false
+    hostPID: false
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 64Mi
+---
+# Whether each app is up, and its restarts
+# https://github.com/kubernetes/kube-state-metrics
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: app-metrics
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: app-metrics
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: kube-state-metrics
+      version: 9.2.0
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    fullnameOverride: app-metrics
+    # It may read only these, so no Secrets or ConfigMaps
+    collectors:
+      - cronjobs
+      - daemonsets
+      - deployments
+      - jobs
+      - namespaces
+      - nodes
+      - persistentvolumeclaims
+      - pods
+      - statefulsets
+    resources:
+      requests:
+        cpu: 10m
+        memory: 128Mi
+      limits:
+        memory: 128Mi
