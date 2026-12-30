@@ -39,6 +39,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 | `llms-txt` | `docs/llms.txt` matches the pages in `docs/`. | The hook has already updated the file, so commit it. If a page has no `what` or `when`, add them. |
 | `node-table` | Every [machine file](machine-file.md) is valid and has no addresses, and the [node table](nodes.md) matches them. | If it names a file, fix that. Otherwise the hook has already updated the table, so commit it. |
 | `node-tests` | The command that makes Talos settings still works. | Read the name of the failed test. Try it with `nix develop -c tests/nodes/test_nodes.py`. |
+| `upgrade-tests` | The [upgrade script](upgrade-script.md) still refuses what it should. | Read the name of the failed test. Try it with `nix develop -c tests/upgrade/test_upgrade.py`. |
 | `gitleaks` | No password, key or token was found in any commit. | See [A secret was found](#a-secret-was-found). |
 | `app-files` | Every [app file](app-file.md) follows the rules, and its folder has a valid name. | Each line says what is wrong and what to write. If a fingerprint is missing, it shows the full `image` line to paste in. Try it with `nix develop -c scripts/app-files.py`. |
 | `renovate` | [Renovate](updates.md) finds every version in this repo, and only the right updates merge by themselves. | Read the name of the failed test. If a version isn't found, look at its [comment](../how-to/development.md#renovate). Try it with `nix develop -c tests/renovate/test_renovate.py`. |
