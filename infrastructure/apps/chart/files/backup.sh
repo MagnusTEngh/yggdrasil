@@ -7,7 +7,7 @@
 #
 # Both start in the folder that holds files/, with the app's files, and work/.
 # The RESTIC_, SECOND_ and PING_ values come from the app's secret "backup", which
-# docs/reference/backups.md describes. tests/backup/test_backup.py tests it all.
+# docs/how-to/set-up-an-app-backup.md describes. tests/backup/test_backup.py tests it all.
 # https://restic.readthedocs.io/en/stable/075_scripting.html
 set -eu
 

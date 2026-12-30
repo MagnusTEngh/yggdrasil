@@ -27,7 +27,7 @@ The app stops at night while its files are copied, so that its files and databas
 2. The app stops, its files are copied, and it starts again. An app that was already stopped stays stopped.
 3. Old backups are removed, the second copy is made, and the platform admin's monitoring is told that it worked.
 
-If something fails, the app starts again and the backup is tried once more. Each try gets at most 50 minutes, so that everything is done by 03:00 UTC, when [app updates](updates.md) start to merge. If the machine loses power, the app is started when it is back, and the backup is tried again, even if that is after 03:00.
+If something fails, the app starts again and the backup is tried once more. Each try gets at most 50 minutes, so that everything is done by 03:00 UTC, when [app updates](updates.md) start to merge. If the machine loses power, the app is started when it is back, and the backup is tried again, even if that is after 03:00. If that try is cut off too, the app stays stopped until the next night or until the platform admin starts it.
 
 ## How long backups are kept
 

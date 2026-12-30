@@ -344,13 +344,13 @@ kubectl -n saves-files rollout status deployment/app --timeout=2m
 finish_step
 
 start_step "Look into the backup stores"
-[ "$(in_store saves-files dump latest /backup/files/data/note)" = "keep me" ] || fail "the backup of saves-files has other files"
+[ "$(in_store saves-files dump latest /files/data/note)" = "keep me" ] || fail "the backup of saves-files has other files"
 ! grep -rq "keep me" "$work/store" "$work/second-store" || fail "the backup of saves-files is not encrypted"
 ! result=$(password=fake-value-for-backup-of-hello-again in_store saves-files snapshots 2>&1) ||
   fail "the password of hello-again opens the backup of saves-files"
 [[ $result == *"wrong password"* ]] || fail "the backup of saves-files did not open for another reason: $result"
 note=$(RESTIC_PASSWORD=fake-value-for-second-copy-of-saves-files restic --no-cache \
-  --repo "rest:http://$HOST:$SECOND_STORE_PORT/saves-files" dump latest /backup/files/data/note)
+  --repo "rest:http://$HOST:$SECOND_STORE_PORT/saves-files" dump latest /files/data/note)
 [ "$note" = "keep me" ] || fail "the second copy of saves-files has other files"
 finish_step
 
@@ -373,6 +373,7 @@ start_step "Start an app after a power cut"
 # As a backup leaves it when the machine loses power, with a store that doesn't answer
 kubectl -n saves-files patch deployment app -p \
   '{"metadata":{"annotations":{"yggdrasil/stopped-for-backup":"true"}},"spec":{"replicas":0}}'
+kubectl -n saves-files wait pod -l app=saves-files --field-selector status.phase=Running --for=delete --timeout=1m
 kill -STOP "$store"
 start_backup saves-files after-power-cut
 kubectl -n saves-files wait deployment/app --for=jsonpath='{.status.readyReplicas}'=1 --timeout=3m ||
@@ -396,7 +397,7 @@ start_step "Back up an app that stays up"
 generation=$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')
 start_backup hello-again first
 finish_backup hello-again first Complete
-[ "$(in_store hello-again dump latest /backup/files/data/note)" = saved ] || fail "the backup of hello-again has other files"
+[ "$(in_store hello-again dump latest /files/data/note)" = saved ] || fail "the backup of hello-again has other files"
 [ "$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')" = "$generation" ] ||
   fail "the backup stopped hello-again, which should stay up"
 [ ! -e "$work/second-store/hello-again" ] || fail "hello-again got a second copy without asking for one"
