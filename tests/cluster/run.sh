@@ -386,7 +386,10 @@ finish_step
 start_step "Fail a backup"
 before=$(pings saves-files)
 in_app saves-files 'touch /data/closed && chmod 0 /data/closed'
-start_backup saves-files failing
+# With one try, because Kubernetes makes the file readable when the app starts again,
+# so the second one would work
+kubectl -n saves-files create job failing --from=cronjob/backup --dry-run=client -o json |
+  jq '.spec.backoffLimit = 0' | kubectl apply -f -
 finish_backup saves-files failing Failed
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 [ "$(pings saves-files)" = "$before" ] || fail "a failed backup of saves-files pinged"
