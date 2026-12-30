@@ -27,7 +27,7 @@ access_case() {
     fail "the access case '$what' needs both an allowed and a refused command"
 
   result=$("${allowed[@]}" 2>&1) || fail "$what: the allowed case was refused: $result"
-  ! result=$("${refused[@]}" 2>&1) || fail "$what: this was not refused"
+  ! result=$("${refused[@]}" 2>&1) || fail "$what: this was not refused: $result"
   [[ $result =~ $expected ]] || fail "$what: refused for another reason: $result"
   echo "refused, as it should be: $what ($result)"
 }
@@ -119,7 +119,7 @@ may_do_more_than_read() {
       # Everyone may ask Kubernetes who they are and what they may do
       /^selfsubject[a-z]+\.(authentication|authorization)\.k8s\.io / { next }
       /^(secrets|configmaps) / { print; next }
-      /^[a-z0-9.]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
+      /^[a-z0-9.-]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
       /^(pods\/log)? .*\[get\]$/ { next }
       { print }
     ' <<<"$rights")
