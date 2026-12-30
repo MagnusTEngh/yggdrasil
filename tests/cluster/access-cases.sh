@@ -135,6 +135,14 @@ connects() {
   run_in "$from" nc -zv -w 5 "$address" "$port"
 }
 
+# Gets a page straight from an app, past the entrances. connects isn't enough here:
+# after an app has connected to itself, Cilium sometimes lets the start of someone
+# else's connection to it through, but never anything that is sent over it.
+gets_page() {
+  local from=$1 app=$2
+  run_in "$from" curl --fail --silent --show-error --max-time 5 --output /dev/null "http://app.$app/"
+}
+
 # Asks an entrance to accept a name for something in a namespace
 joins_entrance() {
   local namespace=$1 entrance=$2 deadline=$((SECONDS + 60)) answer=''
@@ -259,12 +267,12 @@ access_case "rights in the whole cluster for an app file's job" '(^|[[:space:]])
   refused job_may hello-world create clusterrolebindings --namespace hello-world
 
 access_case "another app for an app" 'timed out' \
-  allowed connects hello-again app.hello-again 80 \
-  refused connects hello-world app.hello-again 80
+  allowed gets_page hello-again hello-again \
+  refused gets_page hello-world hello-again
 
 access_case "an app for anyone else, even the platform" 'timed out' \
-  allowed connects hello-world app.hello-world 80 \
-  refused connects platform app.hello-world 80
+  allowed gets_page hello-world hello-world \
+  refused gets_page platform hello-world
 
 # Its DNS server also shows statistics, which nothing else keeps an app from
 access_case "the platform's own parts for an app" 'timed out' \
