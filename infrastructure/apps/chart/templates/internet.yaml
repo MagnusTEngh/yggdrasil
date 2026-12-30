@@ -1,0 +1,44 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- /* app.yaml reports the problems */}}
+{{- if and $file.internet (not (include "problems" $file)) }}
+{{- $all := kindIs "map" $file.internet }}
+# Opens the internet names in the app file. infrastructure/apps/keep-apart.yaml
+# closes the rest, and what it denies stays closed whatever is written here.
+# https://docs.cilium.io/en/stable/security/policy/layer3/#dns-based
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: internet
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ .Release.Namespace | quote }}
+  egress:
+    # Cilium learns a name's addresses from the answers of the cluster's DNS
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              {{- if $all }}
+              - matchPattern: "*"
+              {{- else }}
+              {{- range $file.internet }}
+              - matchName: {{ . | quote }}
+              {{- end }}
+              {{- end }}
+    {{- if $all }}
+    - toCIDR:
+        - 0.0.0.0/0
+    {{- else }}
+    - toFQDNs:
+        {{- range $file.internet }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+    {{- end }}
+{{- end }}

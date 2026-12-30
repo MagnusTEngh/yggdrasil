@@ -52,6 +52,7 @@ Until the login and the shared entrance are built, `access` is only written down
 | `agentsMayReadLogs` | Debugging agents can't read its logs. | `true`. The logs are then sent to the AI provider and may contain personal data. Read [what it means](../explanation/debugging-agents.md) first. |
 | `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
+| `internet` | Closed. | `[api.example.com]`, or `all:` with a reason. See [Internet](#internet) |
 | `sharedMemory` | All its memory is reserved. | `true`, which reserves 16 MB |
 | `user` | Runs as user 10001. | `911` |
 
@@ -64,14 +65,34 @@ Leave these out for now.
 | `login` | Authentik's login page is shown in front of the app. | `built-in`, when the app has its own Authentik login |
 | `storage` | Nothing is saved. | `/app/data: 5Gi`, one line per folder |
 | `database` | No database. | `postgres: 17`, `memory: 256Mi`, `storage: 2Gi` |
-| `internet` | Closed. | `[api.example.com]`, or `all:` with a reason |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
 
-The defaults for `login` and `internet` aren't built either. Until they are, an app can reach the whole internet. Other apps, the cluster and the home network are always closed.
+The default for `login` isn't built either.
 
 What these choices mean is in the [Rules for Apps](app-rules.md).
 
 `secrets` lists only names. The app receives each one as an environment variable, and the values stay in the admin repo. See [Send a Secret for Your App](../how-to/send-an-app-secret.md).
+
+## Internet
+
+An app reaches nothing on the internet unless you open it here. List the names it needs:
+
+```yaml
+internet: [api.example.com, images.example.com]
+```
+
+Write each name in full, without `https://` or anything after the name. `example.com` doesn't include `api.example.com`. A name that isn't listed can't be found, so the app's log says something like `Name does not resolve` or `no such host`.
+
+If the names can't be known beforehand, open everything and say why:
+
+```yaml
+internet:
+  all: People import recipes from any website
+```
+
+Other apps, the cluster and the home network stay closed either way, also if a listed name leads there. Names are looked up through the cluster's DNS, and the usual DNS ports, 53 and 853, are closed to all other servers.
+
+A list isn't watertight: large hosting services keep many websites at the same address, and opening one opens the others there.
 
 ## Backup
 
