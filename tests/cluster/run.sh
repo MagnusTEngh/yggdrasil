@@ -13,6 +13,7 @@ set -euo pipefail
 CILIUM_VERSION=1.20.6
 # The one this version of Cilium supports:
 # https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
+# renovate: datasource=github-releases depName=kubernetes-sigs/gateway-api
 GATEWAY_API_VERSION=1.6.1
 # Flux's own version is in admin-repo/cluster/flux-instance.yaml.
 # renovate: datasource=github-releases depName=controlplaneio-fluxcd/flux-operator
