@@ -86,6 +86,14 @@ expect upgrade-tests "test_wrong_versions" "an upgrade that skips a version"
 sed -i 's/audit-log-maxage: "90"/audit-log-maxage: "30"/' nodes/shared/control-plane.yaml
 expect node-tests "test_record_of_debugging_agents" "a record of debugging agents that is removed too early"
 
+# --- The summary for the reviewer ---
+
+sed -i 's/$optional := list /&"planted" /' infrastructure/apps/chart/templates/_problems.tpl
+expect summary-tests "test_every_option_has_a_default" "an option whose default the summary doesn't know"
+
+sed -i 's/"data", //' scripts/summary.py
+expect summary-tests "test_never_shows_values_that_could_be_secret" "a summary that shows values from a ConfigMap"
+
 # --- Nix ---
 
 echo '{ a  =  1; }' >planted.nix
