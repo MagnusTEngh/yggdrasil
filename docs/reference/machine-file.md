@@ -76,7 +76,7 @@ This writes `<name>.yaml`, which is ready for `talosctl apply-config`, and `talo
 `--patch <file>` adds one more Talos patch. The test cluster uses it to install Cilium.
 
 !!! warning "Not used on a real machine yet"
-    Only the test cluster has been started this way. The settings turn off Talos's own network, so a real machine also needs Cilium before it can run apps.
+    Only the test cluster has been started this way. The settings turn off Talos's own network, so a real machine also needs Cilium before it can run apps, with the values in `tests/cluster/cilium-values.yaml`.
 
 ## Disk layout
 

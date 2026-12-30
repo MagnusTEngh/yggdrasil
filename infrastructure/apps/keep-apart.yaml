@@ -1,7 +1,8 @@
 # What apps can reach on the network, and who can reach them. Everything else is
 # refused. Rules from other files add up with these, except that nothing can allow
-# what is under egressDeny. refuse-unsafe.yaml and app-job.yaml keep apps
-# from adding their own.
+# what is under egressDeny. An app file adds internet names, through
+# chart/templates/internet.yaml. refuse-unsafe.yaml and app-job.yaml keep other
+# apps from adding their own rules.
 # https://docs.cilium.io/en/stable/security/policy/
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
@@ -30,9 +31,11 @@ spec:
         - ports:
             - port: "53"
               protocol: ANY
-    # The internet, until apps can list the names they need
-    - toCIDR:
-        - 0.0.0.0/0
+          # Only names in the cluster, because a question about another name can
+          # carry data out. chart/templates/internet.yaml adds what an app lists.
+          rules:
+            dns:
+              - matchPattern: "**.cluster.local"
   egressDeny:
     # The machines and the cluster's controls
     - toEntities:
@@ -52,3 +55,12 @@ spec:
         - 192.168.0.0/16
         - 198.18.0.0/15
         - 224.0.0.0/3
+    # DNS servers on the internet, also for an app that may reach all of it
+    - toCIDR:
+        - 0.0.0.0/0
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+            - port: "853"
+              protocol: ANY
