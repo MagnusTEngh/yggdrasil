@@ -8,3 +8,19 @@ metadata:
   annotations:
     # The list of volumes is in here. Removing it would delete everyone's files.
     kustomize.toolkit.fluxcd.io/prune: disabled
+---
+# Opens the logs of this platform part to debugging agents. It is here and not in
+# infrastructure/debugging-agents/, which is installed before this space exists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: debugging-agents
+  namespace: storage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: debugging-agents-read-logs
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: debugging-agents

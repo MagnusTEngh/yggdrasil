@@ -464,6 +464,8 @@ source "$here/debugging-agent.sh"
 prepare_agent
 as_agent get nodes,pods,deployments,events,kustomizations,helmreleases --all-namespaces >/dev/null ||
   fail "a debugging agent can't read the cluster's state"
+as_agent --namespace storage logs daemonset/openebs-lvm-lvm-localpv-node --all-containers --tail 1 >/dev/null ||
+  fail "a debugging agent can't read the logs of the storage driver"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
 finish_step
@@ -487,4 +489,6 @@ ask_for_secret after-upgrade
 [ "$(boot_id)" != "$boot_before" ] || fail "the machine did not restart."
 check_record before-upgrade
 check_record after-upgrade
+[ "$(retry 180 kubectl -n saves-files exec deployment/app -- cat /data/note)" = "keep me" ] ||
+  fail "saves-files lost its files in the upgrade"
 finish_step
