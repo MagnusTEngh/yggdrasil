@@ -19,7 +19,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl`, `renovate` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl`, `victoria-metrics`, `renovate` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
@@ -79,7 +79,7 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
 5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits.
 6. It fills the storage of one app while another keeps saving, removes the app's folder, deletes the job that installs storage, and puts both back to check that the files are still there. It also gives a folder more room.
-7. It opens each app by name on the shared entrance, and Flux's page on the admin entrance. There it also looks up measurements and logs of the machine and an app. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. It checks that monitoring stays within its planned memory. Last, it checks that the machine recorded what the agent asked for. That record and the apps' files must still be there after an upgrade of Talos, which here installs the same version again.
+7. It opens each app by name on the shared entrance, and Flux's page on the admin entrance. There it also looks up measurements and logs of the machine and an app. It causes the problems in `tests/cluster/problems.yaml`, and checks that the daily health check reports them in one message. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. It checks that monitoring stays within its planned memory. Last, it checks that the machine recorded what the agent asked for. That record and the apps' files must still be there after an upgrade of Talos, which here installs the same version again.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
@@ -160,6 +160,7 @@ When Talos or Kubernetes moves to a new minor version, change its old version at
 | `flux.log` | Logs from Flux |
 | `admin-repo-server.log` | Whether Flux could log in to the fake admin repo |
 | `public-repo-server.log` | What Flux fetched from the copy of this repo |
+| `outside.log` | What the health check sent to the stand-in for Discord and for the machine outside the cluster |
 | `kubernetes/` | Every pod's log and description, one folder per namespace |
 | `talos-support.zip` | Logs and state from Talos |
 | `yggdrasil-test-*.log` | What the machine printed while starting |
@@ -180,6 +181,14 @@ The tests of `scripts/upgrade.py` use a fake `talosctl` and take a few seconds. 
 
 ```bash
 nix develop -c tests/upgrade/test_upgrade.py
+```
+
+## Daily Health Check
+
+The tests of `infrastructure/monitoring/health-check.py` put made-up measurements in a real VictoriaMetrics, and take about 15 seconds. The last line is `OK`:
+
+```bash
+nix develop -c tests/health/test_health_check.py
 ```
 
 ## Renovate

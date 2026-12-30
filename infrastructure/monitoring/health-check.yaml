@@ -1,0 +1,71 @@
+# Looks for problems every morning, and sends one message if there are any.
+# What it looks for: docs/reference/monitoring.md
+apiVersion: v1
+kind: Secret
+metadata:
+  name: health-check
+  namespace: monitoring
+stringData:
+  DISCORD_URL: "${discord_webhook}"
+  PING_URL: "${health_check_ping}"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: health-check
+  namespace: monitoring
+spec:
+  # After the backups, and after most app updates of the day
+  schedule: "0 6 * * *"
+  timeZone: Etc/UTC
+  # If the machine was off at that time, it runs once the machine is back, until noon
+  startingDeadlineSeconds: 21600
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # The script tries again by itself. A second run could send the message twice.
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: health-check
+              image: docker.io/library/python:3.15.3-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+              command: [python3, /script/health-check.py]
+              env:
+                - name: MEASUREMENTS
+                  value: http://metrics.monitoring:8428
+                - name: PULL_REQUESTS
+                  value: https://api.github.com/repos/MagnusTEngh/yggdrasil/pulls
+              envFrom:
+                - secretRef:
+                    name: health-check
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+          volumes:
+            - name: script
+              configMap:
+                name: health-check

@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `entrances/`, `monitoring/`, which collects [measurements and logs](../reference/monitoring.md), and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `entrances/`, `monitoring/`, which collects [measurements and logs](../reference/monitoring.md) and looks for problems every morning, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |

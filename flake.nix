@@ -139,6 +139,7 @@
           kyverno
           crane
           curl
+          victoriametrics
           sops
           age
           openssh

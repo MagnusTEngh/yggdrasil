@@ -8,3 +8,7 @@ metadata:
   namespace: flux-system
 stringData:
   domain: example.com
+  # Where messages and the sign of life go. Both lead to the machine that runs run.sh,
+  # which plays Discord and the machine outside the cluster.
+  discord_webhook: http://10.5.0.1:8002/discord
+  health_check_ping: http://10.5.0.1:8002/health-check
