@@ -86,7 +86,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 
 Nothing leads to the entrances from outside the cluster yet. Tailscale will.
 
-Cilium looks for the kinds that describe the entrances, from the Gateway API, only when it starts. So they must be installed together with Cilium, as `tests/cluster/run.sh` does.
+Cilium looks for the kinds that describe the entrances, from the Gateway API, only when it starts. So they must be installed together with Cilium, as `tests/cluster/cluster.sh` does.
 
 ## What an app's Flux job can reach
 
