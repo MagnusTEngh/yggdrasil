@@ -8,10 +8,13 @@ sharedMemory: true
 cpu: 0.25
 user: 911
 access: [family]
+storage:
+  /data: 300Mi
+  /home/app/.cache: 1Gi
 # The second name leads to the home network, which must stay closed
 internet: [github.com, home.flux-system.svc.cluster.local]
 backup:
-  none: It saves nothing
+  none: It saves nothing of value
 # The logs are sent to the AI provider and may contain personal data
 agentsMayReadLogs: true
 secrets: [FROM_ADMIN_REPO]

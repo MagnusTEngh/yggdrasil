@@ -158,6 +158,17 @@ class Settings(TestCase):
             {"yggdrasil/availability": "on-demand", "yggdrasil/cost": "high"},
         )
 
+    def test_storage_uses_its_own_partition(self):
+        config = self.make(MACHINE)
+        self.assertEqual(config["VolumeConfig"]["name"], "EPHEMERAL")
+        self.assertIn("maxSize", config["VolumeConfig"]["provisioning"])
+        partition = config["RawVolumeConfig"]["name"]
+        selector = config["LVMVolumeGroupConfig"]["provisioning"]["volumeSelector"]["match"]
+        self.assertIn(f'"r-{partition}"', selector)
+
+    def test_worker_holds_no_storage(self):
+        self.assertNotIn("LVMVolumeGroupConfig", self.make(WORKER))
+
     def test_labels_from_another_file(self):
         label = "yggdrasil/cost"
         self.write("private/box.yaml", self.node_config(labels={label: "high"}))

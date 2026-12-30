@@ -293,11 +293,11 @@ access_case "rights in the whole cluster for an app file's job" '(^|[[:space:]])
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create clusterrolebindings --namespace hello-world
 
-access_case "another app for an app" 'Connection timed out' \
+access_case "another app for an app" '(Connection|Operation) timed out' \
   allowed gets_page hello-again hello-again \
   refused gets_page whole-internet hello-again
 
-access_case "an app for anyone else, even the platform" 'Connection timed out' \
+access_case "an app for anyone else, even the platform" '(Connection|Operation) timed out' \
   allowed gets_page hello-world hello-world \
   refused gets_page platform hello-world
 

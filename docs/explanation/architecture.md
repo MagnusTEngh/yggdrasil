@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, and `entrances/` |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `entrances/`, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -52,7 +52,9 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 3. **`debugging-agents`** installs what debugging agents may read.
 4. **`apps`** installs `infrastructure/apps/`, which finds the app files and makes a space for each app with a Flux job of its own.
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
-6. Each app's own Flux job installs the app. An app that starts before its secrets arrive waits for them.
+6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
+
+Meanwhile, **`storage`** installs `infrastructure/storage/`. The others don't wait for it, so a problem with storage doesn't stop their updates.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -66,9 +68,9 @@ A new folder in `apps/` is found by itself. Nothing else has to be edited.
 
 A folder without an app file, or with a name the platform uses, stops updates for every app. The check refuses both before they are merged.
 
-When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake.
+When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage is marked to stay as well, and is used again if the folder comes back.
 
-An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space.
+An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that yet.
 
 ## How an app gets its address
 
@@ -109,7 +111,7 @@ Only the Flux job of an app with an app file may make Cilium's rules, because th
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 
-Both files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `cert-manager` and `entrances`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
+Both files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `storage`, `cert-manager` and `entrances`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
 
 ## Technology Stack
 
@@ -118,6 +120,7 @@ Both files name the platform parts that they leave alone, now `kube-system`, `fl
 | Operating system | Talos Linux | Runs Kubernetes and nothing else |
 | Network | Cilium | Connects apps and keeps them apart |
 | Entrances | Cilium's Gateway API, cert-manager | Leads each name to its app, with one certificate |
+| Storage | OpenEBS LVM | Gives each app volumes of a fixed size |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
 | Updates | Renovate | Opens a pull request for each new version |
 | Secrets | sops with age | Keeps secrets encrypted in the admin repo |

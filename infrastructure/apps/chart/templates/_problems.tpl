@@ -23,8 +23,8 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - {{ $option }} is missing. Add {{ $meaning }}.
 {{- end }}
 {{- end }}
-{{- $optional := list "agentsMayReadLogs" "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "user" }}
-{{- $notBuilt := list "database" "login" "statistics" "storage" }}
+{{- $optional := list "agentsMayReadLogs" "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "storage" "user" }}
+{{- $notBuilt := list "database" "login" "statistics" }}
 {{- range $option, $_ := $file }}
 {{- if has $option $notBuilt }}
 - {{ $option }} isn't built yet. Leave it out for now.
@@ -101,6 +101,33 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- $value := index $file $option }}
 {{- if not (or (kindIs "invalid" $value) (kindIs "bool" $value)) }}
 - {{ $option }} must be true or false.
+{{- end }}
+{{- end }}
+
+{{- /* Storage */}}
+{{- if not (kindIs "invalid" $file.storage) }}
+{{- if not (and (kindIs "map" $file.storage) $file.storage) }}
+- storage must be lines with a folder and its size, such as /app/data: 5Gi.
+{{- else }}
+{{- $volumes := dict }}
+{{- range $folder, $size := $file.storage }}
+{{- if not (regexMatch "^(/[._-]*[A-Za-z0-9][A-Za-z0-9._-]*)+$" $folder) }}
+- storage.{{ $folder }} must be the full path of a folder, such as /app/data, with only letters, numbers, dots, _ and -.
+{{- else if gt (len $folder) 60 }}
+- storage.{{ $folder }} must have at most 60 characters.
+{{- else }}
+{{- $volume := include "volume name" $folder }}
+{{- if hasKey $volumes $volume }}
+- storage.{{ $folder }} is too much like {{ index $volumes $volume }}. Both would be called {{ $volume }}.
+{{- end }}
+{{- $_ := set $volumes $volume $folder }}
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]*(Mi|Gi)$" (toString $size)) }}
+- storage.{{ $folder }} must have a whole number with Mi or Gi as its size, such as 500Mi or 5Gi.
+{{- else if regexMatch "^([0-9]{1,2}|[12][0-9]{2})Mi$" $size }}
+- storage.{{ $folder }} must be at least 300Mi.
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -183,6 +210,11 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- end }}
 {{- if and (index . 0) (not $wrong) }}yes{{ end }}
 {{- end }}
+{{- end }}
+
+{{- /* Turns /app/data into app-data */}}
+{{- define "volume name" }}
+{{- regexReplaceAll "[^a-z0-9]+" (lower .) "-" | trimAll "-" }}
 {{- end }}
 
 {{- define "reason" }}
