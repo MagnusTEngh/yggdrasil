@@ -10,6 +10,8 @@
 #     refused <command that doesn't>
 #
 # A command succeeds if it got access. If not, it fails and prints why.
+#
+# run_in and opens, which some commands use, and the platform's pod are in run.sh.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -25,7 +27,7 @@ access_case() {
     fail "the access case '$what' needs both an allowed and a refused command"
 
   result=$("${allowed[@]}" 2>&1) || fail "$what: the allowed case was refused: $result"
-  ! result=$("${refused[@]}" 2>&1) || fail "$what: this was not refused"
+  ! result=$("${refused[@]}" 2>&1) || fail "$what: this was not refused: $result"
   [[ $result =~ $expected ]] || fail "$what: refused for another reason: $result"
   echo "refused, as it should be: $what ($result)"
 }
@@ -117,7 +119,7 @@ may_do_more_than_read() {
       # Everyone may ask Kubernetes who they are and what they may do
       /^selfsubject[a-z]+\.(authentication|authorization)\.k8s\.io / { next }
       /^(secrets|configmaps) / { print; next }
-      /^[a-z0-9.]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
+      /^[a-z0-9.-]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
       /^(pods\/log)? .*\[get\]$/ { next }
       { print }
     ' <<<"$rights")
@@ -138,15 +140,45 @@ asks_dns() {
   run_in "$1" nslookup -type=a github.com "$2"
 }
 
-run_in() {
-  local from=$1 pod=(-n "$1" deployment/app)
-  shift
-  [ "$from" != platform ] || pod=(-n flux-system pod/platform)
-  kubectl exec "${pod[@]}" -- "$@"
+# Gets a page straight from an app, past the entrances. connects isn't enough here:
+# after an app has connected to itself, Cilium sometimes lets the start of someone
+# else's connection to it through, but no answer to what is sent over it.
+gets_page() {
+  local from=$1 app=$2
+  run_in "$from" curl --fail --silent --show-error --max-time 5 --output /dev/null "http://app.$app/"
 }
-kubectl -n flux-system run platform \
-  --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
-kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
+
+# Asks an entrance to accept a name for something in a namespace
+joins_entrance() {
+  local namespace=$1 entrance=$2 deadline=$((SECONDS + 60)) answer=''
+  kubectl apply -f - >/dev/null <<YAML || return
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: access-case
+  namespace: $namespace
+spec:
+  parentRefs:
+    - name: $entrance
+      namespace: entrances
+  hostnames:
+    # Both entrances cover this name
+    - access-case.admin.example.com
+YAML
+  until [ -n "$answer" ] || [ "$SECONDS" -ge "$deadline" ]; do
+    sleep 1
+    answer=$(kubectl -n "$namespace" get httproute access-case \
+      -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].reason}')
+  done
+  kubectl -n "$namespace" delete httproute access-case >/dev/null
+  echo "${answer:-no answer from Cilium}"
+  [ "$answer" = Accepted ]
+}
+
+# Opens a page at an entrance, but shows only why it failed
+opens_page() {
+  opens "$@" >/dev/null
+}
 
 # A name that leads to the home network, which hello-again lists in its app file
 kubectl apply -f - <<YAML >/dev/null
@@ -261,13 +293,13 @@ access_case "rights in the whole cluster for an app file's job" '(^|[[:space:]])
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create clusterrolebindings --namespace hello-world
 
-access_case "another app for an app" 'timed out' \
-  allowed connects hello-again app.hello-again 80 \
-  refused connects whole-internet app.hello-again 80
+access_case "another app for an app" '(Connection|Operation) timed out' \
+  allowed gets_page hello-again hello-again \
+  refused gets_page whole-internet hello-again
 
-access_case "an app for anyone else, even the platform" 'timed out' \
-  allowed connects hello-world app.hello-world 80 \
-  refused connects platform app.hello-world 80
+access_case "an app for anyone else, even the platform" '(Connection|Operation) timed out' \
+  allowed gets_page hello-world hello-world \
+  refused gets_page platform hello-world
 
 # Its DNS server also shows statistics, which nothing else keeps an app from
 access_case "the platform's own parts for an app" 'timed out' \
@@ -345,3 +377,31 @@ access_case "an address on the internet for an app that lists nothing" 'timed ou
 access_case "a DNS server outside the cluster, even for an app with the whole internet" 'timed out' \
   allowed asks_dns platform 1.1.1.1 \
   refused asks_dns whole-internet 1.1.1.1
+
+access_case "an admin tool on the shared entrance" 'error: 404' \
+  allowed opens_page platform flux.admin admin \
+  refused opens_page platform flux.admin shared
+
+access_case "the shared entrance for the admin's tools" 'NotAllowedByListeners' \
+  allowed joins_entrance hello-world shared \
+  refused joins_entrance flux-system shared
+
+access_case "the shared entrance for a space that isn't an app's" 'NotAllowedByListeners' \
+  allowed joins_entrance hello-world shared \
+  refused joins_entrance default shared
+
+access_case "the admin entrance for an app" 'NotAllowedByListeners' \
+  allowed joins_entrance flux-system admin \
+  refused joins_entrance hello-world admin
+
+access_case "another app for an app that goes through the shared entrance" 'error: 403' \
+  allowed opens_page platform hello-again shared \
+  refused opens_page whole-internet hello-again shared
+
+access_case "an admin tool for an app that goes through the admin entrance" 'error: 403' \
+  allowed opens_page platform flux.admin admin \
+  refused opens_page whole-internet flux.admin admin
+
+access_case "a name on the entrance for an app file's job" '^no($| )' \
+  allowed job_may hello-world create deployments --namespace hello-world \
+  refused job_may hello-world create httproutes.gateway.networking.k8s.io --namespace hello-world

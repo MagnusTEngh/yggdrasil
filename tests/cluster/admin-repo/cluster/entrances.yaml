@@ -1,0 +1,65 @@
+# Installs what gets certificates
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: cert-manager
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  wait: true
+  path: ./infrastructure/cert-manager
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+---
+# Says who issues them. The real admin repo decrypts its DNS key here, as
+# platform-values.yaml does.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: certificates
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: cert-manager
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  wait: true
+  path: ./certificates
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+---
+# Opens the shared entrance and the admin entrance
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: entrances
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: certificates
+    - name: platform-values
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  wait: true
+  path: ./infrastructure/entrances
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    # Fail on a missing value, even when there are no values at all
+    substituteStrategy: Always
+    substituteFrom:
+      - kind: Secret
+        name: platform-values

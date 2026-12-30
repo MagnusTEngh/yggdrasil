@@ -36,7 +36,7 @@ def name_problems(name: str) -> list[str]:
             "and have at most 63 characters."
         ]
     # infrastructure/apps/find-apps.yaml refuses the names in the pattern too
-    if re.match(r"default$|kube-|flux-|cilium-", name) or (PLATFORM_PARTS / name).is_dir():
+    if re.match(r"default$|admin$|cert-manager$|entrances$|kube-|flux-|cilium-", name) or (PLATFORM_PARTS / name).is_dir():
         return ["The folder name is used by the platform. Choose another one."]
     return []
 

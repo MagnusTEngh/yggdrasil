@@ -299,6 +299,52 @@ retry 180 kubectl -n hello-again exec deployment/app -- \
 in_app hello-again 'grep -q saved /data/note' || fail "hello-again lost its files"
 finish_step
 
+# --- The entrances ---
+
+start_step "Open the apps by name"
+wait_for_job flux-system cert-manager "$commit"
+wait_for_job flux-system entrances "$commit"
+# Without a port on the machine, only something inside the cluster can connect
+ports=$(kubectl -n entrances get services -o jsonpath='{.items[*].spec.ports[*].nodePort}')
+[ -z "$ports" ] || fail "the entrances also open on the machine itself, on port $ports"
+# Made by the fake admin repo, so nobody trusts it without being told to
+certificate=$(kubectl -n entrances get secret wildcard -o jsonpath='{.data.tls\.crt}' | base64 -d)
+# A pod of the platform, which may reach everything
+kubectl -n flux-system run platform \
+  --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
+kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
+
+# Runs a command in an app, or in the platform's pod
+run_in() {
+  local pod=(-n "$1" deployment/app)
+  [ "$1" != platform ] || pod=(-n flux-system pod/platform)
+  kubectl exec "${pod[@]}" -- "${@:2}"
+}
+
+# Opens https://<name>.example.com<path> like a browser would, from an app or the
+# platform, at an entrance. On the real cluster, DNS leads to the entrance.
+opens() {
+  local from=$1 name=$2 entrance=$3 path=${4:-/}
+  # shellcheck disable=SC2016 # The pod fills these in
+  run_in "$from" sh -c 'echo "$1" >/tmp/certificate && shift && exec curl --cacert /tmp/certificate "$@"' sh \
+    "$certificate" --fail --silent --show-error --max-time 5 \
+    --connect-to "::cilium-gateway-$entrance.entrances:443" "https://$name.example.com$path"
+}
+
+# The entrances need a moment after the last change
+expect_page() {
+  local name=$1 entrance=$2 path=$3 expected=$4 deadline=$((SECONDS + 120)) answer=
+  until answer=$(opens platform "$name" "$entrance" "$path" 2>&1) && [[ $answer == *"$expected"* ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$name did not open on the $entrance entrance: $answer"
+    sleep 3
+  done
+}
+expect_page hello-world shared /env APP_URL=https://hello-world.example.com
+expect_page hello-again shared /env APP_URL=https://hello-again.example.com
+expect_page sample shared / "Hello from sample.example.com"
+expect_page flux.admin admin / "<title>Flux"
+finish_step
+
 # --- What is allowed, and what is refused ---
 
 start_step "Check what the cluster refuses"

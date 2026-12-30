@@ -1,0 +1,77 @@
+# The two addresses that everything opens through. Cilium answers on them itself,
+# so nothing extra runs.
+# https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shared
+  namespace: entrances
+spec:
+  gatewayClassName: entrance
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: "*.${domain}"
+      tls:
+        certificateRefs:
+          - name: wildcard
+      # Only apps: find-apps.yaml labels their spaces. The platform ties each name to
+      # its app, because the app's own Flux job has no right to.
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              yggdrasil/entrance: shared
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: admin
+  namespace: entrances
+spec:
+  gatewayClassName: entrance
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      # A level of its own, so that one DNS record leads all admin tools here and
+      # the shared entrance's record can't
+      hostname: "*.admin.${domain}"
+      tls:
+        certificateRefs:
+          - name: wildcard
+      # A new admin tool's namespace goes in this list
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [flux-system]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: entrance
+spec:
+  controllerName: io.cilium/gateway-controller
+  parametersRef:
+    group: cilium.io
+    kind: CiliumGatewayClassConfig
+    name: entrance
+    namespace: entrances
+---
+# https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/parameterized-gatewayclass/
+apiVersion: cilium.io/v2alpha1
+kind: CiliumGatewayClassConfig
+metadata:
+  name: entrance
+  namespace: entrances
+spec:
+  service:
+    type: LoadBalancer
+    # Otherwise each entrance also opens a port on the machine, for the whole home network
+    allocateLoadBalancerNodePorts: false
