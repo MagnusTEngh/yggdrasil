@@ -141,6 +141,15 @@ class Settings(TestCase):
         self.assertRegex(str(config), r"/kubelet:v1\.37\.1\b")
         self.assertRegex(str(config), r"/kube-apiserver:v1\.37\.1\b")
 
+    def test_record_of_debugging_agents(self):
+        config = self.make(MACHINE)
+        arguments = config["KubeAPIServerConfig"]["extraArgs"]
+        self.assertEqual(arguments["audit-log-maxage"], "90")
+        self.assertEqual(arguments["audit-log-maxbackup"], "0")
+        # Talos's own rule records everyone, so it must be gone
+        rules = config["KubeAuditPolicyConfig"]["configuration"]["rules"]
+        self.assertEqual([rule["level"] for rule in rules], ["Metadata", "Metadata", "None"])
+
     def test_worker(self):
         config = self.make(WORKER)
         self.assertEqual(config["main"]["machine"]["type"], "worker")

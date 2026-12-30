@@ -1,0 +1,17 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- if $file.agentsMayReadLogs }}
+# The app owner allows debugging agents to read this app's logs
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  # infrastructure/apps/log-access.yaml lets the app's Flux job change only this name
+  name: debugging-agents
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: debugging-agents-read-logs
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: debugging-agents
+{{- end }}

@@ -10,6 +10,8 @@ user: 911
 access: [family]
 backup:
   none: It saves nothing
+# The logs are sent to the AI provider and may contain personal data
+agentsMayReadLogs: true
 secrets: [FROM_ADMIN_REPO]
 settings:
   PODINFO_UI_MESSAGE: Hello from $(APP_URL)
