@@ -52,6 +52,8 @@ age-keygen -o "$work/cluster.agekey" 2>/dev/null
 ssh-keygen -q -t ed25519 -N '' -f "$work/login"
 ssh-keygen -q -t ed25519 -N '' -f "$work/server"
 
+as_test=(-c user.name=test -c user.email=test@example.com)
+
 # Makes the fake admin repo look as it does in a commit of this repo, and
 # points Flux to that commit
 fill_admin_repo() {
@@ -72,7 +74,7 @@ fill_admin_repo() {
     ! grep -rnE --exclude-dir=.git 'example\.com|fake-value' . ||
       fail "the fake admin repo has a value that is not encrypted."
     git add --all
-    git -c user.name=test -c user.email=test@example.com commit -q -m "Use $version"
+    git "${as_test[@]}" commit -q -m "Use $version"
   )
 }
 fill_admin_repo "$main_commit"
@@ -175,6 +177,7 @@ if [ "$commit" != "$main_commit" ]; then
   flux reconcile source git flux-system
 fi
 wait_for_commit "$commit"
+wait_for_job flux-system storage "$commit"
 finish_step
 
 start_step "Check the sample"
@@ -187,7 +190,7 @@ environment=$(kubectl get --raw "$sample/env")
 finish_step
 
 start_step "Check the apps from app files"
-for app in hello-world hello-again whole-internet; do
+for app in hello-world hello-again saves-files whole-internet; do
   wait_for_app "$app"
 done
 
@@ -213,6 +216,89 @@ expect_limits hello-world "128Mi 128Mi 500m"
 expect_limits hello-again "16Mi 64Mi 250m"
 finish_step
 
+# --- Storage ---
+
+# Runs a command in an app's container
+in_app() {
+  kubectl -n "$1" exec deployment/app -- sh -c "$2"
+}
+
+start_step "Fill the storage of one app"
+in_app saves-files 'echo keep me >/data/note'
+# Twice the size of its storage, so this ends even if there is no limit
+! result=$(in_app saves-files 'dd if=/dev/zero of=/data/filler bs=1M count=600' 2>&1) ||
+  fail "saves-files could save more than its storage has room for"
+[[ $result == *"No space left on device"* ]] || fail "saves-files could not save for another reason: $result"
+in_app hello-again 'echo saved >/data/note && sync /data/note && grep -q saved /data/note' ||
+  fail "hello-again could not save while the storage of saves-files was full"
+finish_step
+
+start_step "Fill the rest of the disk from an app"
+pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
+# In synced pieces, because one large write uses up the app's memory, and a
+# restart would empty the folder. Kubernetes may stop the app before the end.
+in_app saves-files 'for i in $(seq 30); do dd if=/dev/zero of=/tmp/filler$i bs=1M count=50 conv=fsync 2>/dev/null || exit; done' || true
+kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
+  fail "saves-files could fill the disk that everything shares"
+reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
+[[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "saves-files was stopped for another reason: $reason"
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+finish_step
+
+# Lets Flux go from one commit of this repo to another
+switch_commit() {
+  grep -rl "$1" "$admin_repo/cluster" | xargs sed -i "s/$1/$2/"
+  git -C "$admin_repo" "${as_test[@]}" commit -q -a -m "Use $2"
+  flux reconcile source git flux-system
+  wait_for_commit "$2"
+}
+
+# Adds a commit without the folder of an app to the copy that Flux reads
+commit_without() {
+  local tree
+  export GIT_INDEX_FILE=$work/index GIT_DIR=$public_repo
+  git read-tree "$commit"
+  git rm -r -q --cached "tests/cluster/apps/$1"
+  tree=$(git write-tree)
+  git "${as_test[@]}" commit-tree "$tree" -p "$commit" -m "Remove $1"
+}
+
+start_step "Remove an app"
+removed_commit=$(commit_without saves-files)
+git -C "$public_repo" update-ref refs/heads/being-tested "$removed_commit"
+switch_commit "$commit" "$removed_commit"
+kubectl -n saves-files wait helmrelease/app --for=delete --timeout=4m
+kubectl -n saves-files wait pod -l app=saves-files --for=delete --timeout=2m
+volume=$(kubectl -n saves-files get pvc data -o jsonpath='{.status.phase} {.spec.volumeName}')
+[[ $volume == "Bound "* ]] || fail "the storage of saves-files is gone: $volume"
+finish_step
+
+# As when its job disappears from the admin repo by mistake. Flux makes the job
+# again in the next step.
+start_step "Remove the job for storage"
+kubectl -n flux-system delete kustomization storage --timeout=2m
+! kubectl get storageclass/lvm 2>/dev/null || fail "Flux removed nothing with the job, so this step proves nothing"
+for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm"; do
+  # shellcheck disable=SC2086 # Two of these are separate words
+  deleted=$(kubectl get $kept -o jsonpath='{.metadata.deletionTimestamp}') || fail "$kept is gone, and everyone's files with it"
+  [ -z "$deleted" ] || fail "$kept is being deleted, and everyone's files with it"
+done
+finish_step
+
+start_step "Put the app back"
+switch_commit "$removed_commit" "$commit"
+wait_for_app saves-files
+[ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
+finish_step
+
+start_step "Give a folder more room"
+# As when its app file gets a larger size
+kubectl -n hello-again patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"600Mi"}}}}'
+retry 180 kubectl -n hello-again exec deployment/app -- \
+  sh -c '[ "$(df -P -m /data | awk "END {print \$2}")" -gt 450 ]'
+in_app hello-again 'grep -q saved /data/note' || fail "hello-again lost its files"
+finish_step
+
 # --- What is allowed, and what is refused ---
 
 start_step "Check what the cluster refuses"
@@ -230,6 +316,8 @@ source "$here/debugging-agent.sh"
 prepare_agent
 as_agent get nodes,pods,deployments,events,kustomizations,helmreleases --all-namespaces >/dev/null ||
   fail "a debugging agent can't read the cluster's state"
+as_agent --namespace storage logs daemonset/openebs-lvm-lvm-localpv-node --all-containers --tail 1 >/dev/null ||
+  fail "a debugging agent can't read the logs of the storage driver"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
 finish_step
@@ -253,4 +341,6 @@ ask_for_secret after-upgrade
 [ "$(boot_id)" != "$boot_before" ] || fail "the machine did not restart."
 check_record before-upgrade
 check_record after-upgrade
+[ "$(retry 180 kubectl -n saves-files exec deployment/app -- cat /data/note)" = "keep me" ] ||
+  fail "saves-files lost its files in the upgrade"
 finish_step

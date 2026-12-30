@@ -5,7 +5,7 @@ kind: Namespace
 metadata:
   name: keeps-data
   labels:
-    # The test cluster has no storage volumes yet, so the data is in a plain folder
+    # This test doesn't install the storage driver, so the data is in a plain folder
     pod-security.kubernetes.io/enforce: privileged
 ---
 apiVersion: apps/v1

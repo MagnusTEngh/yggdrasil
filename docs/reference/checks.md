@@ -25,7 +25,7 @@ Open the failed job and read its log from the bottom.
 | **Checks catch mistakes** | Every check still fails on a mistake planted for it. | See [A check doesn't catch its mistake](#a-check-doesnt-catch-its-mistake). |
 | **Docs build** | The docs site can be built and has no broken links. | Fix the page and line it names. Try it with `nix develop -c scripts/build-docs.sh`. |
 | **Test cluster needed** | It found out whether the test cluster has to run. Drafts, pull requests into another branch than `main`, and changes to only `docs/`, `research/` or Markdown files in the top folder don't need it. | Run it again. |
-| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, everything that must be refused was refused, and the record of debugging agents survived an upgrade of Talos. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
+| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, everything that must be refused was refused, and the apps' files and the record of debugging agents survived an upgrade of Talos. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
 | **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped, except a test cluster that wasn't needed. | Fix the other job. If one was cancelled, run it again. |
 | **All cheap checks** | The same without the test cluster, on a draft or a pull request into another branch than `main`. It doesn't allow merging into `main`. | Fix the other job. If you changed the base to `main`, push again to get the full run. |
 
@@ -51,7 +51,7 @@ Run one hook with `nix develop -c prek run -a <hook>`.
 
 ## Rendering failed
 
-The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample and to every app file. It also makes one Flux job for each folder in `infrastructure/`. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
+The hook starts where the test cluster's Flux does, in the fake admin repo in `tests/cluster/admin-repo/`, and follows it to the sample and to every app file. It also makes a Flux job for each folder in `infrastructure/` that has none in the fake admin repo. It fills in the values from the fake admin repo, downloads Helm charts, and compares every file with the official description of its kind. A new folder is found by itself.
 
 | What you see | What to do |
 | --- | --- |

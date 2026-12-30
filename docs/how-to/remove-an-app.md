@@ -7,8 +7,8 @@ when: an app instance is no longer wanted, or files, a database or a backup were
 
 Removing an app instance's folder stops the app but keeps its files and database for 30 days. A mistaken merge can therefore be undone without losing data. Deleting the files and database, and later the backups, are separate steps that only the platform admin can do.
 
-!!! warning "Not built yet"
-    Yggdrasil is still being planned. The exact commands will be added when the first app runs.
+!!! warning "Only tried on the test cluster so far"
+    Databases and backups aren't built yet. Their commands will be added when they are.
 
 ## Stop the app
 
@@ -26,9 +26,34 @@ This cannot be undone, except by restoring a backup while one still exists. Only
 
 1. Check with the app owner that the data is no longer needed.
 2. Check the name of the app instance. Two instances of the same app have separate files and databases.
-3. Delete the files, the database and their storage by hand.
-4. Check that the storage has been freed.
-5. Remove the app instance's secrets from the admin repo, but keep its backup password. Without it, the backup cannot be opened.
+3. Check that the app has stopped. This should say `No resources found`:
+
+    ```bash
+    kubectl -n <name> get pods
+    ```
+
+    Don't go on while it still runs. A deletion can't be taken back, and would erase the files the next time the app restarts.
+
+4. List the app instance's storage. There is one line for each folder it saved, so `/app/data` is called `app-data`:
+
+    ```bash
+    kubectl -n <name> get pvc
+    ```
+
+5. Delete the files. Repeat this for each line. It says `deleted` when it is done:
+
+    ```bash
+    kubectl -n <name> delete pvc <folder>
+    ```
+
+6. Delete the database.
+7. Check that the storage has been freed. This should print nothing:
+
+    ```bash
+    kubectl get pv | grep " <name>/"
+    ```
+
+8. Remove the app instance's secrets from the admin repo, but keep its backup password. Without it, the backup cannot be opened.
 
 ## Delete the backups
 
