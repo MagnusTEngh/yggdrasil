@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access) and storage and databases. The sandbox and backups aren't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access), storage and databases. The sandbox and backups aren't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -56,9 +56,11 @@ An app with shared memory reserves less than its limit. It fits more easily, but
 
 An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason. [App File](app-file.md#internet) shows how to write both.
 
+An app doesn't use Tailscale's own names or logins, only its address on our domain, so that Tailscale can be replaced later.
+
 These are always closed, and no option opens them:
 
-- other apps
+- other apps, also through the shared entrance
 - the cluster's controls and the machine
 - the home network and Tailscale
 - DNS servers other than the cluster's own, on the usual ports 53 and 853
@@ -73,7 +75,7 @@ The checks on the pull request, and the cluster itself, refuse an app that break
 | Special privileges, such as `privileged`, added capabilities or a turned off `seccompProfile` | None |
 | The machine's files, and folders on the home network | The app's own volumes, settings and secrets |
 | The machine's network, ports or processes, also through a health check with a `host` | The app's own network |
-| A `NetworkPolicy`, `externalIPs` or a Service that opens a port on the machine | A Service inside the cluster. The platform decides who can connect |
+| A `NetworkPolicy`, `externalIPs`, a Service that opens a port on the machine, or one with a `tailscale.com/` annotation | A Service inside the cluster. The platform decides who can connect |
 | No memory limit or no CPU limit | Both, on every container |
 | An image without an exact version | An image that ends with its fingerprint, `@sha256:…` |
 

@@ -8,7 +8,7 @@ when: you write or review an app file, or want to turn on something such as stor
 !!! warning "Only runs on the test cluster so far"
     Some options aren't built yet. They are marked below, and the checks refuse them until they are.
 
-An app file describes one web app. Save it as `apps/<name>/app.yaml`. The folder name becomes the address, so `apps/mealie-home/` will open at `mealie-home.<domain>`. It may have small letters, numbers and `-`, starts with a letter and has at most 63 characters. A second copy of the same app gets its own folder and its own complete file.
+An app file describes one web app. Save it as `apps/<name>/app.yaml`. The folder name becomes the address, so `apps/mealie-home/` will open at `mealie-home.<domain>`. It may have small letters, numbers and `-`, starts with a letter and has at most 63 characters. A few names, such as `admin`, are taken by the platform. A second copy of the same app gets its own folder and its own complete file.
 
 You write only what differs from the defaults, and the defaults are the safe choices. A misspelled or unknown option fails the checks. Later, the pull request will also list the defaults your app gets.
 
@@ -43,7 +43,7 @@ This app runs on the test cluster exactly as written here.
 | `backup` | The [backup choice](#backup). |
 | `outsideSandbox` | Why the app may run outside the sandbox, such as "Well-known image from the makers of Mealie". Required only until the sandbox is built. After that, an app without it runs in the sandbox. |
 
-Until the login and the shared entrance are built, `access` is only written down, and nobody can open the app from outside the cluster.
+Until the login is built, `access` is only written down. The app already has its address on the [shared entrance](../explanation/architecture.md#how-an-app-gets-its-address), but nothing leads there from outside the cluster yet.
 
 ## Optional
 
@@ -107,7 +107,7 @@ settings:
 | `memory` | Its memory limit, at least `256Mi`. All of it is reserved. It comes on top of the app's own `memory`. |
 | `storage` | The size of its storage, at least `1Gi`. All of it is reserved. Leave some room, because Postgres stops when it is full. |
 
-All three are required. The database can also use up to one CPU core.
+All three are required. The database can also use up to one CPU core and 1 GB of temporary files.
 
 - **Connecting:** the platform makes the database, its user and its password. Hand them to your app in `settings`, as above, under the names that your app expects. The port is 5432, the usual one.
 - **First start:** the database takes about a minute the first time. Your app may stop and start a few times until it is ready.

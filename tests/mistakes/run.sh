@@ -222,7 +222,7 @@ expect app-files "The file can't be read" "a second part that would be ignored"
 plant_app planted 's/@sha256:.*//'
 expect app-files "$(grep '^image: ' tests/cluster/apps/hello-world/app.yaml)" "an image without its fingerprint"
 
-for name in Planted kube-planted apps; do
+for name in Planted kube-planted apps admin; do
   plant_app "$name" ''
   expect app-files "The folder name" "an app folder named $name"
 done

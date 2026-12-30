@@ -10,6 +10,8 @@
 #     refused <command that doesn't>
 #
 # A command succeeds if it got access. If not, it fails and prints why.
+#
+# run_in and opens, which some commands use, and the platform's pod are in run.sh.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -25,7 +27,7 @@ access_case() {
     fail "the access case '$what' needs both an allowed and a refused command"
 
   result=$("${allowed[@]}" 2>&1) || fail "$what: the allowed case was refused: $result"
-  ! result=$("${refused[@]}" 2>&1) || fail "$what: this was not refused"
+  ! result=$("${refused[@]}" 2>&1) || fail "$what: this was not refused: $result"
   [[ $result =~ $expected ]] || fail "$what: refused for another reason: $result"
   echo "refused, as it should be: $what ($result)"
 }
@@ -117,7 +119,7 @@ may_do_more_than_read() {
       # Everyone may ask Kubernetes who they are and what they may do
       /^selfsubject[a-z]+\.(authentication|authorization)\.k8s\.io / { next }
       /^(secrets|configmaps) / { print; next }
-      /^[a-z0-9.]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
+      /^[a-z0-9.-]+ .*\[(get|list|watch)( (get|list|watch))*\]$/ { next }
       /^(pods\/log)? .*\[get\]$/ { next }
       { print }
     ' <<<"$rights")
@@ -138,6 +140,8 @@ asks_dns() {
   run_in "$1" nslookup -type=a github.com "$2"
 }
 
+podinfo=$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")
+
 # The same from the database of keeps-records, which has fewer tools
 database_connects() {
   local status=0
@@ -149,11 +153,11 @@ database_connects() {
   return "$status"
 }
 
-# Makes a pod beside keeps-records, with a label. It succeeds if the pod can reach
-# the database.
-beside_connects() {
-  local name=$1 label=$2
-  kubectl -n keeps-records apply -f - <<YAML >/dev/null || return
+# Makes a pod in a space, with a label. It succeeds if the pod can reach the
+# database of keeps-records.
+pod_reaches_database() {
+  local namespace=$1 name=$2 label=$3
+  kubectl -n "$namespace" apply -f - <<YAML >/dev/null || return
 apiVersion: v1
 kind: Pod
 metadata:
@@ -178,19 +182,84 @@ spec:
         capabilities:
           drop: [ALL]
 YAML
-  kubectl -n keeps-records wait "pod/$name" --for=condition=Ready --timeout=2m >/dev/null &&
-    kubectl -n keeps-records exec "$name" -- nc -zv -w 5 database-rw 5432
+  kubectl -n "$namespace" wait "pod/$name" --for=condition=Ready --timeout=2m >/dev/null &&
+    kubectl -n "$namespace" exec "$name" -- nc -zv -w 5 database-rw.keeps-records 5432
 }
 
-run_in() {
-  local from=$1 pod=(-n "$1" deployment/app)
-  shift
-  [ "$from" != platform ] || pod=(-n flux-system pod/platform)
-  kubectl exec "${pod[@]}" -- "$@"
+# Asks to start a Deployment with a service account, as the Flux job of an app
+starts_with_account() {
+  kubectl --as "system:serviceaccount:$1:flux" --namespace "$1" create --dry-run=server -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: access-case
+spec:
+  selector:
+    matchLabels:
+      app: access-case
+  template:
+    metadata:
+      labels:
+        app: access-case
+    spec:
+      serviceAccountName: $2
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: $podinfo
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+YAML
 }
-podinfo=$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")
-kubectl -n flux-system run platform --image="$podinfo" >/dev/null
-kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
+
+# Gets a page straight from an app, past the entrances. connects isn't enough here:
+# after an app has connected to itself, Cilium sometimes lets the start of someone
+# else's connection to it through, but no answer to what is sent over it.
+gets_page() {
+  local from=$1 app=$2
+  run_in "$from" curl --fail --silent --show-error --max-time 5 --output /dev/null "http://app.$app/"
+}
+
+# Asks an entrance to accept a name for something in a namespace
+joins_entrance() {
+  local namespace=$1 entrance=$2 deadline=$((SECONDS + 60)) answer=''
+  kubectl apply -f - >/dev/null <<YAML || return
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: access-case
+  namespace: $namespace
+spec:
+  parentRefs:
+    - name: $entrance
+      namespace: entrances
+  hostnames:
+    # Both entrances cover this name
+    - access-case.admin.example.com
+YAML
+  until [ -n "$answer" ] || [ "$SECONDS" -ge "$deadline" ]; do
+    sleep 1
+    answer=$(kubectl -n "$namespace" get httproute access-case \
+      -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].reason}')
+  done
+  kubectl -n "$namespace" delete httproute access-case >/dev/null
+  echo "${answer:-no answer from Cilium}"
+  [ "$answer" = Accepted ]
+}
+
+# Opens a page at an entrance, but shows only why it failed
+opens_page() {
+  opens "$@" >/dev/null
+}
 
 # A name that leads to the home network, which hello-again lists in its app file
 kubectl apply -f - <<YAML >/dev/null
@@ -305,13 +374,13 @@ access_case "rights in the whole cluster for an app file's job" '(^|[[:space:]])
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create clusterrolebindings --namespace hello-world
 
-access_case "another app for an app" 'timed out' \
-  allowed connects hello-again app.hello-again 80 \
-  refused connects whole-internet app.hello-again 80
+access_case "another app for an app" '(Connection|Operation) timed out' \
+  allowed gets_page hello-again hello-again \
+  refused gets_page whole-internet hello-again
 
-access_case "an app for anyone else, even the platform" 'timed out' \
-  allowed connects hello-world app.hello-world 80 \
-  refused connects platform app.hello-world 80
+access_case "an app for anyone else, even the platform" '(Connection|Operation) timed out' \
+  allowed gets_page hello-world hello-world \
+  refused gets_page platform hello-world
 
 # Its DNS server also shows statistics, which nothing else keeps an app from
 access_case "the platform's own parts for an app" 'timed out' \
@@ -390,6 +459,34 @@ access_case "a DNS server outside the cluster, even for an app with the whole in
   allowed asks_dns platform 1.1.1.1 \
   refused asks_dns whole-internet 1.1.1.1
 
+access_case "an admin tool on the shared entrance" 'error: 404' \
+  allowed opens_page platform flux.admin admin \
+  refused opens_page platform flux.admin shared
+
+access_case "the shared entrance for the admin's tools" 'NotAllowedByListeners' \
+  allowed joins_entrance hello-world shared \
+  refused joins_entrance flux-system shared
+
+access_case "the shared entrance for a space that isn't an app's" 'NotAllowedByListeners' \
+  allowed joins_entrance hello-world shared \
+  refused joins_entrance default shared
+
+access_case "the admin entrance for an app" 'NotAllowedByListeners' \
+  allowed joins_entrance flux-system admin \
+  refused joins_entrance hello-world admin
+
+access_case "another app for an app that goes through the shared entrance" 'error: 403' \
+  allowed opens_page platform hello-again shared \
+  refused opens_page whole-internet hello-again shared
+
+access_case "an admin tool for an app that goes through the admin entrance" 'error: 403' \
+  allowed opens_page platform flux.admin admin \
+  refused opens_page whole-internet flux.admin admin
+
+access_case "a name on the entrance for an app file's job" '^no($| )' \
+  allowed job_may hello-world create deployments --namespace hello-world \
+  refused job_may hello-world create httproutes.gateway.networking.k8s.io --namespace hello-world
+
 # --- Databases ---
 
 access_case "another app's database for an app" 'timed out' \
@@ -400,10 +497,34 @@ access_case "an app's database for the platform" 'timed out' \
   allowed connects keeps-records database-rw.keeps-records 5432 \
   refused connects platform database-rw.keeps-records 5432
 
-# A backup job uses the same label as the app
+# A backup job uses the same label as the app. With the label, only the space differs.
+access_case "a database for the same label in another space" 'timed out' \
+  allowed pod_reaches_database keeps-records like-a-backup 'yggdrasil/uses-database: "true"' \
+  refused pod_reaches_database flux-system like-a-backup 'yggdrasil/uses-database: "true"'
+
+# Opens its way out, so that only the database itself can refuse it
+kubectl apply -f - <<YAML >/dev/null
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: something-else
+  namespace: keeps-records
+spec:
+  endpointSelector:
+    matchLabels:
+      yggdrasil/something-else: "true"
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: database
+YAML
 access_case "a database for something else in its app's space" 'timed out' \
-  allowed beside_connects like-a-backup 'yggdrasil/uses-database: "true"' \
-  refused beside_connects something-else 'yggdrasil/something-else: "true"'
+  allowed pod_reaches_database keeps-records like-a-backup 'yggdrasil/uses-database: "true"' \
+  refused pod_reaches_database keeps-records something-else 'yggdrasil/something-else: "true"'
+
+access_case "the account of a database for an app" 'may not use the account of a database' \
+  allowed starts_with_account keeps-records default \
+  refused starts_with_account keeps-records database
 
 # It has to reach Kubernetes itself, for its own settings
 kubernetes=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')

@@ -76,6 +76,7 @@ sed -i \
 parts=()
 for part in infrastructure/*/; do
   part=${part%/}
+  # The fake admin repo already has a job for some
   ! grep -qx "  path: ./$part" "$admin_repo"/cluster/*.yaml || continue
   parts+=("$part")
   cat >"$admin_repo/cluster/${part//\//-}.yaml" <<YAML
@@ -128,10 +129,10 @@ helm template flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-oper
   fail "could not download the Flux Operator's chart, see above."
 # Cilium brings its own kinds when it starts
 cilium_version=$(sed -n 's/^CILIUM_VERSION=//p' tests/cluster/cluster.sh)
-for kind in ciliumnetworkpolicies ciliumclusterwidenetworkpolicies; do
+for kind in v2/ciliumnetworkpolicies v2/ciliumclusterwidenetworkpolicies v2alpha1/ciliumgatewayclassconfigs; do
   echo ---
   curl --fail --silent --show-error --location --retry 3 \
-    "https://raw.githubusercontent.com/cilium/cilium/v$cilium_version/pkg/k8s/apis/cilium.io/client/crds/v2/$kind.yaml"
+    "https://raw.githubusercontent.com/cilium/cilium/v$cilium_version/pkg/k8s/apis/cilium.io/client/crds/$kind.yaml"
 done >"$work/cilium.yaml" || fail "could not download Cilium's kinds, see above."
 flux-schema extract crd "$work/flux.yaml" "$work/flux-operator.yaml" "$work/cilium.yaml" \
   --output-dir "$output/schemas" >/dev/null

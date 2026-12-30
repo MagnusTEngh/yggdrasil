@@ -4,7 +4,7 @@
 #
 # "safe" is allowed. Each example changes it twice: "refused" must be refused with
 # a message that contains "because", and "allowed" must be allowed. A change can
-# have settings for the pod, for its container, and another namespace. null
+# have settings for the pod, for its container, annotations and another namespace. null
 # removes a setting. An example can also hold a Service or a NetworkPolicy instead.
 
 safe:
@@ -251,6 +251,14 @@ examples:
     refused:
       Service: {externalIPs: [192.0.2.7], ports: [{port: 80}]}
     allowed:
+      Service: {ports: [{port: 80}]}
+  - name: own-tailscale-address
+    because: Remove the tailscale.com annotations
+    refused:
+      annotations: {tailscale.com/expose: "true"}
+      Service: {ports: [{port: 80}]}
+    allowed:
+      annotations: {example.com/expose: "true"}
       Service: {ports: [{port: 80}]}
   - name: own-network-rules
     because: Only the platform decides
