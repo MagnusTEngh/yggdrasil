@@ -47,4 +47,4 @@ Talos doesn't always return to the old version by itself. A version that failed 
 
 The old version stays on the disk, as `Talos (v<old version>)` in the start menu that shows for five seconds on a connected screen. Picking it there lasts for one start. `talosctl rollback` then makes it the version that always starts. The lines with `Reset` in that menu erase the machine.
 
-The steps are in the admin repo, and `tests/cluster/upgrade.sh` tries exactly those.
+The steps are in the admin repo, and `tests/cluster/upgrade.sh` tries this way back.

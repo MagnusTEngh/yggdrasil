@@ -116,6 +116,8 @@ gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/di
   -f ref=<branch> -f 'inputs[test]=upgrade'
 ```
 
+It takes about 15 minutes. The run's summary then lists **Upgrade Talos** and **Upgrade Kubernetes**, and no line with `FAILED`.
+
 When Talos or Kubernetes moves to a new minor version, change its old version at the top of `tests/cluster/upgrade.sh` too.
 
 ### Read a failed run
@@ -164,7 +166,7 @@ nix develop -c tests/nodes/test_nodes.py
 
 ## Upgrade Script
 
-The tests of `scripts/upgrade.py` use a fake `talosctl` and take a few seconds:
+The tests of `scripts/upgrade.py` use a fake `talosctl` and take a few seconds. The last line is `OK`:
 
 ```bash
 nix develop -c tests/upgrade/test_upgrade.py
