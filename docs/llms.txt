@@ -33,6 +33,7 @@
 - [reference/glossary.md](reference/glossary.md): Project terms and their meaning, included from the root GLOSSARY.md. Read when you meet an unfamiliar term or have to name something.
 - [reference/machine-file.md](reference/machine-file.md): Every option in a machine file, the command that makes Talos settings from it, where private values go, and how the disk is divided. Read when you add, change or remove a machine, install Talos, or change the Talos settings of a node.
 - [reference/nodes.md](reference/nodes.md): Every machine in the cluster, with its hardware, wattage and labels. Read when you need to know what a node can run, what it costs to run or when it is on.
+- [reference/updates.md](reference/updates.md): Which app updates merge by themselves, when, which version is picked, and what to expect when an update breaks an app. Read when you own an app, choose an image, or review an update from Renovate.
 
 ## Architecture Decision Record (ADR)
 

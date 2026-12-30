@@ -18,7 +18,7 @@ fail() {
   exit 1
 }
 
-for tool in curl flate flux flux-schema helm kyverno talosctl; do
+for tool in curl flate flux flux-schema helm kyverno; do
   command -v "$tool" >/dev/null || fail "$tool is missing. Run this inside 'nix develop'."
 done
 
@@ -104,9 +104,8 @@ printf 'Rendering %s\n' "the fake admin repo and the sample" "${apps[@]}" "${par
 
 # --- Render ---
 
-# The version the cluster runs follows talosctl, as in tests/cluster/run.sh
-kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubernetes-version .*default "([^"]+)".*/\1/p')
-[ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from talosctl."
+kubernetes_version=$(sed -n 's/^kubernetes: //p' nodes/shared/versions.yaml)
+[ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from nodes/shared/versions.yaml."
 
 # An empty --skip-kinds includes Secrets and custom resource definitions
 flate build all --path "$admin_repo/cluster" \

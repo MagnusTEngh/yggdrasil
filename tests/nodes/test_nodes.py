@@ -134,6 +134,13 @@ class Settings(TestCase):
         self.assertEqual(node["labels"]["yggdrasil/availability"], "always-on")
         self.assertEqual(node["labels"]["yggdrasil/cost"], "low")
 
+    def test_kubernetes_version(self):
+        versions = self.write("versions.yaml", {"kubernetes": "1.37.1"})
+        with mock.patch.object(nodes, "VERSIONS", versions):
+            config = self.make(MACHINE)
+        self.assertRegex(str(config), r"/kubelet:v1\.37\.1\b")
+        self.assertRegex(str(config), r"/kube-apiserver:v1\.37\.1\b")
+
     def test_record_of_debugging_agents(self):
         config = self.make(MACHINE)
         arguments = config["KubeAPIServerConfig"]["extraArgs"]
