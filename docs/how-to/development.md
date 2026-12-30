@@ -19,7 +19,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl`, `renovate` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
@@ -27,7 +27,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Serving the fake admin repo | `openssh` |
 | GitHub | `gh` |
 
-`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` also decides which Talos and Kubernetes versions the test cluster runs.
+`flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Renovate](#renovate) updates all of these except `flake.lock`.
 
 Nix tools:
 
@@ -109,14 +109,14 @@ nix develop -c tests/cluster/run.sh
 
 `tests/cluster/upgrade.sh` starts the previous minor version of Talos and Kubernetes instead, and upgrades both with the [upgrade script](../reference/upgrade-script.md) to the versions this repo uses. It checks that an app and its data survive, also when the new Talos version can't start and someone picks the old one in the start menu.
 
-Run it when you change the script, or the version of `talosctl` in `flake.nix`. Choose **upgrade** under **What to test**, or start it from a terminal:
+Run it when you change the script, the version of `talosctl` in `flake.nix`, or the one in `nodes/shared/versions.yaml`. Choose **upgrade** under **What to test**, or start it from a terminal:
 
 ```bash
 gh api -X POST repos/MagnusTEngh/yggdrasil/actions/workflows/test-cluster.yml/dispatches \
   -f ref=<branch> -f 'inputs[test]=upgrade'
 ```
 
-When `flake.nix` moves to a new minor version of Talos, change the old version at the top of `tests/cluster/upgrade.sh` too.
+When Talos or Kubernetes moves to a new minor version, change its old version at the top of `tests/cluster/upgrade.sh` too.
 
 ### Read a failed run
 
@@ -169,6 +169,30 @@ The tests of `scripts/upgrade.py` use a fake `talosctl` and take a few seconds:
 ```bash
 nix develop -c tests/upgrade/test_upgrade.py
 ```
+
+## Renovate
+
+`.github/renovate.json` decides [which updates there are and which merge by themselves](../reference/updates.md). The tests run Renovate on this repo and on made-up releases, and take a few seconds. The last line is `OK`:
+
+```bash
+nix develop -c tests/renovate/test_renovate.py
+```
+
+| Version | How it is found |
+| --- | --- |
+| Image in an app file | The `image` line |
+| Images and Helm charts in `infrastructure/` | The normal lines of Kubernetes and Flux |
+| GitHub Actions | The `uses` lines |
+| Any other version | A comment on the line above, as below |
+
+```bash
+# renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
+CILIUM_VERSION=1.20.6
+```
+
+This comment works in `flake.nix`, `nodes/shared/versions.yaml` and the scripts and YAML files in `tests/cluster/`. In `flake.nix`, each checksum of a GitHub release also has the release behind it, such as `# siderolabs/talos v1.15.0`, so that both change together.
+
+`flake.lock` is updated by hand, because Nix can't wait seven days.
 
 ## Git Configuration
 

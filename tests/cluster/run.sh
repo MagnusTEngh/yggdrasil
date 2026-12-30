@@ -9,6 +9,7 @@
 set -euo pipefail
 
 # Flux's own version is in admin-repo/cluster/flux-instance.yaml.
+# renovate: datasource=github-releases depName=controlplaneio-fluxcd/flux-operator
 FLUX_OPERATOR_VERSION=0.65.0
 
 # This machine's address, as seen from the cluster

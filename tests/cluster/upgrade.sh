@@ -10,9 +10,11 @@
 set -euo pipefail
 
 # The newest release of the minor version before the one in flake.nix. Change
-# both lines together. The hash is in sha256sum.txt on the release's page.
+# version and hash together. The hash is in sha256sum.txt on the release's page.
 OLD_TALOS=1.14.9
 OLD_TALOSCTL_SHA256=08a909d44f01b9e808734cef4d06c8968b98c4518af2a26f98bcbd21c7e112f8
+# The newest release of the minor version before the one in nodes/shared/versions.yaml
+OLD_KUBERNETES=1.37.1
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/cluster/cluster.sh
@@ -22,7 +24,7 @@ need curl
 upgrade() {
   local part=$1 version=$2
   shift 2
-  "$here/../../scripts/upgrade.py" "$part" "$version" --node "$NODE" --save-to "$work/saved" "$@"
+  "$repo/scripts/upgrade.py" "$part" "$version" --node "$NODE" --save-to "$work/saved" "$@"
 }
 
 # Runs an upgrade that must fail with a certain message
@@ -62,9 +64,9 @@ check_app() {
 
 prepare
 new_talos=$(talosctl version --client --short | sed -nE 's/.*v([0-9.]+).*/\1/p' | head -n 1)
-new_kubernetes=$(talosctl upgrade-k8s --help | sed -nE 's/.*--to .*default "([^"]+)".*/\1/p')
-[ -n "$new_talos" ] && [ -n "$new_kubernetes" ] || fail "could not read the new versions from talosctl."
-echo "Testing an upgrade from Talos $OLD_TALOS to $new_talos, and Kubernetes to $new_kubernetes" |
+new_kubernetes=$(sed -n 's/^kubernetes: //p' "$repo/nodes/shared/versions.yaml")
+[ -n "$new_talos" ] && [ -n "$new_kubernetes" ] || fail "could not read the new versions."
+echo "Testing an upgrade from Talos $OLD_TALOS to $new_talos, and Kubernetes $OLD_KUBERNETES to $new_kubernetes" |
   tee "$output/summary.txt"
 
 mkdir "$work/old"
@@ -73,11 +75,16 @@ curl -fsSL --retry 3 -o "$work/old/talosctl" \
 echo "$OLD_TALOSCTL_SHA256  $work/old/talosctl" | sha256sum --check --quiet
 chmod +x "$work/old/talosctl"
 
-# A home machine that hasn't been upgraded yet was also set up by the old talosctl
-new_path=$PATH
+# A home machine that hasn't been upgraded yet was also set up by the old
+# talosctl, with the old version of Kubernetes
+new_path=$PATH new_repo=$repo
 PATH=$work/old:$PATH
+repo=$work/old-repo
+mkdir "$repo"
+cp -R "$new_repo/scripts" "$new_repo/nodes" "$repo/"
+sed -i "s/^kubernetes: .*/kubernetes: $OLD_KUBERNETES/" "$repo/nodes/shared/versions.yaml"
 start_cluster
-PATH=$new_path
+PATH=$new_path repo=$new_repo
 
 start_step "Start an app with data"
 kubectl apply -f "$here/keeps-data.yaml"
@@ -118,11 +125,10 @@ check_app
 finish_step
 
 start_step "Upgrade Talos"
-kubernetes_before=$(kubectl version -o json | python3 -c 'import json, sys; print(json.load(sys.stdin)["serverVersion"]["gitVersion"])')
 upgrade talos "$new_talos"
 check_app
 kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.osImage}{"\n"}' | grep -F "v$new_talos"
-kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kubeletVersion}{"\n"}' | grep -Fx "$kubernetes_before"
+kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kubeletVersion}{"\n"}' | grep -Fx "v$OLD_KUBERNETES"
 finish_step
 
 start_step "Upgrade Kubernetes"

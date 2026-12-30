@@ -2,7 +2,8 @@
 # What run.sh and upgrade.sh share: starting one virtual machine with Talos and
 # Cilium, timing each step, and removing everything again. Only for `source`.
 
-# Talos and Kubernetes follow the talosctl that is used.
+# The version of Talos is the one of talosctl.
+# renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
 CILIUM_VERSION=1.20.6
 
 CLUSTER=yggdrasil-test
@@ -11,6 +12,8 @@ MACHINE=test-node
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 output=$here/output
+# Where nodes.py and the version of Kubernetes come from
+repo=$here/../..
 
 fail() {
   echo "error: $*" >&2
@@ -123,11 +126,11 @@ prepare() {
   trap 'exit 130' INT TERM
 }
 
-# Starts Talos with Cilium, with the versions that belong to talosctl
+# Starts Talos with Cilium
 start_cluster() {
   start_step "Start Talos and Cilium"
-  kubernetes_version=$(talosctl cluster create qemu --help | sed -nE 's/.*--kubernetes-version .*default "([^"]+)".*/\1/p')
-  [ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from talosctl."
+  kubernetes_version=$(sed -n 's/^kubernetes: //p' "$repo/nodes/shared/versions.yaml")
+  [ -n "$kubernetes_version" ] || fail "could not read the Kubernetes version from nodes/shared/versions.yaml."
   {
     printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: cilium\nmanifest: |\n'
     helm template cilium cilium --repo https://helm.cilium.io --version "$CILIUM_VERSION" \
@@ -138,7 +141,7 @@ start_cluster() {
   # The same command as for a real machine, with fake private values
   cp -R "$here/admin-repo/nodes" "$work/private"
   talosctl gen secrets --output-file "$work/private/secrets.yaml"
-  "$here/../../scripts/nodes.py" settings "$here/nodes/$MACHINE.yaml" \
+  "$repo/scripts/nodes.py" settings "$here/nodes/$MACHINE.yaml" \
     --private "$work/private" --patch "$work/cilium-patch.yaml" --output "$work/settings"
 
   # The machine starts without settings, like a new one at home. talosctl also
