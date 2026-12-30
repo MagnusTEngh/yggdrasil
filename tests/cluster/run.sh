@@ -345,6 +345,42 @@ expect_page sample shared / "Hello from sample.example.com"
 expect_page flux.admin admin / "<title>Flux"
 finish_step
 
+# --- Measurements and logs ---
+
+# Looks something up at the admin entrance, as the platform admin does, and waits
+# until there is an answer
+expect_answer() {
+  local tool=$1 path=$2 query=$3 expected=$4
+  query=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$query")
+  expect_page "$tool.admin" admin "$path?query=$query" "$expected"
+}
+expect_measured() {
+  expect_answer metrics /api/v1/query "$1" '"value":['
+}
+
+start_step "Look up measurements and logs"
+wait_for_job flux-system monitoring "$commit"
+expect_page metrics.admin admin /vmui/ "<title>vmui"
+expect_page logs.admin admin /select/vmui/ "<title>UI for VictoriaLogs"
+# The machine: uptime, which also shows its restarts, CPU, memory and storage
+expect_measured 'time() - node_boot_time_seconds > 0'
+expect_measured 'node_cpu_seconds_total > 0'
+expect_measured 'node_memory_MemAvailable_bytes > 0'
+expect_measured 'node_filesystem_avail_bytes{mountpoint="/var"} > 0'
+expect_measured 'lvm_vg_free_size_bytes > 0'
+# The same for an app
+expect_measured 'kube_deployment_status_replicas_available{namespace="saves-files"} == 1'
+expect_measured 'kube_pod_container_status_restarts_total{namespace="saves-files"} >= 0'
+expect_measured 'container_cpu_usage_seconds_total{namespace="saves-files"} > 0'
+expect_measured 'container_memory_working_set_bytes{namespace="saves-files"} > 0'
+expect_measured 'kubelet_volume_stats_used_bytes{namespace="saves-files"} > 0'
+expect_answer logs /select/logsql/query '{kubernetes.pod_namespace="hello-world"} | limit 1' '"_msg"'
+expect_answer logs /select/logsql/query 'file:~"^/var/log/" | limit 1' "\"node\":\"$MACHINE\""
+expect_page metrics.admin admin /flags '-retentionPeriod="90d"'
+expect_page logs.admin admin /flags '-retentionPeriod="14d"'
+expect_page logs.admin admin /flags '-retention.maxDiskSpaceUsageBytes="8GiB"'
+finish_step
+
 # --- What is allowed, and what is refused ---
 
 start_step "Check what the cluster refuses"
@@ -371,6 +407,23 @@ finish_step
 start_step "Check the agents' record"
 ask_for_secret before-upgrade
 check_record before-upgrade
+finish_step
+
+# After the other steps, so that it has been busy for a while
+start_step "Check the memory of monitoring"
+# 0.75 for measurements, 0.65 for logs and 0.4 GiB for the rest: research/monitoring-memory.md
+planned=1843
+limits=$(kubectl -n monitoring get pods \
+  -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
+total=$(awk '!/^[^ ]+ [0-9]+Mi$/ { exit 1 } { total += $2 } END { print total }' <<<"$limits") ||
+  fail "every container in monitoring needs a memory limit in Mi, but they have: $limits"
+[ "$total" -le "$planned" ] || fail "monitoring may use $total Mi of memory, but $planned Mi is planned"
+stopped=$(kubectl -n monitoring get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}')
+[[ $stopped != *OOMKilled* ]] || fail "a part of monitoring ran out of memory"
+used=$(opens platform metrics.admin admin \
+  '/api/v1/query?query=sum(max_over_time(container_memory_working_set_bytes%7Bnamespace=%22monitoring%22%7D%5B1h%5D))/1048576' |
+  python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1])))')
+echo "Most memory used by monitoring: $used of $total Mi" | tee -a "$output/summary.txt"
 finish_step
 
 # --- The record must outlive a restart and an upgrade. This does both at once:

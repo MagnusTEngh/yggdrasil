@@ -15,7 +15,7 @@ spec:
     matchExpressions:
       - key: k8s:io.kubernetes.pod.namespace
         operator: NotIn
-        values: [kube-system, flux-system, storage, cert-manager, entrances]
+        values: [kube-system, flux-system, storage, cert-manager, entrances, monitoring]
       # Cilium's own health check has no namespace
       - key: k8s:io.kubernetes.pod.namespace
         operator: Exists

@@ -1,0 +1,134 @@
+# Collects the logs of the machine and every app. They are removed after 14 days,
+# or sooner if they take up too much space.
+# https://docs.victoriametrics.com/victorialogs/
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: logs
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: logs
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: victoria-logs-single
+      version: 0.13.16
+      sourceRef:
+        kind: HelmRepository
+        name: victoriametrics
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    server:
+      fullnameOverride: logs
+      retentionPeriod: 14d
+      # The oldest logs go first. The volume is larger, because merging files needs space.
+      retentionDiskSpaceUsage: 8GiB
+      extraArgs:
+        # Its warnings can quote a line of an app's log, and debugging agents may
+        # read what it writes
+        loggerLevel: ERROR
+      service:
+        # The chart's own default has no address, which the entrance can't lead to
+        clusterIP: ""
+      persistentVolume:
+        enabled: true
+        storageClassName: lvm
+        size: 10Gi
+      podSecurityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        requests:
+          cpu: 50m
+          memory: 512Mi
+        limits:
+          memory: 512Mi
+---
+# Reads the logs on the machine and sends them on
+# https://docs.victoriametrics.com/victorialogs/vlagent/
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: log-collector
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: log-collector
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: victoria-logs-collector
+      version: 0.3.12
+      sourceRef:
+        kind: HelmRepository
+        name: victoriametrics
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    fullnameOverride: log-collector
+    remoteWrite:
+      - url: http://logs.monitoring:9428
+        # What waits on the machine's disk while the logs can't be sent
+        maxDiskUsagePerURL: 500MiB
+    # Talos writes its own logs here. The record of debugging agents is in a folder
+    # below it, and stays out: it is kept longer, in a file of its own.
+    # https://docs.siderolabs.com/talos/v1.15/configure-your-talos-cluster/logging-and-telemetry/logging
+    fileCollector:
+      - glob: /var/log/*.log
+        extraFields: '{"node":"%{NODE}"}'
+    env:
+      - name: NODE
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+    extraArgs:
+      # Not hostname, because that is the name of its own pod
+      fileCollector.streamFields: node,file
+      # Its warnings can quote a line of an app's log, and debugging agents may
+      # read what it writes
+      loggerLevel: ERROR
+    # The chart also gives it /var/lib, where the cluster keeps every secret
+    defaultVolumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+    defaultVolumeMounts:
+      - name: varlog
+        mountPath: /var/log
+        readOnly: true
+    podSecurityContext:
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    resources:
+      requests:
+        cpu: 20m
+        memory: 128Mi
+      limits:
+        memory: 128Mi
