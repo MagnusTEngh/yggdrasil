@@ -6,7 +6,7 @@ when: you add an app, want data back, or need to know how long deleted data surv
 # Backups
 
 !!! warning "Only runs on the test cluster so far"
-    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Set up an app's backup](#set-up-an-apps-backup). Databases, the weekly check and the real store aren't built yet.
+    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Setup](#setup). Databases, the restore check and the real store aren't built yet.
 
 ## Choices
 
@@ -23,11 +23,11 @@ An app with nightly backups can also have a second copy in another store, such a
 
 The app stops at night while its files are copied, so that its files and database match. That usually takes a few minutes, and longer the first time. An app stays up only if it has a proven safe way to be copied while running, written in its app file.
 
-1. Between 00:00 and 01:00 UTC, always at the same minute for the same app, the backup looks for mistakes, such as a store that can't be reached. If it finds one, the app isn't stopped.
+1. Between 00:00 and 01:00 UTC, always at the same minute for the same app, the backup looks for mistakes, such as a wrong password or a store that can't be reached. If it finds one, the app isn't stopped.
 2. The app stops, its files are copied, and it starts again. An app that was already stopped stays stopped.
 3. Old backups are removed, the second copy is made, and the platform admin's monitoring is told that it worked.
 
-If something fails, the app starts again and the backup is tried once more. Each try gets at most 50 minutes, so that everything is done by 03:00 UTC, when [app updates](updates.md) start to merge. If the machine loses power, the backup is tried again and the app is started when it is back, even if that is later.
+If something fails, the app starts again and the backup is tried once more. Each try gets at most 50 minutes, so that everything is done by 03:00 UTC, when [app updates](updates.md) start to merge. If the machine loses power, the app is started when it is back, and the backup is tried again, even if that is after 03:00.
 
 ## How long backups are kept
 
@@ -41,42 +41,13 @@ Data you delete in an app disappears from the backups after about seven months: 
 
 Backups are encrypted before they leave the cluster, so the company storing them cannot read them. The platform admin can.
 
-## Set up an app's backup
+## Setup
 
-The platform admin does this in the admin repo, before an app file with `nightly` is merged. Without it, the app runs, but its backups fail.
-
-1. Give the names that backups may connect to in `platform-values`. They can't reach anything else:
-
-    | Value | What it is |
-    | --- | --- |
-    | `backup_store` | The store, such as `s3.example.com` |
-    | `backup_second_store` | The store for second copies. Leave it out if no app has one |
-    | `backup_ping` | The machine that hears of each success. Leave it out if nothing listens |
-
-2. Add a secret named `backup` for the app, beside its other secrets:
-
-    | Value | What it is |
-    | --- | --- |
-    | `RESTIC_REPOSITORY` | The app's own folder in the store, such as `s3:https://s3.example.com/bucket/<name>`. It must end with the app instance's name |
-    | `RESTIC_PASSWORD` | A password used only for this app instance. Without it, nobody can open the backups |
-    | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The cluster's login to the store |
-    | `PING_URL` | An address that is opened after each success. Leave it out if nothing listens |
-    | `SECOND_REPOSITORY`, `SECOND_PASSWORD` | The same for the second copy, if the app has one, such as `rest:https://backup.example.com/<name>`. A second store with S3 support must accept the same login as the first |
-
-3. Try it without waiting for the night. The app stops as it would at night:
-
-    ```bash
-    kubectl -n <name> create job try-backup --from=cronjob/backup
-    kubectl -n <name> logs --follow job/try-backup --all-containers
-    ```
-
-    `kubectl -n <name> get job try-backup` says `Complete` when it worked.
-
-[restic](https://restic.readthedocs.io/) makes the backups, so any computer with restic and these values can open them. The app can't read this secret.
+The platform admin adds the store and each app's password to the admin repo: [Set Up an App's Backup](../how-to/set-up-an-app-backup.md). Without a password, the app runs, but its backups fail.
 
 ## Checks
 
-The weekly check isn't built yet. Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
+The restore check isn't built yet. Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
 
 ## Getting data back
 

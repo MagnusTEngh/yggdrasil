@@ -14,6 +14,7 @@
 - [how-to/recover-yggdrasil.md](how-to/recover-yggdrasil.md): How to rebuild Yggdrasil or get people's data out after a total loss. Read when the cluster or its disk is gone, or the platform admin is unavailable for a long time.
 - [how-to/remove-an-app.md](how-to/remove-an-app.md): How to remove an app instance, its files, database and backups, and why the data is deleted by hand. Read when an app instance is no longer wanted, or files, a database or a backup were left behind by a removed app.
 - [how-to/send-an-app-secret.md](how-to/send-an-app-secret.md): How an app owner gives the platform admin a secret that their app needs. Read when your app needs a password or key from an outside service.
+- [how-to/set-up-an-app-backup.md](how-to/set-up-an-app-backup.md): How the platform admin sets up the backup store, an app's own password and its second copy, and tries a backup. Read when an app gets nightly backups, its backup fails, or the address of a backup store changes.
 - [how-to/test-an-app-on-your-computer.md](how-to/test-an-app-on-your-computer.md): How to try an app with Docker on your own computer, with the same kind of limits as in Yggdrasil. Read when you want to add an app, or your app works for you but not in Yggdrasil.
 
 ## Explanation

@@ -61,7 +61,7 @@ A missing value stops the Flux job that needs it, with a message that names the 
 A new folder in `apps/` is found by itself. Nothing else has to be edited.
 
 1. `find-apps.yaml` finds each folder and makes a namespace with the folder's name. In it, it puts a copy of the chart in `infrastructure/apps/chart/` together with the app file. This is one of Flux's [ArtifactGenerators](https://fluxcd.io/flux/components/source/artifactgenerators/).
-2. `run-apps.yaml` gives each namespace a service account and a Flux job, here a `HelmRelease`, which installs that chart.
+2. `run-apps.yaml` gives each namespace a service account for Flux, another one for backups, and a Flux job, here a `HelmRelease`, which installs that chart.
 3. The chart checks the app file and turns it into Kubernetes files. For an app with [nightly backups](../reference/backups.md) it also makes a job, `templates/backup.yaml`, which runs in the app's space with an account that can only stop and start the app. A mistake in the file stops only that app. The check on pull requests uses the same chart, so both give the same messages.
 
 A folder without an app file, or with a name the platform uses, stops updates for every app. The check refuses both before they are merged.

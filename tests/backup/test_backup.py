@@ -87,6 +87,20 @@ class Backup(AppWithFiles):
         with self.assertRaises(subprocess.CalledProcessError):
             self.restic("snapshots", password="password-of-another-app")
 
+    def test_a_lock_that_was_left_behind(self):
+        self.back_up()
+        locks = self.folder / "store" / "notes" / "locks"
+        # A check locks out everything else, as removing old backups does
+        check = subprocess.Popen(
+            ["restic", "--no-cache", "check"],
+            env={"PATH": os.environ["PATH"], **self.secret}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )  # fmt: skip
+        while not list(locks.iterdir()):
+            self.assertIsNone(check.poll(), "the check ended before it could be killed")
+        check.kill()
+        check.wait()
+        self.back_up()
+
     def test_a_second_night_adds_a_backup(self):
         self.back_up()
         self.note.write_text("changed")
@@ -162,6 +176,12 @@ class Backup(AppWithFiles):
     def test_no_second_copy_unless_asked(self):
         self.back_up(**{**self.second(), "SECOND_COPY": ""})
         self.assertFalse((self.folder / "second").exists())
+
+    def test_backs_up_even_if_the_second_store_is_gone(self):
+        (self.folder / "second").write_text("not a folder")
+        self.assertEqual(self.run_script("prepare", **self.second()).returncode, 0)
+        self.assertNotEqual(self.run_script("copy", **self.second()).returncode, 0)
+        self.assertEqual(self.ages(), [0])
 
     def test_second_copy_without_its_secret(self):
         self.expect_problem("SECOND_REPOSITORY is missing", **{**self.second(), "SECOND_REPOSITORY": ""})

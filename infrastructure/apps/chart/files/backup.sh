@@ -26,12 +26,11 @@ restic() {
 trap 'kill "$child" 2>/dev/null; wait "$child"; exit 143' TERM
 child=
 
-# The same for the store of the second copy, which has its own password
-in_second() (
-  export RESTIC_FROM_PASSWORD="$RESTIC_PASSWORD"
+# From here on, everything is about the second copy, which has its own password
+use_second_store() {
+  export RESTIC_FROM_REPOSITORY="$RESTIC_REPOSITORY" RESTIC_FROM_PASSWORD="$RESTIC_PASSWORD"
   export RESTIC_REPOSITORY="$SECOND_REPOSITORY" RESTIC_PASSWORD="$SECOND_PASSWORD"
-  restic "$@"
-)
+}
 
 check_value() {
   [ -n "$2" ] || fail "$1 is missing. Add it to the app's secret \"backup\" in the admin repo."
@@ -45,25 +44,22 @@ check_folder() {
   esac
 }
 
-# Makes the app's folder in a store the first time. $1 is what runs restic.
-open_store() {
-  run=$1
-  shift
+# Removes the locks that a stopped job left behind, and makes the app's folder in the
+# store the first time
+prepare_store() {
   status=0
-  "$run" cat config >/dev/null || status=$?
+  restic unlock || status=$?
   case $status in
     0) ;;
     # Only this means that there is nothing yet
-    10) "$run" init "$@" ;;
+    10) restic init "$@" ;;
     *) exit "$status" ;;
   esac
-  # Only locks that a stopped job left behind
-  "$run" unlock
 }
 
 # Grouped by app, or a folder that the app no longer has would keep its old backups
 remove_old() {
-  "$1" forget --host "$APP" --group-by host --retry-lock 5m --prune \
+  restic forget --host "$APP" --group-by host --retry-lock 5m --prune \
     --keep-within-daily 7d --keep-within-weekly 1m --keep-within-monthly 6m
 }
 
@@ -74,11 +70,7 @@ prepare() {
     check_folder SECOND_REPOSITORY "${SECOND_REPOSITORY:-}"
     check_value SECOND_PASSWORD "${SECOND_PASSWORD:-}"
   fi
-  open_store restic
-  if [ -n "${SECOND_COPY:-}" ]; then
-    # The same pieces in both, or the second one would store everything twice
-    open_store in_second --from-repo "$RESTIC_REPOSITORY" --copy-chunker-params
-  fi
+  prepare_store
 }
 
 copy() {
@@ -86,10 +78,14 @@ copy() {
   restic backup --host "$APP" --group-by host --retry-lock 5m files
   # stop-app.sh waits for this to start the app again
   touch work/copied
-  remove_old restic
+  remove_old
   if [ -n "${SECOND_COPY:-}" ]; then
-    in_second copy --from-repo "$RESTIC_REPOSITORY" --host "$APP" --retry-lock 5m
-    remove_old in_second
+    # Not in the first step, because the first backup is worth having without this
+    use_second_store
+    # The same pieces in both, or the second one would store everything twice
+    prepare_store --copy-chunker-params
+    restic copy --host "$APP" --retry-lock 5m
+    remove_old
   fi
   ping
 }

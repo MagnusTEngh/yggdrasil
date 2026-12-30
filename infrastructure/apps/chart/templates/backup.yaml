@@ -44,47 +44,27 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           initContainers:
+            {{- if not $file.backup.staysUp }}
+            - name: start-app
+              {{- include "stop-app step" (dict "root" . "step" "start") | nindent 14 }}
+            {{- end }}
             - name: prepare
-              {{- include "backup step" (list . $file "prepare") | nindent 14 }}
+              {{- include "backup step" (dict "root" . "file" $file "step" "prepare") | nindent 14 }}
             {{- if not $file.backup.staysUp }}
             # Runs until the others are done, because of its restartPolicy:
             # https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
             - name: stop-app
               restartPolicy: Always
-              image: ghcr.io/fluxcd/flux-cli:v2.10.2@sha256:93ea80c999baa0638323fda24a74780ec74ae28c2866f8a1c8dfb39d0466122f
-              command: [sh, -c]
-              args:
-                - {{ .Files.Get "files/stop-app.sh" | quote }}
-              workingDir: /backup
-              env:
-                - name: APP
-                  value: {{ $name | quote }}
-                - name: HOME
-                  value: /backup/work
               startupProbe:
                 exec:
                   command: [test, -e, /backup/work/stopped]
                 periodSeconds: 2
                 failureThreshold: 180
-              resources:
-                requests:
-                  cpu: 10m
-                  memory: 32Mi
-                limits:
-                  cpu: 500m
-                  memory: 128Mi
-                  ephemeral-storage: 100Mi
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop: [ALL]
-              volumeMounts:
-                - name: work
-                  mountPath: /backup/work
+              {{- include "stop-app step" (dict "root" . "step" "keep-stopped") | nindent 14 }}
             {{- end }}
           containers:
             - name: copy
-              {{- include "backup step" (list . $file "copy") | nindent 14 }}
+              {{- include "backup step" (dict "root" . "file" $file "step" "copy") | nindent 14 }}
           volumes:
             - name: work
               emptyDir:
@@ -98,14 +78,12 @@ spec:
 
 {{- /* A container that runs one step of backup.sh */}}
 {{- define "backup step" }}
-{{- $root := index . 0 }}
-{{- $file := index . 1 }}
 image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 command: [sh, -c]
 args:
-  - {{ $root.Files.Get "files/backup.sh" | quote }}
+  - {{ .root.Files.Get "files/backup.sh" | quote }}
   - backup.sh
-  - {{ index . 2 }}
+  - {{ .step }}
 workingDir: /backup
 envFrom:
   # Without it, the script says what is missing
@@ -114,9 +92,9 @@ envFrom:
       optional: true
 env:
   - name: APP
-    value: {{ $root.Release.Namespace | quote }}
+    value: {{ .root.Release.Namespace | quote }}
   - name: SECOND_COPY
-    value: {{ if $file.backup.secondCopy }}"true"{{ else }}""{{ end }}
+    value: {{ if .file.backup.secondCopy }}"true"{{ else }}""{{ end }}
   - name: RESTIC_CACHE_DIR
     value: /backup/work/cache
 resources:
@@ -135,9 +113,40 @@ securityContext:
 volumeMounts:
   - name: work
     mountPath: /backup/work
-  {{- range $folder, $_ := $file.storage }}
+  {{- range $folder, $_ := .file.storage }}
   - name: {{ printf "files-%s" (include "volume name" $folder) | quote }}
     mountPath: {{ printf "/backup/files%s" $folder | quote }}
     readOnly: true
   {{- end }}
+{{- end }}
+
+{{- /* A container that runs one step of stop-app.sh */}}
+{{- define "stop-app step" }}
+image: ghcr.io/fluxcd/flux-cli:v2.10.2@sha256:93ea80c999baa0638323fda24a74780ec74ae28c2866f8a1c8dfb39d0466122f
+command: [sh, -c]
+args:
+  - {{ .root.Files.Get "files/stop-app.sh" | quote }}
+  - stop-app.sh
+  - {{ .step }}
+workingDir: /backup
+env:
+  - name: APP
+    value: {{ .root.Release.Namespace | quote }}
+  - name: HOME
+    value: /backup/work
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+    ephemeral-storage: 100Mi
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+volumeMounts:
+  - name: work
+    mountPath: /backup/work
 {{- end }}

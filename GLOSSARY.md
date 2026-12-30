@@ -37,6 +37,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Backup choice**
 : What an app instance states about its backups: nightly, or none with a written reason.
 
+**Backup store**
+: A place outside the cluster that keeps the encrypted backups. Each app instance has its own folder and password there.
+
 **Cheap checks**
 : The checks that run on every pull request, drafts included, without starting a cluster.
 
@@ -81,6 +84,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **Sandbox**
 : An extra wall between an app and the machine it runs on. Every image runs in it unless it is a well-known image.
+
+**Second copy**
+: An extra copy of an app instance's backups in another backup store. It is off unless the app file asks for it.
 
 **Shared dashboard**
 : The page with statistics that every user can open. An app instance appears there only if its app owner has turned it on.

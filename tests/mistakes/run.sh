@@ -147,6 +147,12 @@ expect app-files "backup.nightly.table isn't built yet" "a restore check of a da
 plant_app planted 's/none: .*/nightly: {file: note}\n  staysUp: true/; $a storage: {/data: 1Gi}'
 expect app-files "backup.staysUp must say how" "an app that stays up without a safe way to copy it"
 
+plant_app planted 's/none: .*/nightly: {file: note}\n  secondCopy: "no"/; $a storage: {/data: 1Gi}'
+expect app-files "backup.secondCopy must be true or false" "a second copy that isn't clearly on or off"
+
+plant_app planted 's/none: .*/nightly: {file: note}\n  stayUp: Its files never change/; $a storage: {/data: 1Gi}'
+expect app-files "backup.stayUp isn't an option" "a misspelled option for the backup"
+
 plant_app planted '/^outsideSandbox:/d'
 expect app-files "outsideSandbox needs a reason" "no reason to run outside the sandbox"
 

@@ -369,6 +369,19 @@ found=$(in_store saves-files snapshots)
 [[ $found == *saves-files* && $found != *"$old"* ]] || fail "a backup of saves-files that is 300 days old should be gone: $found"
 finish_step
 
+start_step "Start an app after a power cut"
+# As a backup leaves it when the machine loses power, with a store that doesn't answer
+kubectl -n saves-files patch deployment app -p \
+  '{"metadata":{"annotations":{"yggdrasil/stopped-for-backup":"true"}},"spec":{"replicas":0}}'
+kill -STOP "$store"
+start_backup saves-files after-power-cut
+kubectl -n saves-files wait deployment/app --for=jsonpath='{.status.readyReplicas}'=1 --timeout=3m ||
+  fail "saves-files stayed stopped after a power cut"
+kill -CONT "$store"
+finish_backup saves-files after-power-cut Complete
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+finish_step
+
 start_step "Fail a backup"
 before=$(pings saves-files)
 in_app saves-files 'touch /data/closed && chmod 0 /data/closed'
