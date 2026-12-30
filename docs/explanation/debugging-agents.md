@@ -42,6 +42,7 @@ The values of an app's `secrets` are not part of this. Agents see only their nam
 - Read Secrets or ConfigMaps.
 - Run commands in an app, or connect directly to an app or database.
 - Change, restart or remove anything.
+- Open the pages with [measurements and logs](../reference/monitoring.md), where every app's logs are.
 - Reach Talos, which runs the machine and can read every app's logs.
 
 The [test cluster](../how-to/development.md#test-cluster) tries these on every pull request that changes more than docs, except the last one: agents get no login for Talos.
@@ -53,6 +54,7 @@ The rights belong to a group named `debugging-agents`, in `infrastructure/debugg
 Keep it safe when you add something to the platform:
 
 - A new platform part gets its own permission for its logs, in the file that makes its namespace, such as `infrastructure/storage/namespace.yaml`, or in the file above if it has none of its own. Authentik never does.
+- The parts that collect logs may only write errors about themselves, because their warnings can quote a line of an app's log. `infrastructure/monitoring/logs.yaml` sets that.
 - Agents can read Flux jobs and the settings of every container. Take secrets from a Secret there, and never write them out. A value that Flux fills in, such as `${domain}`, is written out too, so never use that for a secret.
 
 ## The record of what agents asked for

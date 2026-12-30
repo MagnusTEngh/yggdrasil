@@ -1,0 +1,27 @@
+# Installs what collects measurements and logs
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: monitoring
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: platform-values
+    # Agents can only read its logs once the role for that exists
+    - name: debugging-agents
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  wait: true
+  path: ./infrastructure/monitoring
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    # Fail on a missing value, even when there are no values at all
+    substituteStrategy: Always
+    substituteFrom:
+      - kind: Secret
+        name: platform-values
