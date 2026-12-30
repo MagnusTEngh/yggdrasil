@@ -50,6 +50,20 @@ jobs:
       - name: Build docs
         run: nix develop -c scripts/build-docs.sh
 
+  # Shown on the run's own page, because a pull request from a fork can't post comments
+  summary:
+    name: Summary for the reviewer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the pull request merged into its base, and that base
+          persist-credentials: false
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Say what would change in the cluster
+        run: nix develop -c scripts/summary.py HEAD^1
+
   # Drafts, pull requests into another branch than main, and changes to only docs
   # or research don't need the test cluster
   changes:
@@ -93,7 +107,7 @@ jobs:
   all-checks:
     name: ${{ needs.changes.outputs.ready == 'true' && 'All checks' || 'All cheap checks' }}
     if: always()
-    needs: [hooks, mistakes, docs, changes, test-cluster]
+    needs: [hooks, mistakes, docs, summary, changes, test-cluster]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every other job passed

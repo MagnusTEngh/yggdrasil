@@ -34,7 +34,7 @@ Use what the app supports best. SQLite is a good choice for a small app, because
 
 ## Memory, CPU and storage
 
-Each app states its own limits, database included. There is no fixed maximum: the platform admin approves the numbers, and the pull request shows how much is left on the machine.
+Each app states its own limits, database included. There is no fixed maximum: the platform admin approves the numbers, and the [summary](summary.md) of the pull request shows how much is left on the machine.
 
 | Resource | At the limit | Reserved for the app |
 | --- | --- | --- |

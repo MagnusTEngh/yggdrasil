@@ -51,6 +51,14 @@ To see the files that Flux would install, with fake values filled in, open `test
 nix develop -c tests/render/run.sh
 ```
 
+To see what your branch would change in the cluster, as the [summary](../reference/summary.md) for the reviewer, run:
+
+```bash
+nix develop -c scripts/summary.py
+```
+
+It compares your files with the commit on `origin/main` that your branch started from. It prints a page that starts with `# What this changes in the cluster`.
+
 When you add or change a check, plant a mistake for it in `tests/mistakes/run.sh`. That script proves that every check fails when it should:
 
 ```bash

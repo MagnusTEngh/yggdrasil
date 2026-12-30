@@ -97,6 +97,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Start page**
 : The web page where players start a game server. Everyone in the access groups that may play can use it, and the server stops by itself when nobody is playing.
 
+**Summary**
+: The page that says in plain words what a pull request would change in the cluster. The checks make it for the reviewer.
+
 **Test cluster**
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.
 
