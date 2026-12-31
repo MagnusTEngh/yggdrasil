@@ -16,11 +16,11 @@ import argparse
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -33,6 +33,8 @@ POSTGRES_VERSIONS = REPO / "infrastructure" / "postgres-versions" / "versions.ya
 # On a volume with an app's old files: whose they are, and the claim that held them
 OLD_FILES = "yggdrasil/old-files-of"
 OLD_CLAIM = "yggdrasil/old-claim"
+# On the nightly backup while "finish" deletes old data, because "undo" needs all of it
+FINISHING = "yggdrasil/finishing-restore"
 # On the space of a temporary copy: which app it is a copy of
 COPY_OF = "yggdrasil/copy-of"
 # What the app's database is called while its old data is kept
@@ -81,14 +83,8 @@ class Space:
 
     def apply(self, *items: dict) -> None:
         """Make these, or change them if they are there."""
-        # Not "run", because this one gets its files from here
-        result = subprocess.run(
-            ["kubectl", "--namespace", self.name, "apply", "--server-side", "--filename", "-"],
-            input=json.dumps({"apiVersion": "v1", "kind": "List", "items": items}),
-            capture_output=True, text=True, check=False,
-        )  # fmt: skip
-        if result.returncode:
-            raise Problem(f"kubectl failed:\n{result.stderr}")
+        files = json.dumps({"apiVersion": "v1", "kind": "List", "items": items})
+        run("kubectl", "--namespace", self.name, "apply", "--server-side", "--filename", "-", text=files)
 
     # --- The app ---
 
@@ -114,15 +110,20 @@ class Space:
         """Whether the nightly backup is kept from running, as it is during a restore."""
         return self.get("cronjob/backup")["spec"].get("suspend", False)
 
+    def mark_finishing(self, finishing: bool) -> None:
+        """Remember that the old data is being deleted, or forget it."""
+        change = {"metadata": {"annotations": {FINISHING: "true" if finishing else None}}}
+        self.kubectl("patch", "cronjob/backup", "--patch", json.dumps(change))
+
+    def finishing(self) -> bool:
+        """Whether some of the old data may be deleted already."""
+        return FINISHING in self.get("cronjob/backup")["metadata"].get("annotations", {})
+
     def busy(self) -> list[str]:
-        """Return the backups and restores that run now."""
-        jobs = self.get("jobs")["items"]
+        """Return the backups and restores that haven't ended, also one that waits for its second try."""
         return [
-            job["metadata"]["name"] for job in jobs
-            if job.get("status", {}).get("active") and any(
-                container["name"] in ("copy", "restore", "load")
-                for container in job["spec"]["template"]["spec"]["containers"]
-            )
+            job["metadata"]["name"] for job in self.get("jobs")["items"]
+            if job["spec"]["template"]["spec"].get("serviceAccountName") == "backup" and not result_of(job)
         ]  # fmt: skip
 
     # --- The job in infrastructure/apps/chart/templates/restore.yaml ---
@@ -155,15 +156,10 @@ class Space:
         self.kubectl("delete", "job", name, "--ignore-not-found", "--cascade=foreground")
         self.apply({"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": name}, "spec": job["spec"]})
 
-        def ended() -> str:
-            conditions = self.get("job", name).get("status", {}).get("conditions", [])
-            return next((item["type"] for item in conditions
-                         if item["type"] in ("Complete", "Failed") and item["status"] == "True"), "")  # fmt: skip
-
         # The job has a time limit of its own
-        wait_until(lambda: bool(ended()), 5 * 3600, f"the job {name} doesn't end")
+        wait_until(lambda: bool(result_of(self.get("job", name))), 5 * 3600, f"the job {name} doesn't end")
         log = self.job_log(name)
-        if ended() == "Failed":
+        if result_of(self.get("job", name)) == "Failed":
             raise Problem(f"the job {name} failed:\n{log.strip()}")
         self.kubectl("delete", "job", name)
         return log
@@ -196,7 +192,10 @@ class Space:
         pod = job["spec"]["template"]["spec"]
         for containers in (pod.get("initContainers", []), pod["containers"]):
             containers[:] = [with_backup(item, backup) if item["name"] == "restore" else item for item in containers]
-        self.run_job("restore", job)
+        for line in self.run_job("restore", job).splitlines():
+            # What backup.sh says about a folder that isn't in the backup
+            if line.startswith("This backup is older than"):
+                say(line)
 
     # --- The database ---
 
@@ -247,6 +246,22 @@ class Space:
     def old_data(self) -> bool:
         """Whether the data from before a restore is still kept."""
         return bool(self.old_volumes()) or (self.has_database() and self.database_exists(OLD_DATABASE))
+
+
+def result_of(job: dict) -> str:
+    """Return Complete or Failed, or nothing while a job isn't done."""
+    conditions = job.get("status", {}).get("conditions", [])
+    ends = [item["type"] for item in conditions if item["type"] in ("Complete", "Failed") and item["status"] == "True"]
+    return ends[0] if ends else ""
+
+
+@contextmanager
+def if_it_fails(advice: str) -> Iterator[None]:
+    """Add what to do next to a problem, also when the person stops the script."""
+    try:
+        yield
+    except (Problem, KeyboardInterrupt) as problem:
+        raise Problem(f"{str(problem).strip() or 'stopped halfway'}\n\n{advice}") from None
 
 
 def with_backup(container: dict, backup: str) -> dict:
@@ -310,7 +325,6 @@ def list_backups(app: Space) -> None:
 
 def start(app: Space, backup: str) -> None:
     """Restore the app, and keep its old data."""
-    job = app.restore_job()
     if app.old_data():
         raise Problem(f"the old data of an earlier restore is still there. Run finish or undo for {app.name} first.")
     say("Looking for the backup...")
@@ -321,12 +335,20 @@ def start(app: Space, backup: str) -> None:
     if app.has_database():
         check_database_room(app, database_size)
     check_disk_room(sum(map(claim_size, claims)))
-    app.pause_backups(True)
-    if busy := app.busy():
-        app.pause_backups(False)
+    app.mark_finishing(False)
+    advice = (
+        "The restore isn't done, and nothing is lost. "
+        f"To go back to how it was, run: scripts/restore.py undo {app.name}"
+    )
+    with if_it_fails(advice):
+        app.pause_backups(True)
+        busy = app.busy()
+        if busy:
+            app.pause_backups(False)
+    if busy:
         raise Problem(f"{busy[0]} runs now. Try again when it is done.")
 
-    try:
+    with if_it_fails(advice):
         say(f"Stopping {app.name}...")
         app.stop_app()
         say("Putting its old data aside...")
@@ -342,11 +364,6 @@ def start(app: Space, backup: str) -> None:
         say(f"Starting {app.name}...")
         app.start_app()
         app.pause_backups(False)
-    except (Problem, KeyboardInterrupt) as problem:
-        raise Problem(
-            f"{problem or 'stopped halfway'}\n\nThe restore isn't done, and nothing is lost. "
-            f"To go back to how it was, run: scripts/restore.py undo {app.name}"
-        ) from None
     say(
         f"\nDone. Open {app.name} and check it, together with the app owner. Its old data is kept until you run one of these:\n"
         f"  scripts/restore.py finish {app.name}   deletes the old data, when all is well\n"
@@ -369,10 +386,11 @@ def put_files_aside(app: Space, claim: dict) -> None:
 
 def finish(app: Space) -> None:
     """Delete the old data."""
-    if not app.old_data():
+    if not app.old_data() and not app.finishing():
         raise Problem(f"there is no old data of {app.name}")
     if app.backups_paused():
         raise Problem(f"the restore of {app.name} isn't done. Run undo instead.")
+    app.mark_finishing(True)
     if app.has_database():
         app.ask_database(f"drop database if exists {OLD_DATABASE} with (force)")
     for volume in app.old_volumes():
@@ -380,11 +398,14 @@ def finish(app: Space) -> None:
         name = volume["metadata"]["name"]
         patch_volume(name, {"spec": {"persistentVolumeReclaimPolicy": "Delete"}})
         wait_until(lambda name=name: volume_gone(name), 120, f"the volume {name} isn't deleted")
+    app.mark_finishing(False)
     say(f"Done. The old data of {app.name} is deleted.")
 
 
 def undo(app: Space) -> None:
     """Bring the old data back, and delete what was restored."""
+    if app.finishing():
+        raise Problem(f"finish already deleted some of the old data of {app.name}. Run finish again.")
     if not app.old_data() and not app.backups_paused():
         raise Problem(f"there is no restore of {app.name} to undo")
     app.pause_backups(True)
@@ -410,8 +431,9 @@ def bring_files_back(app: Space, volume: dict) -> None:
     old = json.loads(volume["metadata"]["annotations"][OLD_CLAIM])
     claim_name = old["metadata"]["name"]
     claim = app.get("persistentvolumeclaim", claim_name)
-    # The restore can have stopped before it took this volume away
-    if claim.get("spec", {}).get("volumeName") != name:
+    # The restore can have stopped before it took this volume away. A claim that is being
+    # deleted still has it, but not for long.
+    if claim.get("spec", {}).get("volumeName") != name or "deletionTimestamp" in claim["metadata"]:
         app.kubectl("delete", "persistentvolumeclaim", claim_name, "--ignore-not-found", "--timeout=5m")
         # Kept for a claim with this name, also if Flux makes that before this script does.
         # Without a uid, because the new claim has another one than the old:
@@ -420,6 +442,7 @@ def bring_files_back(app: Space, volume: dict) -> None:
         patch_volume(name, {"spec": {"claimRef": reserved | {"uid": None, "resourceVersion": None}}})
         app.apply(old)
         app.kubectl("wait", "persistentvolumeclaim", claim_name, "--for=jsonpath={.spec.volumeName}=" + name, "--timeout=2m")
+        app.kubectl("wait", "persistentvolumeclaim", claim_name, "--for=jsonpath={.status.phase}=Bound", "--timeout=2m")
     patch_volume(name, {
         "metadata": {"labels": {OLD_FILES: None}, "annotations": {OLD_CLAIM: None}},
         "spec": {"persistentVolumeReclaimPolicy": "Delete"},
@@ -445,7 +468,10 @@ def copy(app: Space, backup: str, apps: Path) -> None:
         + sum(mebibytes(item["spec"]["storage"]["size"]) for item in items if item["kind"] == "Cluster")
     )
 
-    try:
+    with if_it_fails(
+        f"The copy isn't done. {app.name} itself wasn't touched. "
+        f"To remove what was made, run: scripts/restore.py remove-copy {app.name}"
+    ):
         say(f"Making {new.name}...")
         labels = {COPY_OF: app.name, "pod-security.kubernetes.io/enforce": "restricted"}
         new.apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": new.name, "labels": labels}})
@@ -464,11 +490,6 @@ def copy(app: Space, backup: str, apps: Path) -> None:
         new.fill(backup)
         say(f"Starting {new.name}...")
         new.start_app()
-    except (Problem, KeyboardInterrupt) as problem:
-        raise Problem(
-            f"{problem or 'stopped halfway'}\n\nThe copy isn't done. {app.name} itself wasn't touched. "
-            f"To remove what was made, run: scripts/restore.py remove-copy {app.name}"
-        ) from None
     say(
         "\nDone. To open the copy at http://localhost:8080, leave this running:\n"
         f"  kubectl --namespace {new.name} port-forward service/app 8080:80\n"
@@ -505,39 +526,32 @@ def remove_copy(app: Space) -> None:
     say(f"Done. The copy is deleted. {app.name} itself wasn't touched.")
 
 
+ACTIONS = {
+    "list": (list_backups, "show the app's backups"),
+    "start": (start, "restore the app, and keep its old data"),
+    "finish": (finish, "delete the old data, when the restored app works"),
+    "undo": (undo, "bring the old data back, and delete what was restored"),
+    "copy": (copy, "restore a temporary copy beside the app"),
+    "remove-copy": (remove_copy, "delete the temporary copy"),
+}
+
+
 def main() -> int:
     """Do what was asked and return an exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parts = parser.add_subparsers(dest="action", required=True)
-    for action, meaning in {
-        "list": "show the app's backups",
-        "start": "restore the app, and keep its old data",
-        "finish": "delete the old data, when the restored app works",
-        "undo": "bring the old data back, and delete what was restored",
-        "copy": "restore a temporary copy beside the app",
-        "remove-copy": "delete the temporary copy",
-    }.items():
+    for action, (_, meaning) in ACTIONS.items():
         part = parts.add_parser(action, help=meaning)
         part.add_argument("name", help="the app instance, which is the name of its folder")
-        if action in ("start", "copy"):
-            part.add_argument("--backup", default="latest", help="the ID of an older backup, from list")
-        if action == "copy":
-            part.add_argument("--apps", type=Path, default=REPO / "apps", help="the folder with app files, if it isn't apps/")
-    options = parser.parse_args()
-    app = Space(options.name)
+    for action in ("start", "copy"):
+        parts.choices[action].add_argument("--backup", default="latest", help="the ID of an older backup, from list")
+    parts.choices["copy"].add_argument(
+        "--apps", type=Path, default=REPO / "apps", help="the folder with app files, if it isn't apps/"
+    )
+    options = vars(parser.parse_args())
+    act, _ = ACTIONS[options.pop("action")]
     try:
-        if options.action == "list":
-            list_backups(app)
-        elif options.action == "start":
-            start(app, options.backup)
-        elif options.action == "finish":
-            finish(app)
-        elif options.action == "undo":
-            undo(app)
-        elif options.action == "copy":
-            copy(app, options.backup, options.apps)
-        else:
-            remove_copy(app)
+        act(Space(options.pop("name")), **options)
     except Problem as problem:
         print(f"error: {problem}", file=sys.stderr)
         return 1

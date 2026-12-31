@@ -19,13 +19,12 @@ spec:
       # A second try would find what the first one left
       backoffLimit: 0
       template:
+        {{- if $database }}
         metadata:
           labels:
-            yggdrasil/restore-of: {{ include "backup of" . | quote }}
-            {{- if $database }}
             # database.yaml lets it in
             yggdrasil/uses-database: "true"
-            {{- end }}
+        {{- end }}
         spec:
           restartPolicy: Never
           activeDeadlineSeconds: 14400

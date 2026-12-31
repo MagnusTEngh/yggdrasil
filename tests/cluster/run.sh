@@ -544,15 +544,16 @@ restore() {
   "$here/../../scripts/restore.py" "$@"
 }
 
-# What keeps-records or a copy of it has now: its note, and whether the record is there
+# What keeps-records or a copy of it has now: its note, and which of the two records
 state_of() {
-  local record=gone
-  [[ $(instance=${1:-keeps-records} records) != *'"keep me"'* ]] || record=kept
-  echo "$(in_app "${1:-keeps-records}" 'cat /data/note'), record $record"
+  echo "$(in_app "${1:-keeps-records}" 'cat /data/note')," \
+    "$(instance=${1:-keeps-records} records | jq -r '[.[].title | select(. == "keep me" or . == "broken")] | join(" and ")')"
 }
 
 start_step "Restore an app with a database"
-[ "$(state_of)" = "broken, record gone" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
+# Only in the broken data, so that undoing a restore must bring it back
+records --header "'Content-Type: application/json'" --post-data "'{\"title\": \"broken\"}'"
+[ "$(state_of)" = "broken, broken" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
 [[ $(restore list keeps-records) == *"$good"* ]] || fail "the good backup of keeps-records isn't listed"
 # Another app must keep answering all the time
 : >"$work/answers"
@@ -563,14 +564,14 @@ done &
 asking=$!
 background+=("$asking")
 restore start keeps-records --backup "$good"
-[ "$(state_of)" = "keep me, record kept" ] || fail "keeps-records was not restored: $(state_of)"
+[ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records was not restored: $(state_of)"
 ! result=$(restore start keeps-records 2>&1) || fail "a second restore could delete the old data of the first"
 [[ $result == *"old data of an earlier restore"* ]] || fail "a second restore was refused for another reason: $result"
 finish_step
 
 start_step "Undo a restore"
 restore undo keeps-records
-[ "$(state_of)" = "broken, record gone" ] || fail "keeps-records did not get its old data back: $(state_of)"
+[ "$(state_of)" = "broken, broken" ] || fail "keeps-records did not get its old data back: $(state_of)"
 finish_step
 
 start_step "Undo a failed restore"
@@ -584,7 +585,7 @@ echo broken >"$work/broken/database/app.dump"
 ! result=$(restore finish keeps-records 2>&1) || fail "the old data could be deleted after a failed restore"
 [[ $result == *"isn't done"* ]] || fail "finish was refused for another reason: $result"
 restore undo keeps-records
-[ "$(state_of)" = "broken, record gone" ] || fail "keeps-records did not get its old data back: $(state_of)"
+[ "$(state_of)" = "broken, broken" ] || fail "keeps-records did not get its old data back: $(state_of)"
 finish_step
 
 start_step "Confirm a restore"
@@ -593,7 +594,7 @@ kept=$(kubectl get pv -l yggdrasil/old-files-of=keeps-records -o name)
 [ -n "$kept" ] || fail "the old files of keeps-records are not kept"
 restore finish keeps-records
 kubectl -n storage wait "lvmvolume/${kept#persistentvolume/}" --for=delete --timeout=1m
-[ "$(state_of)" = "keep me, record kept" ] || fail "keeps-records lost what was restored: $(state_of)"
+[ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records lost what was restored: $(state_of)"
 kill "$asking"
 ! grep -q no "$work/answers" || fail "hello-again stopped answering while keeps-records was restored"
 grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
@@ -603,9 +604,9 @@ finish_step
 
 start_step "Open a temporary copy"
 restore copy keeps-records --backup "$good" --apps "$here/apps"
-[ "$(state_of keeps-records-copy)" = "keep me, record kept" ] || fail "the copy has other data: $(state_of keeps-records-copy)"
+[ "$(state_of keeps-records-copy)" = "keep me, keep me" ] || fail "the copy has other data: $(state_of keeps-records-copy)"
 in_app keeps-records-copy 'echo changed >/data/note'
-[ "$(state_of)" = "keep me, record kept" ] || fail "the copy changed keeps-records itself: $(state_of)"
+[ "$(state_of)" = "keep me, keep me" ] || fail "the copy changed keeps-records itself: $(state_of)"
 restore remove-copy keeps-records
 ! kubectl get namespace keeps-records-copy 2>/dev/null || fail "the copy is still there"
 left=$(kubectl get pv | grep keeps-records-copy || true)

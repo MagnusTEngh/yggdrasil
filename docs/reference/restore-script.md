@@ -23,7 +23,7 @@ nix develop -c scripts/restore.py remove-copy <name>
 | Command | What it does |
 | --- | --- |
 | `start` | Stops the app, puts its files and database aside, restores both from the same night, and starts the app. It first checks that the backup opens and that there is enough room. Only this app stops. |
-| `finish` | Deletes the old data. Run it once the restored app works. |
+| `finish` | Deletes the old data. Run it once the restored app works. After that, `undo` can't bring it back. |
 | `undo` | Brings the old data back, and deletes what was restored, with everything people added since. It also works after a restore that failed or was cut off. |
 
 - **Old files** stay on their own volume, and the app gets a new one of the same size. Until `finish`, both take up space on the disk.
@@ -48,6 +48,7 @@ An app with a Postgres outside the cluster can't have a copy, because that isn't
 | --- | --- |
 | `has no nightly backup, or isn't an app from an app file` | The name is wrong, or the app file says `none`. An app whose folder was removed must be put back first. |
 | `the old data of an earlier restore is still there` | Run `finish` or `undo` first, so that no old data is lost. |
+| `finish already deleted some of the old data` | `finish` was cut off. Run it again. It is too late for `undo`. |
 | `runs now. Try again when it is done` | A backup or restore of this app is running. |
 | `the database's storage has … MB free` | Write a larger `database.storage` in the app file, and wait until Flux has installed that. It can't be made smaller again. |
 | `the disk has … MB left for storage` | There is no room for a second set of volumes. Delete what [removed apps](../how-to/remove-an-app.md) left behind, or a temporary copy. |
