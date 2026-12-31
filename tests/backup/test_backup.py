@@ -122,11 +122,12 @@ class Backup(AppWithFiles):
         self.back_up()
         kept = self.ages()
         self.assertEqual([age for age in kept if age < 7], [0, 1, 2, 3, 4, 5, 6], "daily for 7 days")
-        # Seven days in a row touch one or two weeks, and four touch one or two months
-        self.assertIn(len([age for age in kept if 9 <= age <= 15]), (1, 2), "weekly for a month")
+        self.assertEqual([age for age in kept if age > 190], [], "nothing older")
+        # Seven days in a row touch one or two weeks, and four touch one or two months.
+        # The last day of a month can be among the seven, and is kept as the monthly one.
+        self.assertIn(len([age for age in kept if 9 <= age <= 15]), (1, 2, 3), "weekly for a month")
         self.assertIn(len([age for age in kept if 60 <= age <= 63]), (1, 2), "monthly for 6 months")
         self.assertIn(120, kept, "monthly for 6 months")
-        self.assertEqual([age for age in kept if age > 190], [], "nothing older")
 
     def old_backup(self, time: str, folder: str) -> subprocess.CompletedProcess:
         return subprocess.run(
