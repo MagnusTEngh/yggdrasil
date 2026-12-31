@@ -45,7 +45,7 @@ Every morning at 06:00 UTC, the cluster looks for problems. If there are any, th
 | A failed Flux update | Not ready for 30 minutes |
 | A certificate that expires | Less than 14 days left. It should have been renewed long before |
 | A Talos or Kubernetes upgrade that waits | Renovate's pull request has been open for three weeks |
-| A blind spot | Measurements are missing, or it can't reach GitHub |
+| A blind spot | Measurements are still missing after ten minutes, or it can't reach GitHub |
 
 It covers apps and platform parts alike. What is newer than the time in the table, or was switched on more recently, isn't reported until the next day. An app that was stopped on purpose, such as a game server when nobody plays, doesn't count as down.
 

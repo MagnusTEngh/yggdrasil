@@ -18,7 +18,7 @@ spec:
     spec:
       # The script tries again by itself. A second run could send the message twice.
       backoffLimit: 0
-      activeDeadlineSeconds: 900
+      activeDeadlineSeconds: 3600
       template:
         spec:
           restartPolicy: Never

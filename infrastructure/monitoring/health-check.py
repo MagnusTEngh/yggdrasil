@@ -40,8 +40,8 @@ CHECKS = [
     (
         "The database `{namespace}/{pod}` is down",
         """max_over_time(kube_pod_status_ready{condition="true"}[15m]) == 0
-           and on(namespace, pod) kube_pod_info{created_by_kind="Cluster"}
-           and on(namespace, pod) kube_pod_info offset 15m""",
+           and on(uid) kube_pod_info{created_by_kind="Cluster"}
+           and on(uid) kube_pod_info offset 15m""",
     ),
     (
         "`{namespace}/{container}` restarted {value:.0f} times since yesterday",
@@ -124,11 +124,22 @@ def days(number: float) -> str:
     return f"{whole} day" if whole == 1 else f"{whole} days"
 
 
+def missing_measurements() -> list[str]:
+    """Waits up to ten minutes for them, because the machine may have just started."""
+    for minutes_left in range(10, -1, -1):
+        try:
+            missing = [what for what, name in NEEDED.items() if not measure(f"count({name})")]
+        except OSError:
+            if not minutes_left:
+                raise
+        else:
+            if not missing or not minutes_left:
+                return missing
+        time.sleep(60)
+
+
 def problems_in_cluster() -> list[str]:
-    problems = []
-    for what, name in NEEDED.items():
-        if not measure(f"count({name})"):
-            problems.append(f"There are no measurements of {what}")
+    problems = [f"There are no measurements of {what}" for what in missing_measurements()]
     for message, query in CHECKS:
         found = [labels | {"value": value, "days": days(value)} for labels, value in measure(query)]
         problems += sorted(message.format_map(labels) for labels in found)

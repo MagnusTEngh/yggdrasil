@@ -49,8 +49,8 @@ HEALTHY = {
     'kube_statefulset_replicas{namespace="monitoring",statefulset="logs"}': 1,
     'kube_statefulset_status_replicas_available{namespace="monitoring",statefulset="logs"}': 1,
     'kube_daemonset_status_number_unavailable{namespace="monitoring",daemonset="log-collector"}': 0,
-    'kube_pod_info{namespace="mealie",pod="database-1",created_by_kind="Cluster"}': 1,
-    'kube_pod_status_ready{namespace="mealie",pod="database-1",condition="true"}': 1,
+    'kube_pod_info{namespace="mealie",pod="database-1",uid="2",created_by_kind="Cluster"}': 1,
+    'kube_pod_status_ready{namespace="mealie",pod="database-1",uid="2",condition="true"}': 1,
     f"kube_pod_container_status_restarts_total{CONTAINER}": 40,
     f"container_memory_working_set_bytes{CONTAINER}": 50 * MIB,
     f"kube_pod_container_resource_limits{LIMIT}": 100 * MIB,
@@ -144,7 +144,7 @@ class HealthCheck(unittest.TestCase):
         self.printed = io.StringIO()
         with (
             mock.patch.dict(os.environ, environment),
-            mock.patch.object(health_check.time, "sleep"),
+            mock.patch.object(health_check.time, "sleep", self.sleep),
             contextlib.redirect_stdout(self.printed),
             contextlib.redirect_stderr(self.printed),
         ):
@@ -152,6 +152,9 @@ class HealthCheck(unittest.TestCase):
                 health_check.main()
             except SystemExit as stopped:
                 return str(stopped)
+
+    def sleep(self, seconds: int):
+        """What happens while the check waits. Here nothing, and at once."""
 
     def assert_reports(self, *problems: str):
         """Checks that one message has exactly these lines, and a ping came after it."""
@@ -194,11 +197,29 @@ class HealthCheck(unittest.TestCase):
             f"kube_deployment_status_replicas_available{APP}": new(0),
             'kube_statefulset_status_replicas_available{namespace="monitoring",statefulset="logs"}': new(0),
             'kube_daemonset_status_number_unavailable{namespace="monitoring",daemonset="log-collector"}': new(1),
-            'kube_pod_status_ready{namespace="mealie",pod="database-1",condition="true"}': new(0),
+            'kube_pod_status_ready{namespace="mealie",pod="database-1",uid="2",condition="true"}': new(0),
             f"container_memory_working_set_bytes{CONTAINER}": new(95 * MIB),
             'node_memory_MemAvailable_bytes{node="home"}': new(1),
             READY: lambda age: None,
             FLUX.format("Unknown", "Progressing", "False"): new(1),
+        })  # fmt: skip
+        self.assert_all_well()
+
+    def test_waits_for_measurements_after_the_machine_started(self):
+        def sleep(seconds):
+            if seconds == 60:
+                self.measured({})
+
+        self.sleep = sleep
+        self.assert_all_well()
+
+    def test_a_database_that_was_just_replaced_is_not_down(self):
+        name = 'namespace="mealie",pod="database-1"'
+        self.measured({
+            f'kube_pod_info{{{name},uid="2",created_by_kind="Cluster"}}': lambda age: 1 if age > 2 * MINUTE else None,
+            f'kube_pod_status_ready{{{name},uid="2",condition="true"}}': lambda age: 1 if age > 2 * MINUTE else None,
+            f'kube_pod_info{{{name},uid="4",created_by_kind="Cluster"}}': lambda age: 1 if age <= 2 * MINUTE else None,
+            f'kube_pod_status_ready{{{name},uid="4",condition="true"}}': lambda age: 0 if age <= 2 * MINUTE else None,
         })  # fmt: skip
         self.assert_all_well()
 
@@ -235,10 +256,10 @@ class HealthCheck(unittest.TestCase):
 
     def test_database_that_is_down(self):
         self.measured({
-            'kube_pod_status_ready{namespace="mealie",pod="database-1",condition="true"}': 0,
+            'kube_pod_status_ready{namespace="mealie",pod="database-1",uid="2",condition="true"}': 0,
             # A finished job isn't ready either, but that is no problem
-            'kube_pod_info{namespace="mealie",pod="backup-1",created_by_kind="Job"}': 1,
-            'kube_pod_status_ready{namespace="mealie",pod="backup-1",condition="true"}': 0,
+            'kube_pod_info{namespace="mealie",pod="backup-1",uid="3",created_by_kind="Job"}': 1,
+            'kube_pod_status_ready{namespace="mealie",pod="backup-1",uid="3",condition="true"}': 0,
         })  # fmt: skip
         self.assert_reports("The database `mealie/database-1` is down")
 

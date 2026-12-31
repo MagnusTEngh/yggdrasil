@@ -165,7 +165,7 @@ When Talos or Kubernetes moves to a new minor version, change its old version at
 | `store.log`, `second-store.log`, `pings.log` | What the stand-ins for the backup stores and the monitoring were asked |
 | `outside-database.log` | What the Postgres outside the cluster wrote |
 | `public-repo-server.log` | What Flux fetched from the copy of this repo |
-| `outside.log` | What the health check sent to the stand-in for Discord and for the machine outside the cluster |
+| `outside.log` | What the health check sent to and asked of the stand-in for Discord, GitHub and the machine outside the cluster |
 | `kubernetes/` | Every pod's log and description, one folder per namespace |
 | `talos-support.zip` | Logs and state from Talos |
 | `yggdrasil-test-*.log` | What the machine printed while starting |
