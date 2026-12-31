@@ -661,8 +661,10 @@ finish_backup login first Complete
 [ "$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)" = "$pods" ] ||
   fail "the backup stopped the login, which should stay up"
 [ "$(pings login)" = 1 ] || fail "the backup of the login should ping once, but did $(pings login) times"
-in_store login dump latest /files/database.dump | grep -aq kari || fail "the backup of the login does not have kari"
-! grep -rq kari "$work/store" || fail "the backup of the login is not encrypted"
+in_store login dump latest /files/database.dump >"$work/login.dump"
+grep -q kari "$work/login.dump" || fail "the backup of the login does not have kari"
+grep -q authentik_core_user "$work/login.dump" || fail "the next check looks for the wrong text"
+! grep -rq authentik_core_user "$work/store" || fail "the backup of the login is not encrypted"
 # What went wrong since the backup
 as_authentik_admin DELETE "/api/v3/core/users/$kari/"
 ! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
