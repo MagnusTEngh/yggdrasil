@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # How people join, log in and are removed. Only for `source`, by run.sh, after login.sh.
-# It leaves behind kari in family with a password, and ola in friends with a passkey.
+# It leaves behind kari in family with a password, whose number is $kari, ola in friends
+# with a passkey, and per, who was removed. akadmin has a passkey afterwards.
 # run.sh has in_authentik, $admin_password, and the stand-in that writes discord.log.
 
 start_step "Give the admin a passkey"
@@ -21,6 +22,19 @@ log_in_with_passkey akadmin || fail "akadmin could not log in with only the pass
 finish_step
 
 start_step "Invite people"
+for page in "$here"/../../infrastructure/login/join-*.yaml; do
+  group=$(basename "$page" .yaml)
+  diff <(sed "s/${group#join-}/family/g" "$page") "$here/../../infrastructure/login/join-family.yaml" ||
+    fail "$page should differ from join-family.yaml only in the name of the group"
+done
+# Makes an invitation look as if it was made some hours ago
+make_older() {
+  in_authentik shell -c "
+from datetime import timedelta
+from authentik.events.models import Event
+event = Event.objects.get(action='model_created', context__model__pk='${1#itoken%3D}'.replace('-', ''))
+Event.objects.filter(pk=event.pk).update(created=event.created - timedelta(hours=$2))" >/dev/null
+}
 invitation=$(invite family)
 join kari family "$invitation" fake-password-of-kari || fail "kari could not join"
 [ "$(members family)" = kari ] || fail "kari should be the only one in family, but in it are: $(members family)"
@@ -38,7 +52,9 @@ expect_no_entry() {
 }
 expect_no_entry "a used invitation" join mallory family "$invitation" fake-password-of-mallory
 expect_no_entry "an expired invitation" join mallory family "$(invite family '-1 minute')" fake-password-of-mallory
-expect_no_entry "an invitation for longer than 48 hours" join mallory family "$(invite family '+49 hours')" fake-password-of-mallory
+old=$(invite family '+7 days')
+make_older "$old" 49
+expect_no_entry "an invitation from more than 48 hours ago" join mallory family "$old" fake-password-of-mallory
 expect_no_entry "an invitation that works more than once" join mallory family "$(single_use=false invite family)" fake-password-of-mallory
 expect_no_entry "an invitation for another group" join mallory family "$(invite friends)" fake-password-of-mallory
 expect_no_entry "no invitation" join mallory family "" fake-password-of-mallory
@@ -74,7 +90,9 @@ expect_messages 1 'A person was changed or removed by hand'
 finish_step
 
 start_step "Remove a person"
-join per friends "$(invite friends)" fake-password-of-per || fail "per could not join"
+almost_old=$(invite friends)
+make_older "$almost_old" 47
+join per friends "$almost_old" fake-password-of-per || fail "per could not join"
 log_in per fake-password-of-per || fail "per could not log in"
 homepage per >/dev/null || fail "per could not open the homepage"
 as_authentik_admin PATCH "/api/v3/core/users/$(person_id per)/" '{"is_active": false}' >/dev/null

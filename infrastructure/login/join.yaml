@@ -23,6 +23,7 @@ entries:
 
         from django.utils.timezone import now
 
+        from authentik.events.models import Event
         from authentik.stages.invitation.models import Invitation
 
         # What the link ends with
@@ -31,12 +32,18 @@ entries:
             invitation = Invitation.objects.filter(pk=UUID(link.get("itoken", ""))).first()
         except ValueError:
             return True
-        # Authentik itself allows an invitation without an end, or for every group
+        if not invitation:
+            return True
+        # An invitation doesn't know when it was made, but Authentik's log does
+        young = Event.objects.filter(
+            action="model_created",
+            context__model__pk=invitation.pk.hex,
+            created__gt=now() - timedelta(hours=48),
+        ).exists()
+        # Authentik itself allows an invitation for longer, or for every group
         return not (
-            invitation
+            young
             and invitation.single_use
-            and invitation.expires
-            and now() < invitation.expires <= now() + timedelta(hours=48, minutes=1)
             and invitation.flow
             and invitation.flow.pk.hex == context["flow_plan"].flow_pk
         )

@@ -22,8 +22,9 @@ MESSAGE_PORT=8002
 STORE_PORT=9000
 SECOND_STORE_PORT=8000
 PING_PORT=8001
-# On that machine too, for a database outside the cluster and messages from the login. An address on the internet,
-# because the home network is closed to apps. This one is reserved for examples.
+# On that machine too, for a database outside the cluster and messages from the login. An
+# address on the internet, because the home network is closed to apps. This one is
+# reserved for examples.
 OUTSIDE=203.0.113.1
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -768,10 +769,10 @@ background+=($!)
 wait_for_job flux-system login "$commit"
 wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
+expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 finish_step
 
 admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-repo/login/secrets.yaml")
-expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 # shellcheck source=tests/cluster/people.sh
 source "$here/people.sh"
 

@@ -86,7 +86,7 @@ spec:
             secretKeyRef:
               name: secrets
               key: DISCORD_URL
-        # It has no way there, and no rights in Kubernetes
+        # It can't reach the rest of the internet, and has no rights in Kubernetes
         - name: AUTHENTIK_DISABLE_UPDATE_CHECK
           value: "true"
         - name: AUTHENTIK_DISABLE_STARTUP_ANALYTICS

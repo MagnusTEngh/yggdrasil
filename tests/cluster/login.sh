@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Uses Authentik as people do, through the shared entrance. Only for `source`, by
-# run.sh, which has run_in, in_authentik, $certificate and $work.
+# run.sh, which has run_in, $here, $certificate and $work.
 
 # Asks Authentik for something as a person, like the pages in a browser do:
 #   ask_authentik <person> <method> <path> [<JSON to send>]
@@ -105,7 +105,8 @@ add_to_homepage() {
 }
 
 # Makes an invitation to an access group, and prints what its link ends with. The last
-# argument is when it expires, as for the command "date".
+# argument is when it expires, as for the command "date". With $single_use=false, it works
+# more than once.
 invite() {
   local group=$1 expires=${2:-+48 hours} flow
   flow=$(as_authentik_admin GET "/api/v3/flows/instances/join-$group/" | jq .pk) || return
@@ -115,7 +116,7 @@ invite() {
 }
 
 # Joins with an invitation, and fails if it isn't accepted. Without a password, the person
-# chooses a passkey.
+# chooses a passkey. Their email address is <person>@example.com, or $email.
 join() {
   local person=$1 group=$2 invitation=$3 password=${4:-} choice=passkey pages=() page
   [ -z "$password" ] || {
