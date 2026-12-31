@@ -138,8 +138,13 @@
           kubernetes-helm
           kyverno
           crane
+          restic
+          restic-rest-server
+          versitygw
+          wget
           curl
           victoriametrics
+          jq
           sops
           age
           openssh

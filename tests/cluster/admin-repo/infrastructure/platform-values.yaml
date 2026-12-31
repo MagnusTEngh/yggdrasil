@@ -8,3 +8,8 @@ metadata:
   namespace: flux-system
 stringData:
   domain: example.com
+  # The names that the nightly backups may reach. All lead to the machine that runs
+  # run.sh, which plays every part.
+  backup_store: home.flux-system.svc.cluster.local
+  backup_second_store: home.flux-system.svc.cluster.local
+  backup_ping: home.flux-system.svc.cluster.local

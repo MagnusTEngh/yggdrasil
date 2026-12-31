@@ -17,7 +17,11 @@ HOST=10.5.0.1
 ADMIN_REPO_PORT=2222
 PUBLIC_REPO_PORT=8080
 # Also in admin-repo/monitoring/health-check.yaml
-OUTSIDE_PORT=8002
+MESSAGE_PORT=8002
+# These are also in admin-repo/apps/*/backup.yaml
+STORE_PORT=9000
+SECOND_STORE_PORT=8000
+PING_PORT=8001
 # On that machine too, for a database outside the cluster. An address on the internet,
 # because the home network is closed to apps. This one is reserved for examples.
 OUTSIDE=203.0.113.1
@@ -25,7 +29,7 @@ OUTSIDE=203.0.113.1
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/cluster/cluster.sh
 source "$here/cluster.sh"
-need flux sops age-keygen sshd git initdb postgres psql
+need flux sops age-keygen sshd git initdb postgres psql jq restic rest-server versitygw
 
 commit=$(git -C "$here" rev-parse HEAD)
 [ -z "$(git -C "$here" status --porcelain)" ] ||
@@ -128,6 +132,45 @@ kubectl apply -f "$admin_repo/cluster/flux-instance.yaml"
 kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 finish_step
 
+# --- Stand-ins for the backup stores and the address that hears of each success ---
+
+start_step "Serve the backup stores"
+# A name in the cluster that leads to this machine, which is outside it, like one at
+# home. hello-again lists the name in its app file too, and must not reach it.
+kubectl apply -f - <<YAML
+apiVersion: v1
+kind: Service
+metadata:
+  name: home
+  namespace: flux-system
+spec:
+  clusterIP: None
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: home
+  namespace: flux-system
+  labels:
+    kubernetes.io/service-name: home
+addressType: IPv4
+endpoints:
+  - addresses: ["$HOST"]
+YAML
+mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
+touch "$work/pings/saves-files" "$work/pings/hello-again"
+# Has the S3 interface, like the real store
+ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
+  versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
+store=$!
+rest-server --listen "$HOST:$SECOND_STORE_PORT" --path "$work/second-store" --no-auth \
+  >"$output/second-store.log" 2>&1 &
+background+=("$store" $!)
+python3 -u -m http.server --bind "$HOST" --directory "$work/pings" "$PING_PORT" \
+  >"$output/pings.log" 2>&1 &
+background+=($!)
+finish_step
+
 # --- Install main ---
 
 # Waits until a Flux job has installed a commit and everything in it is ready
@@ -193,8 +236,8 @@ bridge=$(ip -o -4 address show to "$HOST" | awk '{print $2}')
 # Goes away together with the cluster's network
 sudo ip address add "$OUTSIDE/32" dev "$bridge"
 outside=$work/outside-database
-password=$(sed -n 's/^  DB_PASSWORD: //p' "$here/admin-repo/apps/outside-database/secrets.yaml")
-initdb --pgdata "$outside" --username outside --pwfile <(echo "$password") \
+outside_password=$(sed -n 's/^  DB_PASSWORD: //p' "$here/admin-repo/apps/outside-database/secrets.yaml")
+initdb --pgdata "$outside" --username outside --pwfile <(echo "$outside_password") \
   --auth-host scram-sha-256 --auth-local trust >/dev/null
 echo "host all all all scram-sha-256" >>"$outside/pg_hba.conf"
 postgres -D "$outside" -h "$OUTSIDE" -k "$outside" 2>"$output/outside-database.log" &
@@ -310,6 +353,124 @@ reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 finish_step
 
+# --- Backups ---
+
+# Runs an app's nightly backup now. Call finish_backup next.
+start_backup() {
+  kubectl -n "$1" create job "$2" --from=cronjob/backup
+}
+
+# Waits until a backup ends as expected: Complete or Failed
+finish_backup() {
+  kubectl -n "$1" wait "job/$2" --for="condition=$3" --timeout=4m ||
+    fail "the backup $2 of $1 should be $3: $(kubectl -n "$1" logs --all-containers --prefix -l "job-name=$2" --tail=20)"
+}
+
+# Looks at the backups of an app as the platform admin would
+in_store() {
+  local app=$1
+  shift
+  AWS_ACCESS_KEY_ID=fake-value-for-store-login AWS_SECRET_ACCESS_KEY=fake-value-for-store-key \
+    RESTIC_PASSWORD=${password:-fake-value-for-backup-of-$app} \
+    restic --no-cache --repo "s3:http://$HOST:$STORE_PORT/backups/$app" "$@"
+}
+
+pings() {
+  grep -c "GET /$1 " "$output/pings.log" || true
+}
+
+# The real time of a backup must not come in the middle of a test. Flux leaves this
+# alone, because the chart doesn't mention it.
+pause_backups() {
+  kubectl -n "$1" patch cronjob backup -p '{"spec":{"suspend":true}}'
+}
+
+start_step "Back up an app"
+pause_backups saves-files
+pause_backups hello-again
+# Only for the first run after main got shared volumes: main made these without, and
+# then two pods can't have the same one. Remove this once main has them.
+kubectl -n storage get lvmvolumes -o name | while read -r volume; do
+  kubectl -n storage patch "$volume" --type merge -p '{"spec":{"shared":"yes"}}'
+done
+in_app saves-files 'rm /data/filler'
+start_backup saves-files first
+kubectl -n saves-files wait deployment/app --for=jsonpath='{.spec.replicas}'=0 --timeout=3m
+# The store hangs, so the app stays stopped while Flux installs it again
+kill -STOP "$store"
+kubectl -n saves-files wait pod -l app=saves-files --field-selector status.phase=Running --for=delete --timeout=1m
+flux -n saves-files reconcile helmrelease app --force
+[ "$(kubectl -n saves-files get deployment app -o jsonpath='{.spec.replicas}')" = 0 ] ||
+  fail "Flux started saves-files during its backup"
+kill -CONT "$store"
+finish_backup saves-files first Complete
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+[ "$(pings saves-files)" = 1 ] || fail "the backup of saves-files should ping once, but did $(pings saves-files) times"
+finish_step
+
+start_step "Look into the backup stores"
+[ "$(in_store saves-files dump latest /files/data/note)" = "keep me" ] || fail "the backup of saves-files has other files"
+! grep -rq "keep me" "$work/store" "$work/second-store" || fail "the backup of saves-files is not encrypted"
+! result=$(password=fake-value-for-backup-of-hello-again in_store saves-files snapshots 2>&1) ||
+  fail "the password of hello-again opens the backup of saves-files"
+[[ $result == *"wrong password"* ]] || fail "the backup of saves-files did not open for another reason: $result"
+note=$(RESTIC_PASSWORD=fake-value-for-second-copy-of-saves-files restic --no-cache \
+  --repo "rest:http://$HOST:$SECOND_STORE_PORT/saves-files" dump latest /files/data/note)
+[ "$note" = "keep me" ] || fail "the second copy of saves-files has other files"
+finish_step
+
+start_step "Back up a stopped app"
+# An old backup, which this one must remove
+old=$(date -d '300 days ago' +%F)
+in_store saves-files backup --host saves-files --time "$old 12:00:00" "$here/apps"
+kubectl -n saves-files scale deployment/app --replicas=0
+start_backup saves-files stopped
+finish_backup saves-files stopped Complete
+[ "$(kubectl -n saves-files get deployment app -o jsonpath='{.spec.replicas}')" = 0 ] ||
+  fail "the backup started saves-files, which was stopped before"
+kubectl -n saves-files scale deployment/app --replicas=1
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+found=$(in_store saves-files snapshots)
+[[ $found == *saves-files* && $found != *"$old"* ]] || fail "a backup of saves-files that is 300 days old should be gone: $found"
+finish_step
+
+start_step "Start an app after a power cut"
+# As a backup leaves it when the machine loses power, with a store that doesn't answer
+kubectl -n saves-files patch deployment app -p \
+  '{"metadata":{"annotations":{"yggdrasil/stopped-for-backup":"true"}},"spec":{"replicas":0}}'
+kubectl -n saves-files wait pod -l app=saves-files --field-selector status.phase=Running --for=delete --timeout=1m
+kill -STOP "$store"
+start_backup saves-files after-power-cut
+kubectl -n saves-files wait deployment/app --for=jsonpath='{.status.readyReplicas}'=1 --timeout=3m ||
+  fail "saves-files stayed stopped after a power cut"
+kill -CONT "$store"
+finish_backup saves-files after-power-cut Complete
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+finish_step
+
+start_step "Fail a backup"
+before=$(pings saves-files)
+in_app saves-files 'touch /data/closed && chmod 0 /data/closed'
+# With one try, because Kubernetes makes the file readable when the app starts again,
+# so the second one would work
+kubectl -n saves-files create job failing --from=cronjob/backup --dry-run=client -o json |
+  jq '.spec.backoffLimit = 0' | kubectl apply -f -
+finish_backup saves-files failing Failed
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+[ "$(pings saves-files)" = "$before" ] || fail "a failed backup of saves-files pinged"
+in_app saves-files 'rm -f /data/closed && grep -q "keep me" /data/note' || fail "saves-files did not start again as it was"
+finish_step
+
+start_step "Back up an app that stays up"
+generation=$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')
+start_backup hello-again first
+finish_backup hello-again first Complete
+[ "$(in_store hello-again dump latest /files/data/note)" = saved ] || fail "the backup of hello-again has other files"
+[ "$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')" = "$generation" ] ||
+  fail "the backup stopped hello-again, which should stay up"
+[ ! -e "$work/second-store/hello-again" ] || fail "hello-again got a second copy without asking for one"
+finish_step
+
 # Lets Flux go from one commit of this repo to another
 switch_commit() {
   grep -rl "$1" "$admin_repo/cluster" | xargs sed -i "s/$1/$2/"
@@ -368,6 +529,7 @@ wait_for_app saves-files
 wait_for_app keeps-records
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 expect_record "keeps-records lost what was in its database"
+pause_backups saves-files
 finish_step
 
 start_step "Give a folder more room"
@@ -395,10 +557,12 @@ kubectl -n flux-system run platform \
   --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
 kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
 
-# Runs a command in an app, or in the platform's pod
+# Runs a command in an app, or in the platform's pod. access-cases.sh makes the one
+# for a backup.
 run_in() {
   local pod=(-n "$1" deployment/app)
   [ "$1" != platform ] || pod=(-n flux-system pod/platform)
+  [ "$1" != backup ] || pod=(-n saves-files pod/as-backup)
   kubectl exec "${pod[@]}" -- "${@:2}"
 }
 
@@ -468,7 +632,7 @@ finish_step
 # --- The daily health check ---
 
 start_step "Check the cluster's health"
-"$here/outside.py" "$HOST" "$OUTSIDE_PORT" "$output/outside.log" &
+"$here/outside.py" "$HOST" "$MESSAGE_PORT" "$output/outside.log" &
 background+=($!)
 # The real time of the check must not come in the middle of this. Flux leaves this
 # alone, because Git doesn't mention it.
@@ -487,7 +651,7 @@ wait_for_job flux-system monitoring-secrets "$(git -C "$admin_repo" rev-parse HE
 # problems are minutes old, so what must last 15 minutes or longer lasts one here.
 shorter='sed -E "s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
 kubectl -n monitoring create job health-check-now --from=cronjob/health-check --dry-run=client -o json |
-  kubectl set env --local -f - "PULL_REQUESTS=http://$HOST:$OUTSIDE_PORT/pulls" -o json |
+  kubectl set env --local -f - "PULL_REQUESTS=http://$HOST:$MESSAGE_PORT/pulls" -o json |
   python3 -c '
 import json, sys
 job = json.load(sys.stdin)

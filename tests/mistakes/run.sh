@@ -140,6 +140,30 @@ expect app-files "owner is missing" "no app owner"
 plant_app planted '/^backup:/,$d'
 expect app-files "backup is missing" "no backup choice"
 
+plant_app planted 's/none: .*/none: no/'
+expect app-files "backup.none needs a reason" "no backup without a reason"
+
+plant_app planted 's/none: .*/nightly: {file: note}/'
+expect app-files "backup.nightly needs storage" "a backup of an app that saves nothing"
+
+plant_app planted 's/none: .*/nightly: {file: \/data\/note}/; $a storage: {/data: 1Gi}'
+expect app-files "backup.nightly.file must be the path of a file" "a file for the restore check outside the backup"
+
+plant_app planted 's/none: .*/nightly: {table: recipes}/; $a storage: {/data: 1Gi}'
+expect app-files "backup.nightly.table isn't built yet" "a restore check of a database, which isn't built yet"
+
+plant_app planted 's/none: .*/nightly: {file: note}/; $a storage: {/data: 1Gi}\ndatabase: {postgres: 17, memory: 256Mi, storage: 1Gi}'
+expect app-files "backup.nightly doesn't back up a database yet" "a backup that would leave out the database"
+
+plant_app planted 's/none: .*/nightly: {file: note}\n  staysUp: true/; $a storage: {/data: 1Gi}'
+expect app-files "backup.staysUp must say how" "an app that stays up without a safe way to copy it"
+
+plant_app planted 's/none: .*/nightly: {file: note}\n  secondCopy: "no"/; $a storage: {/data: 1Gi}'
+expect app-files "backup.secondCopy must be true or false" "a second copy that isn't clearly on or off"
+
+plant_app planted 's/none: .*/nightly: {file: note}\n  stayUp: Its files never change/; $a storage: {/data: 1Gi}'
+expect app-files "backup.stayUp isn't an option" "a misspelled option for the backup"
+
 plant_app planted '/^outsideSandbox:/d'
 expect app-files "outsideSandbox needs a reason" "no reason to run outside the sandbox"
 
@@ -241,6 +265,14 @@ expect app-files "no file named app.yaml" "an app file with the wrong name"
 
 sed -i 's/^memory: 128Mi$/memory: 256Mi/' docs/reference/app-file.md
 expect app-files "The smallest example must be the same" "an example in the docs that isn't tested"
+
+# --- Backups ---
+
+sed -i 's/--keep-within-daily 7d //' infrastructure/apps/chart/files/backup.sh
+expect backup-tests "daily for 7 days" "backups that are removed too early"
+
+sed -i 's/--group-by host --retry-lock 5m --prune/--retry-lock 5m --prune/' infrastructure/apps/chart/files/backup.sh
+expect backup-tests "nothing older" "old backups that are kept forever"
 
 # --- Renovate ---
 

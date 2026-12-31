@@ -89,6 +89,15 @@ repos:
         pass_filenames: false
         groups: [cluster]
 
+      # What the nightly backup does with files. The test cluster stops the app.
+      - id: backup-tests
+        name: Backup Tests
+        entry: tests/backup/test_backup.py
+        language: system
+        files: ^(infrastructure/apps/chart/files|tests/backup)/|^flake\.
+        pass_filenames: false
+        groups: [cluster]
+
       # Renovate must find every version, and merge only what it may
       - id: renovate
         name: Renovate Settings

@@ -1,4 +1,4 @@
-# run.sh fills its storage, and removes it and puts it back
+# run.sh fills its storage, backs it up, and removes it and puts it back
 owner: other-github-name
 image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
 outsideSandbox: Well-known image from the makers of podinfo
@@ -9,4 +9,6 @@ access: [family]
 storage:
   /data: 300Mi
 backup:
-  none: It saves nothing of value
+  nightly:
+    file: note
+  secondCopy: true

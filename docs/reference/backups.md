@@ -5,8 +5,8 @@ when: you add an app, want data back, or need to know how long deleted data surv
 
 # Backups
 
-!!! warning "Not built yet"
-    Yggdrasil is still being planned. This page describes what has been decided.
+!!! warning "Only runs on the test cluster so far"
+    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Setup](#setup). Backups of databases, the restore check and the real store aren't built yet, so an app with a database in the cluster can't have a nightly backup for now.
 
 ## Choices
 
@@ -14,14 +14,20 @@ Every app instance states one of these. Without it, the checks on the pull reque
 
 | Choice | Meaning |
 | --- | --- |
-| Nightly | Files and database are backed up every night. |
+| Nightly | Files and database are backed up every night. The [app file](app-file.md#backup) shows how to write it. |
 | None | Nothing is backed up. A written reason is required, such as "can be downloaded again". |
 
-An app with nightly backups can also have a second copy on a machine outside the cluster. It is off by default, and the platform admin sets it up.
+An app with nightly backups can also have a second copy in another store, such as a machine outside the cluster. It is off by default, and the platform admin sets it up.
 
 ## During the backup
 
-The app stops for a few minutes at night, so that its files and database match. Backups must be done by 03:00 UTC, because [app updates](updates.md) merge after that. An app stays up only if it has a proven safe way to be copied while running.
+The app stops at night while its files are copied, so that its files and database match. That usually takes a few minutes, and longer the first time. An app stays up only if it has a proven safe way to be copied while running, written in its app file.
+
+1. Between 00:00 and 01:00 UTC, always at the same minute for the same app, the backup looks for mistakes, such as a wrong password or a store that can't be reached. If it finds one, the app isn't stopped.
+2. The app stops, its files are copied, and it starts again. An app that was already stopped stays stopped.
+3. Old backups are removed, the second copy is made, and the platform admin's monitoring is told that it worked.
+
+If something fails, the app starts again and the backup is tried once more. Each try gets at most 50 minutes, so that everything is done by 03:00 UTC, when [app updates](updates.md) start to merge. If the machine loses power, the app is started when it is back, and the backup is tried again, even if that is after 03:00. If that try is cut off too, the app stays stopped until the next night or until the platform admin starts it.
 
 ## How long backups are kept
 
@@ -35,9 +41,13 @@ Data you delete in an app disappears from the backups after about seven months: 
 
 Backups are encrypted before they leave the cluster, so the company storing them cannot read them. The platform admin can.
 
+## Setup
+
+The platform admin adds the store and each app's password to the admin repo: [Set Up an App's Backup](../how-to/set-up-an-app-backup.md). Without a password, the app runs, but its backups fail.
+
 ## Checks
 
-Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
+The restore check isn't built yet. Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
 
 ## Getting data back
 

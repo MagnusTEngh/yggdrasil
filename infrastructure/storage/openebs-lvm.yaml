@@ -54,11 +54,17 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: lvm
+  annotations:
+    # Kubernetes can't change the parameters of an existing one. Replacing it leaves
+    # the volumes alone.
+    kustomize.toolkit.fluxcd.io/force: enabled
 provisioner: local.csi.openebs.io
 parameters:
   vgpattern: ^apps$
   # Unlike ext4, it adds no folder that only root can open
   csi.storage.k8s.io/fstype: xfs
+  # Lets the nightly backup read the files of an app that stays up meanwhile
+  shared: "yes"
 allowVolumeExpansion: true
 # Makes the volume on the machine where the app starts
 volumeBindingMode: WaitForFirstConsumer

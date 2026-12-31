@@ -19,11 +19,12 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 
 | Purpose | Tools |
 | --- | --- |
-| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl`, `victoria-metrics`, `renovate` |
+| Checks | `prek`, `statix`, `deadnix`, `markdownlint`, `gitleaks`, `flate`, `flux-schema`, `kyverno`, `crane`, `curl`, `jq`, `wget`, `victoria-metrics`, `renovate` |
 | Docs | `zensical`, `nixdoc` |
 | Python | `uv`, `python` with PyYAML |
 | Cluster | `talosctl`, `kubectl`, `flux`, `helm` |
 | Secrets | `sops`, `age` |
+| Backups, and serving stores for them | `restic`, `restic-rest-server`, `versitygw` |
 | Serving the fake admin repo | `openssh` |
 | A database outside the test cluster | `postgresql` |
 | GitHub | `gh` |
@@ -80,7 +81,7 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
 5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits.
 6. It saves a record in the database of one app, and checks that the app still finds it while the operator is stopped. Another app uses a Postgres that runs outside the cluster, on the machine that runs the script.
-7. It fills the storage of one app while another keeps saving, removes the folders of an app with files and one with a database, deletes the jobs that install storage and databases, and puts everything back to check that nothing is lost. It also gives a folder more room.
+7. It fills the storage of one app while another keeps saving. It backs both up to stores on the machine it runs on, also when the app was already stopped, when the backup fails and when Flux installs the app meanwhile. Then it removes the folders of an app with files and one with a database, deletes the jobs that install storage and databases, and puts everything back to check that nothing is lost. It also gives a folder more room.
 8. It opens each app by name on the shared entrance, and Flux's page on the admin entrance. There it also looks up measurements and logs of the machine and an app. It causes the problems in `tests/cluster/problems.yaml`, and checks that the daily health check reports them in one message. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. It checks that monitoring stays within its planned memory. Last, it checks that the machine recorded what the agent asked for. That record, the apps' files and the database must still be there after an upgrade of Talos, which here installs the same version again.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
@@ -161,6 +162,7 @@ When Talos or Kubernetes moves to a new minor version, change its old version at
 | `state.txt` | Pods, Flux's status and the latest events, as in the log |
 | `flux.log` | Logs from Flux |
 | `admin-repo-server.log` | Whether Flux could log in to the fake admin repo |
+| `store.log`, `second-store.log`, `pings.log` | What the stand-ins for the backup stores and the monitoring were asked |
 | `outside-database.log` | What the Postgres outside the cluster wrote |
 | `public-repo-server.log` | What Flux fetched from the copy of this repo |
 | `outside.log` | What the health check sent to the stand-in for Discord and for the machine outside the cluster |
@@ -192,6 +194,14 @@ The tests of `infrastructure/monitoring/health-check.py` put made-up measurement
 
 ```bash
 nix develop -c tests/health/test_health_check.py
+```
+
+## Nightly Backup
+
+The tests of the script that copies an app's files, `infrastructure/apps/chart/files/backup.sh`, need no cluster and take about half a minute. The last line is `OK`:
+
+```bash
+nix develop -c tests/backup/test_backup.py
 ```
 
 ## Renovate
