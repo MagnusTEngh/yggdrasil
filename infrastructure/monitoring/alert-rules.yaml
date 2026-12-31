@@ -19,27 +19,31 @@ groups:
           summary: The alerts work
 
       # metrics.yaml says what these two look at. While the entrance is down the login
-      # can't be reached either, so alerts.yaml then leaves out the second one.
+      # can't be reached either, so then only the entrance counts.
       - alert: SharedEntranceDown
         expr: probe_success{probe="shared-entrance"} == 0
         for: 10m
         annotations:
           summary: The shared entrance has been down for 10 minutes. Nobody can open an app
       - alert: LoginDown
-        expr: probe_success{probe="login"} == 0
+        expr: probe_success{probe="login"} == 0 unless on() probe_success{probe="shared-entrance"} == 0
         for: 10m
         annotations:
           summary: The login has been down for 10 minutes. Nobody can log in
 
-      # The part that the system, images and logs share. When it is full, Kubernetes
-      # stops apps. The storage of apps is apart from it, and has fixed sizes.
+      # The part that the system, images and logs share. The storage of apps is apart from
+      # it, and has fixed sizes. At 85%, Kubernetes stops apps until there is room again,
+      # which can be too fast to measure. But it says for five minutes that it did:
+      # https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
       - alert: DiskAlmostFull
         expr: |
-          100 * (1 - node_filesystem_avail_bytes{mountpoint="/var"}
-                     / node_filesystem_size_bytes{mountpoint="/var"}) > 85
-        # At 85%, Kubernetes first removes images that nobody uses:
-        # https://kubernetes.io/docs/concepts/architecture/garbage-collection/
-        for: 5m
+          WITH (
+            full = 100 * (1 - min_over_time(node_filesystem_avail_bytes{mountpoint="/var"}[5m])
+                              / node_filesystem_size_bytes{mountpoint="/var"})
+          )
+          full > 85 or on(node) (
+            full and on(node) kube_node_status_condition{condition="DiskPressure", status="true"} == 1
+          )
         annotations:
           summary: 'The disk of `{{ $labels.node }}` is {{ $value | printf "%.0f" }}% full'
 
@@ -75,7 +79,7 @@ groups:
           failed unless on(namespace)
             max by (namespace) (kube_cronjob_status_last_successful_time{cronjob="restore-check"}) > on(namespace) failed
         annotations:
-          summary: "The weekly check of the backup of `{{ $labels.namespace }}` failed"
+          summary: "The restore check of `{{ $labels.namespace }}` failed"
 
       # One that never worked counts from when it was set up
       - alert: BackupTooOld

@@ -96,10 +96,6 @@ spec:
               receiver: discord-once
               group_by: [request]
               group_wait: 5s
-        inhibit_rules:
-          # The login can't be reached either then
-          - source_matchers: [alertname = "SharedEntranceDown"]
-            target_matchers: [alertname = "LoginDown"]
         receivers:
           - name: sign-of-life
           - name: discord

@@ -865,7 +865,7 @@ flux suspend kustomization monitoring
 kubectl -n monitoring get configmap alert-rules -o json |
   jq --arg limit "$disk_limit" '{data: {"alert-rules.yaml": (.data["alert-rules.yaml"]
     | gsub("for: [0-9]+m"; "for: 10s") | sub("> 85"; "> " + $limit))}}' >"$work/alert-rules.json"
-[ "$(grep -o 'for: 10s' "$work/alert-rules.json" | wc -l)" = 3 ] && grep -q "> $disk_limit" "$work/alert-rules.json" ||
+[ "$(grep -o 'for: 10s' "$work/alert-rules.json" | wc -l)" = 2 ] && grep -q "> $disk_limit" "$work/alert-rules.json" ||
   fail "alert-rules.yaml looks different now, so change this step too"
 kubectl -n monitoring patch configmap alert-rules --type merge --patch-file "$work/alert-rules.json"
 # Kubernetes would take a minute to give it the file
@@ -900,6 +900,7 @@ finish_job login good Complete
 # What went wrong since the backup
 as_authentik_admin DELETE "/api/v3/core/users/$kari/"
 ! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
+expect_message Urgent "Someone was deleted, also from their access groups"
 # The restore replaces these pods, so this is the last chance to see it
 check_not_killed login
 [[ $(restore list login) == *login* ]] || fail "the restore script doesn't show the backup of the login"
@@ -971,9 +972,10 @@ expect_measured 'certmanager_certificate_expiration_timestamp_seconds{name="expi
 # None is down here, so at least check that a database can be recognised
 expect_measured 'kube_pod_info{namespace="keeps-records", created_by_kind="Cluster"}'
 wait_for_job flux-system monitoring-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
-# Two changes: it looks for pull requests here, because none has to be open. And the
+# Three changes: it looks for pull requests here, because none has to be open. It doesn't
+# ask for the health of disks, because the machine's disk is made up and has none. And the
 # problems are minutes old, so what must last 15 minutes or longer lasts one here.
-shorter='sed -E "s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
+shorter='sed -E "/smartctl_device_smart_status/d; s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
 kubectl -n monitoring create job health-check-now --from=cronjob/health-check --dry-run=client -o json |
   kubectl set env --local -f - "PULL_REQUESTS=http://$HOST:$MESSAGE_PORT/pulls" -o json |
   python3 -c '
@@ -1005,10 +1007,10 @@ finish_step
 start_step "Send urgent alerts"
 # Fires all the time, but goes nowhere yet
 expect_page alerts.admin admin '/api/v2/alerts?receiver=sign-of-life' AlwaysFiring
-expect_message Urgent "The weekly check of the backup of \`hello-again\` failed"
+expect_message Urgent "The restore check of \`hello-again\` failed"
 expect_measured 'probe_success{probe="shared-entrance"} == 1'
 expect_measured 'probe_success{probe="login"} == 1'
-expect_measured 'smartctl_devices >= 0'
+expect_measured 'smartctl_devices == 0'
 # The newest backup becomes 27 hours old. Kubernetes would correct this from the job.
 kubectl -n hello-again delete job first
 kubectl -n hello-again patch cronjob backup --subresource=status --type merge \
@@ -1062,8 +1064,7 @@ finish_step
 start_step "Check the memory"
 # Looks up a number of bytes, and prints it in Mi
 measured_mi() {
-  opens platform metrics.admin admin "/api/v1/query?query=$(url_encode "$1")" |
-    python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1]) / 1024**2))'
+  measured "($1) / 1024^2"
 }
 # Checks that a platform part stays within the memory planned for it, in Mi
 check_memory() {
@@ -1091,7 +1092,7 @@ start_step "Look at all urgent messages"
 expect_message Solved "The shared entrance has been down for 10 minutes. Nobody can open an app"
 # Everything that was caused on purpose. Nothing else may be sent.
 others=$(sed -n 's/^alert [^ ]* //p' "$output/outside.log" | jq -r . | sed -E 's/^(Urgent|Solved): //' |
-  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|weekly check of the backup) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours|- The access group \`(family|admin)\` changed" || true)
+  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours|- The access group \`(family|admin)\` changed|- Someone was deleted, also from their access groups" || true)
 [ -z "$others" ] || fail "nobody caused these urgent messages: $others"
 finish_step
 

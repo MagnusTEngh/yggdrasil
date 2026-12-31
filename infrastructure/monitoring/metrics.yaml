@@ -121,8 +121,10 @@ spec:
                 - source_labels: [__name__]
                   regex: kubelet_volume_stats_.+
                   action: keep
-            # Whether people can get in. Both go through the shared entrance. The first
-            # asks for a name that no app has, which the entrance answers itself.
+            # Whether people can get in. Both go through the shared entrance, but from
+            # inside the cluster, so they don't notice a problem with DNS or Tailscale.
+            # The first asks for a name that no app has, which the entrance answers
+            # itself.
             - job_name: entrance
               metrics_path: /probe
               static_configs:
@@ -261,7 +263,7 @@ spec:
       limits:
         memory: 128Mi
 ---
-# Opens the shared entrance and the login every half minute, as people do
+# Opens the shared entrance and the login every half minute
 # https://github.com/prometheus/blackbox_exporter
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

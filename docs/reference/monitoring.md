@@ -38,14 +38,14 @@ These can't wait for the morning. The platform admin gets a message on Discord a
 
 | What it reports | When |
 | --- | --- |
-| The shared entrance is down | It hasn't answered for 10 minutes |
+| The shared entrance is down | It hasn't answered for 10 minutes. This is measured inside the cluster, so a problem with DNS or Tailscale isn't noticed |
 | The login is down | It hasn't answered for 10 minutes, while the shared entrance does |
-| The disk is almost full | Over 85% of the part that the system, images and logs share is used, for 5 minutes. The [storage of apps](machine-file.md) is apart from it, and has fixed sizes |
+| The disk is almost full | Over 85% of the part that the system, images and logs share is used, or Kubernetes stopped apps to make room there. The [storage of apps](machine-file.md) is apart from it, and has fixed sizes |
 | A disk is failing | The disk says so itself |
 | A backup failed | Both tries failed, for an app or the login |
 | A backup is too old | The newest one is older than 26 hours, or there is still none 26 hours after backups were turned on |
-| The weekly check of a backup failed | Both tries failed |
-| An access group changed | Someone changed a group, or who is in it, in Authentik. The message doesn't name people. A change in Git sends nothing, because it was already approved |
+| A [restore check](backups.md#checks) failed | Both tries failed |
+| An access group changed | Someone changed a group, or who is in it, in Authentik, or deleted a person there. The message doesn't name people. A change in Git sends nothing, because it was already approved |
 
 When it is over, another message says **Solved**, except for an access group. What is still wrong after a day is sent again.
 

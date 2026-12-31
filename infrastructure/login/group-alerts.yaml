@@ -20,6 +20,9 @@ entries:
             return False
         if changed.get("model_name") == "group":
             return True
+        # A person who is deleted also leaves their groups
+        if changed.get("model_name") == "user" and event.action == "model_deleted":
+            return True
         # On a person's own page, or when they accept an invitation, Authentik only says
         # that the person was changed. It says so once for the person and again for each
         # change of their groups, all in one request.
@@ -42,8 +45,10 @@ entries:
         changed = event.context["model"]
         if changed["model_name"] == "group":
             summary = f"The access group `{changed['name']}` changed"
+        elif event.action == "model_deleted":
+            summary = "Someone was deleted, also from their access groups"
         else:
-            summary = "Someone's access groups changed"
+            summary = "Someone's access groups or roles changed"
         return [{
             "labels": {
                 "alertname": "AccessGroupChanged",

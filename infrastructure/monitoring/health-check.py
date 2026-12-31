@@ -85,7 +85,7 @@ NEEDED = {
     "certificates": "certmanager_certificate_expiration_timestamp_seconds",
     # For alert-rules.yaml, which would be silent without them
     "the shared entrance and the login": "probe_success",
-    "the health of disks": "smartctl_devices",
+    "the health of disks": "smartctl_device_smart_status",
 }
 
 # Renovate names the branch after the package and its version

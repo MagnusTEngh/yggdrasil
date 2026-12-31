@@ -59,7 +59,7 @@ HEALTHY = {
     READY: 1,
     CERTIFICATE: time.time() + 30 * DAY,
     'probe_success{probe="login"}': 1,
-    'smartctl_devices{node="home"}': 1,
+    'smartctl_device_smart_status{node="home"}': 1,
 }
 
 
@@ -330,7 +330,7 @@ class HealthCheck(unittest.TestCase):
         self.assert_reports("There are no measurements of Flux")
 
     def test_measurements_that_urgent_alerts_need(self):
-        self.measured({'probe_success{probe="login"}': lambda age: None, 'smartctl_devices{node="home"}': lambda age: None})
+        self.measured({'probe_success{probe="login"}': lambda age: None, 'smartctl_device_smart_status{node="home"}': lambda age: None})
         self.assert_reports(
             "There are no measurements of the shared entrance and the login",
             "There are no measurements of the health of disks",

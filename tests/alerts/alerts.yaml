@@ -50,16 +50,15 @@ tests:
           - exp_annotations:
               summary: The alerts work
 
-  - name: the entrance and the login are down for 10 minutes
+  - name: the entrance is down for 10 minutes
     interval: 1m
     input_series:
       - series: probe_success{probe="shared-entrance"}
         values: 1x4 0x20
       - series: probe_success{probe="login"}
-        values: 1x4 0x20
+        values: 1x25
     alert_rule_test:
       - {groupname: urgent, eval_time: 14m, alertname: SharedEntranceDown, exp_alerts: []}
-      - {groupname: urgent, eval_time: 14m, alertname: LoginDown, exp_alerts: []}
       - groupname: urgent
         eval_time: 15m
         alertname: SharedEntranceDown
@@ -67,6 +66,16 @@ tests:
           - exp_labels: {probe: shared-entrance}
             exp_annotations:
               summary: The shared entrance has been down for 10 minutes. Nobody can open an app
+
+  - name: the login is down for 10 minutes
+    interval: 1m
+    input_series:
+      - series: probe_success{probe="login"}
+        values: 1x4 0x20
+      - series: probe_success{probe="shared-entrance"}
+        values: 1x25
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 14m, alertname: LoginDown, exp_alerts: []}
       - groupname: urgent
         eval_time: 15m
         alertname: LoginDown
@@ -86,27 +95,60 @@ tests:
       - {groupname: urgent, eval_time: 17m, alertname: SharedEntranceDown, exp_alerts: []}
       - {groupname: urgent, eval_time: 17m, alertname: LoginDown, exp_alerts: []}
 
+  - name: the login can't be reached because the entrance is down
+    interval: 1m
+    input_series:
+      - series: probe_success{probe="shared-entrance"}
+        values: 1x1 0x20
+      # Measured a moment earlier
+      - series: probe_success{probe="login"}
+        values: 1 0x21
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 20m, alertname: LoginDown, exp_alerts: []}
+
   - name: the disk fills up
     interval: 1m
     input_series:
       - series: node_filesystem_avail_bytes{mountpoint="/var",node="home"}
-        values: 15x10 14x20
+        values: 15x10 14 50x20
       - series: node_filesystem_size_bytes{mountpoint="/var",node="home"}
-        values: 100x30
+        values: 100x31
+      - series: kube_node_status_condition{condition="DiskPressure",status="true",node="home"}
+        values: 0x31
       # Another one that is full, such as a read-only one of Talos
       - series: node_filesystem_avail_bytes{mountpoint="/",node="home"}
-        values: 0x30
+        values: 0x31
       - series: node_filesystem_size_bytes{mountpoint="/",node="home"}
-        values: 100x30
+        values: 100x31
     alert_rule_test:
-      - {groupname: urgent, eval_time: 15m, alertname: DiskAlmostFull, exp_alerts: []}
+      - {groupname: urgent, eval_time: 10m, alertname: DiskAlmostFull, exp_alerts: []}
       - groupname: urgent
-        eval_time: 16m
+        eval_time: 11m
         alertname: DiskAlmostFull
         exp_alerts:
           - exp_labels: {mountpoint: /var, node: home}
             exp_annotations:
               summary: The disk of `home` is 86% full
+      - {groupname: urgent, eval_time: 20m, alertname: DiskAlmostFull, exp_alerts: []}
+
+  - name: Kubernetes makes room on the disk before it is measured
+    interval: 1m
+    input_series:
+      - series: node_filesystem_avail_bytes{mountpoint="/var",node="home"}
+        values: 30x10 16x10
+      - series: node_filesystem_size_bytes{mountpoint="/var",node="home"}
+        values: 100x20
+      - series: kube_node_status_condition{condition="DiskPressure",status="true",node="home"}
+        values: 0x10 1x10
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 10m, alertname: DiskAlmostFull, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 11m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: {mountpoint: /var, node: home}
+            exp_annotations:
+              summary: The disk of `home` is 84% full
 
   - name: a disk is failing
     interval: 1m
@@ -126,7 +168,7 @@ tests:
               summary: The disk `nvme0` of `home` is failing. Replace it soon
 
   # Both of an app's jobs, and another app whose newest job worked
-  - name: a backup and a weekly check fail, and work the next time
+  - name: a backup and a restore check fail, and work the next time
     interval: 1m
     input_series:
       - series: kube_cronjob_status_last_successful_time{namespace="mealie",cronjob="backup"}
@@ -176,7 +218,7 @@ tests:
         exp_alerts:
           - exp_labels: {namespace: mealie}
             exp_annotations:
-              summary: The weekly check of the backup of `mealie` failed
+              summary: The restore check of `mealie` failed
       - {groupname: urgent, eval_time: 25m, alertname: BackupFailed, exp_alerts: []}
 
   - name: a backup is older than 26 hours, or never worked
