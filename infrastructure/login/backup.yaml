@@ -1,0 +1,290 @@
+# Backs up Authentik every night while it stays up. pg_dump copies the database as it
+# is at one moment, and everything that people change in Authentik is in there:
+# https://docs.goauthentik.io/sys-mgmt/ops/backup-restore/
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  # Lets it reach the backup stores: infrastructure/apps/backup-access.yaml
+  name: backup
+  namespace: login
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: login
+spec:
+  # Its two tries of half an hour are done before updates merge from 03:00 UTC
+  schedule: "15 1 * * *"
+  timeZone: Etc/UTC
+  startingDeadlineSeconds: 900
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            yggdrasil/uses-database: "true"
+        spec:
+          restartPolicy: Never
+          activeDeadlineSeconds: 1800
+          serviceAccountName: backup
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: prepare
+              image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              command: [sh, /script/backup.sh, prepare]
+              workingDir: /backup
+              envFrom:
+                # Without it, the script says what is missing
+                - secretRef:
+                    name: backup
+                    optional: true
+              env:
+                - name: APP
+                  value: login
+                - name: RESTIC_CACHE_DIR
+                  value: /backup/work/cache
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 128Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+                  ephemeral-storage: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                - name: work
+                  mountPath: /backup/work
+                - name: files
+                  mountPath: /backup/files
+            - name: dump
+              # Its version must not be older than the database's
+              image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:f438b123b736732a3632dd6475336f28f5ba6f0ae947f0a857d554b03d4d980d
+              command: [bash, -euc]
+              args:
+                - |
+                  # Uncompressed, so that restic stores only what changed
+                  pg_dump --format=custom --compress=0 --file=files/database.dump
+              workingDir: /backup
+              env:
+                - name: PGHOST
+                  value: database-rw
+                - name: PGSSLMODE
+                  value: require
+                - name: PGUSER
+                  value: app
+                - name: PGDATABASE
+                  value: app
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: "1"
+                  memory: 256Mi
+                  ephemeral-storage: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: files
+                  mountPath: /backup/files
+          containers:
+            - name: copy
+              image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              command: [sh, /script/backup.sh, copy]
+              workingDir: /backup
+              envFrom:
+                # Without it, the script says what is missing
+                - secretRef:
+                    name: backup
+                    optional: true
+              env:
+                - name: APP
+                  value: login
+                - name: RESTIC_CACHE_DIR
+                  value: /backup/work/cache
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 128Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+                  ephemeral-storage: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                - name: work
+                  mountPath: /backup/work
+                - name: files
+                  mountPath: /backup/files
+          volumes:
+            - name: script
+              configMap:
+                name: backup
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: files
+              emptyDir:
+                sizeLimit: 1Gi
+---
+# Puts a backup in the database, which must be empty. It never runs by itself. The admin
+# repo's guide restore-the-login.md starts it with "kubectl create job --from".
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore
+  namespace: login
+spec:
+  suspend: true
+  # Required, but not used
+  schedule: "0 0 1 1 *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            yggdrasil/uses-database: "true"
+        spec:
+          restartPolicy: Never
+          activeDeadlineSeconds: 1800
+          serviceAccountName: backup
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: fetch
+              image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              command: [sh, -ec]
+              args:
+                - restic restore "$SNAPSHOT:/files" --host "$APP" --target files --no-lock
+              workingDir: /backup
+              envFrom:
+                # Without it, the script says what is missing
+                - secretRef:
+                    name: backup
+                    optional: true
+              env:
+                - name: APP
+                  value: login
+                # Or the ID of an older backup
+                - name: SNAPSHOT
+                  value: latest
+                - name: RESTIC_CACHE_DIR
+                  value: /backup/work/cache
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 128Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+                  ephemeral-storage: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                - name: work
+                  mountPath: /backup/work
+                - name: files
+                  mountPath: /backup/files
+          containers:
+            - name: load
+              image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:f438b123b736732a3632dd6475336f28f5ba6f0ae947f0a857d554b03d4d980d
+              command: [bash, -euc]
+              args:
+                - |
+                  # Not over data that is still there
+                  [ "$(psql -Atc "select count(*) from pg_tables where schemaname = 'public'")" = 0 ] || {
+                    echo "error: the database is not empty. Follow the guide restore-the-login.md." >&2
+                    exit 1
+                  }
+                  pg_restore --dbname=app --no-owner --exit-on-error --single-transaction files/database.dump
+              workingDir: /backup
+              env:
+                - name: PGHOST
+                  value: database-rw
+                - name: PGSSLMODE
+                  value: require
+                - name: PGUSER
+                  value: app
+                - name: PGDATABASE
+                  value: app
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: "1"
+                  memory: 256Mi
+                  ephemeral-storage: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: files
+                  mountPath: /backup/files
+          volumes:
+            - name: script
+              configMap:
+                name: backup
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: files
+              emptyDir:
+                sizeLimit: 1Gi

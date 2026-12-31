@@ -1,0 +1,12 @@
+# Fake. run.sh encrypts this file before Flux sees it, and serves the store.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backup
+  namespace: login
+stringData:
+  RESTIC_REPOSITORY: s3:http://home.flux-system.svc.cluster.local:9000/backups/login
+  RESTIC_PASSWORD: fake-value-for-backup-of-login
+  AWS_ACCESS_KEY_ID: fake-value-for-store-login
+  AWS_SECRET_ACCESS_KEY: fake-value-for-store-key
+  PING_URL: http://home.flux-system.svc.cluster.local:8001/login

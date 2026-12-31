@@ -1,0 +1,23 @@
+# Lists every file here, because access-groups.yaml and the script have to become ConfigMaps
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - database.yaml
+  - authentik.yaml
+  - backup.yaml
+configMapGenerator:
+  - name: access-groups
+    namespace: login
+    files: [access-groups.yaml]
+    options:
+      # authentik.yaml knows it by this name
+      disableNameSuffixHash: true
+  # The same script that backs up apps
+  - name: backup
+    namespace: login
+    files: [../apps/chart/files/backup.sh]
+    options:
+      annotations:
+        # Flux must not fill anything in here
+        kustomize.toolkit.fluxcd.io/substitute: disabled

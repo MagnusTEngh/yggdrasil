@@ -1,0 +1,13 @@
+# Not in the lists of refuse-unsafe.yaml and keep-apart.yaml, because the login works
+# within the same rules as an app. Debugging agents never get its logs, which say who
+# logged in: docs/explanation/debugging-agents.md
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: login
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    yggdrasil/entrance: shared
+  annotations:
+    # The database in it must stay
+    kustomize.toolkit.fluxcd.io/prune: disabled

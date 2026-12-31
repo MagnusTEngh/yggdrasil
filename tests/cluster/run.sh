@@ -77,7 +77,8 @@ fill_admin_repo() {
       -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
   (
     cd "$admin_repo"
-    find infrastructure apps -name '*.yaml' -exec sops encrypt --in-place {} \;
+    # Everything but what is no secret here. main can lack a folder that is new.
+    find */ -name '*.yaml' ! -path 'cluster/*' ! -path 'certificates/*' -exec sops encrypt --in-place {} \;
     ! grep -rnE --exclude-dir=.git 'example\.com|fake-value' . ||
       fail "the fake admin repo has a value that is not encrypted."
     git add --all
@@ -155,7 +156,7 @@ endpoints:
   - addresses: ["$HOST"]
 YAML
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
-touch "$work/pings/saves-files" "$work/pings/hello-again"
+touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/login"
 # Has the S3 interface, like the real store
 ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
   versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
@@ -585,6 +586,96 @@ expect_page sample shared / "Hello from sample.example.com"
 expect_page flux.admin admin / "<title>Flux"
 finish_step
 
+# --- The login ---
+
+# shellcheck source=tests/cluster/login.sh
+source "$here/login.sh"
+
+start_step "Start the login"
+wait_for_job flux-system login "$commit"
+wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
+kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
+finish_step
+
+start_step "Log in"
+admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-repo/login/secrets.yaml")
+expect_page login shared /if/flow/default-authentication-flow/ "<title>"
+! result=$(log_in akadmin wrong-password) || fail "akadmin could log in with a wrong password"
+[[ $result == *"Invalid password"* ]] || fail "akadmin could not log in for another reason: $result"
+log_in akadmin "$admin_password" ||
+  fail "akadmin could not log in with the password from the admin repo"
+for group in admin family friends; do
+  # Authentik reads the list of groups after it has started
+  deadline=$((SECONDS + 120))
+  until group_id "$group" >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the access group $group does not exist"
+    sleep 3
+  done
+done
+# access-cases.sh looks at what these people see
+add_to_homepage for-family family
+add_to_homepage for-friends friends
+add_to_homepage without-group
+kari=$(add_person kari fake-password-of-kari)
+as_authentik_admin POST "/api/v3/core/groups/$(group_id family)/add_user/" "{\"pk\": $kari}"
+log_in kari fake-password-of-kari || fail "kari could not log in"
+[ "$(homepage kari)" = for-family ] || fail "the homepage of kari should show only for-family, but shows: $(homepage kari)"
+finish_step
+
+start_step "Let Git change the access groups"
+# As when access-groups.yaml changes. Flux writes the file again, and Authentik reads it.
+blueprint() {
+  as_authentik_admin GET '/api/v3/managed/blueprints/?search=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
+}
+as_authentik_admin PATCH "/api/v3/core/groups/$(group_id admin)/" '{"is_superuser": false}' >/dev/null
+applied=$(blueprint last_applied)
+kubectl -n login delete configmap access-groups
+flux reconcile kustomization login
+as_authentik_admin POST "/api/v3/managed/blueprints/$(blueprint pk)/apply/" >/dev/null
+deadline=$((SECONDS + 120))
+until [ "$(blueprint last_applied)" != "$applied" ] && [ "$(blueprint status)" = successful ]; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "Authentik did not read the access groups again: $(blueprint status)"
+  sleep 3
+done
+as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.results[0].is_superuser' >/dev/null ||
+  fail "Authentik did not take the access groups from Git, so this step proves nothing"
+[ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
+finish_step
+
+start_step "Back up and restore the login"
+pause_backups login
+pods=$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)
+start_backup login first
+finish_backup login first Complete
+[ "$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)" = "$pods" ] ||
+  fail "the backup stopped the login, which should stay up"
+[ "$(pings login)" = 1 ] || fail "the backup of the login should ping once, but did $(pings login) times"
+in_store login dump latest /files/database.dump | grep -aq kari || fail "the backup of the login does not have kari"
+! grep -rq kari "$work/store" || fail "the backup of the login is not encrypted"
+# What went wrong since the backup
+as_authentik_admin DELETE "/api/v3/core/users/$kari/"
+! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
+# The steps of the admin repo's guide restore-the-login.md
+flux suspend helmrelease authentik
+kubectl -n login scale deployment authentik-server authentik-worker --replicas 0
+kubectl -n login wait pod -l app.kubernetes.io/name=authentik --for=delete --timeout=2m
+kubectl -n login exec database-1 -c postgres -- psql -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE app RENAME TO broken' -c 'CREATE DATABASE app OWNER app'
+kubectl -n login create job restore --from=cronjob/restore
+finish_backup login restore Complete
+flux resume helmrelease authentik --timeout 10m
+kubectl -n login rollout status deployment/authentik-server --timeout=5m
+deadline=$((SECONDS + 60))
+until log_in kari fake-password-of-kari; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "kari could not log in after the restore"
+  sleep 3
+done
+[ "$(homepage kari)" = for-family ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
+kubectl -n login exec database-1 -c postgres -- psql -v ON_ERROR_STOP=1 -c 'DROP DATABASE broken'
+log_in akadmin "$admin_password" ||
+  fail "akadmin could not log in after the restore"
+finish_step
+
 # --- Measurements and logs ---
 
 url_encode() {
@@ -652,21 +743,33 @@ ask_for_secret before-upgrade
 check_record before-upgrade
 finish_step
 
-# After the other steps, so that it has been busy for a while
-start_step "Check the memory of monitoring"
+# After the other steps, so that everything has been busy for a while
+start_step "Check the memory"
+# Looks up a number of bytes, and prints it in Mi
+measured_mi() {
+  opens platform metrics.admin admin "/api/v1/query?query=$(url_encode "$1")" |
+    python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1]) / 1024**2))'
+}
+# Checks that a platform part stays within the memory planned for it, in Mi
+check_memory() {
+  local space=$1 planned=$2 limits total stopped
+  limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running \
+    -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
+  total=$(awk '!/^[^ ]+ [0-9]+Mi$/ { exit 1 } { total += $2 } END { print total }' <<<"$limits") ||
+    fail "every container in $space needs a memory limit in Mi, but they have: $limits"
+  [ "$total" -le "$planned" ] || fail "$space may use $total Mi of memory, but $planned Mi is planned"
+  stopped=$(kubectl -n "$space" get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}')
+  [[ $stopped != *OOMKilled* ]] || fail "a part of $space ran out of memory"
+  echo "Most memory used by $space: $(measured_mi "sum(max_over_time(container_memory_working_set_bytes{namespace=\"$space\"}[1h]))") of $total Mi" |
+    tee -a "$output/summary.txt"
+}
 # 0.75 for measurements, 0.65 for logs and 0.4 GiB for the rest: research/monitoring-memory.md
-planned=1843
-limits=$(kubectl -n monitoring get pods \
-  -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
-total=$(awk '!/^[^ ]+ [0-9]+Mi$/ { exit 1 } { total += $2 } END { print total }' <<<"$limits") ||
-  fail "every container in monitoring needs a memory limit in Mi, but they have: $limits"
-[ "$total" -le "$planned" ] || fail "monitoring may use $total Mi of memory, but $planned Mi is planned"
-stopped=$(kubectl -n monitoring get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}')
-[[ $stopped != *OOMKilled* ]] || fail "a part of monitoring ran out of memory"
-query=$(url_encode 'sum(max_over_time(container_memory_working_set_bytes{namespace="monitoring"}[1h])) / 1024^2')
-used=$(opens platform metrics.admin admin "/api/v1/query?query=$query" |
-  python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1])))')
-echo "Most memory used by monitoring: $used of $total Mi" | tee -a "$output/summary.txt"
+check_memory monitoring 1843
+# With its database, from the same page
+check_memory login 2048
+echo "Most memory used by the whole cluster: $(measured_mi \
+  'max_over_time((node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)[1h:30s])') of $(measured_mi \
+  node_memory_MemTotal_bytes) Mi" | tee -a "$output/summary.txt"
 finish_step
 
 # --- The record must outlive a restart and an upgrade. This does both at once:

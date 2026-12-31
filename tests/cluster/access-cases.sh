@@ -12,6 +12,7 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
+# ask_authentik and sees_app are in login.sh, and run.sh makes the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -579,3 +580,29 @@ access_case "deleting a database for an app file's job" '^no($| )' \
 access_case "a database for the job of an app without an app file" '^no($| )' \
   allowed job_may hello-world create clusters.postgresql.cnpg.io --namespace hello-world \
   refused job_may sample create clusters.postgresql.cnpg.io --namespace sample
+
+# --- The login ---
+
+access_case "an app on the homepage of someone in another access group" 'kari sees: for-family$' \
+  allowed sees_app kari for-family \
+  refused sees_app kari for-friends
+
+access_case "an app without an access group on anyone's homepage" 'kari sees: for-family$' \
+  allowed sees_app kari for-family \
+  refused sees_app kari without-group
+
+access_case "the homepage for someone who isn't logged in" 'error: 403' \
+  allowed sees_app kari for-family \
+  refused sees_app nobody for-family
+
+access_case "Authentik's settings for someone who isn't an admin" 'error: 403' \
+  allowed ask_authentik akadmin GET /api/v3/admin/settings/ \
+  refused ask_authentik kari GET /api/v3/admin/settings/
+
+access_case "the login's logs for a debugging agent" 'cannot get resource "pods/log"' \
+  allowed as_agent --namespace databases logs deployment/cloudnative-pg \
+  refused as_agent --namespace login logs deployment/authentik-server
+
+access_case "the login's database for an app" 'timed out' \
+  allowed connects keeps-records database-rw.keeps-records 5432 \
+  refused connects whole-internet database-rw.login 5432

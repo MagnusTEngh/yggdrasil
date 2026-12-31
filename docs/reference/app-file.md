@@ -43,7 +43,7 @@ This app runs on the test cluster exactly as written here.
 | `backup` | The [backup choice](#backup). |
 | `outsideSandbox` | Why the app may run outside the sandbox, such as "Well-known image from the makers of Mealie". Required only until the sandbox is built. After that, an app without it runs in the sandbox. |
 
-Until the login is built, `access` is only written down. The app already has its address on the [shared entrance](../explanation/architecture.md#how-an-app-gets-its-address), but nothing leads there from outside the cluster yet.
+People can already [log in](../explanation/architecture.md#how-people-log-in), but `access` is only written down until apps are tied to it. The app already has its address on the [shared entrance](../explanation/architecture.md#how-an-app-gets-its-address), but nothing leads there from outside the cluster yet.
 
 ## Optional
 

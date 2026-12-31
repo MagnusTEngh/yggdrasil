@@ -110,6 +110,10 @@ class Finds(unittest.TestCase):
             "ghcr.io/cloudnative-pg/cloudnative-pg", "infrastructure/databases/cloudnative-pg.yaml"
         )
         self.assert_finds("ghcr.io/cloudnative-pg/postgresql", "infrastructure/postgres-versions/versions.yaml", 2)
+        self.assert_finds("authentik", "infrastructure/login/authentik.yaml")
+        self.assert_finds("ghcr.io/goauthentik/server", "infrastructure/login/authentik.yaml")
+        # Once for the backup, and once for a restore
+        self.assert_finds("ghcr.io/cloudnative-pg/postgresql", "infrastructure/login/backup.yaml", 2)
         self.assert_finds("fluxcd/flux2", "tests/cluster/admin-repo/cluster/flux-instance.yaml")
 
     def test_leaves_the_name_that_a_test_fills_in(self):
