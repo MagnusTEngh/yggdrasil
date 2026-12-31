@@ -35,6 +35,7 @@ def item(kind: str, name: str, namespace: str | None = None, by: str = "", keep:
         metadata["labels"] = dict(zip((f"{domain}.fluxcd.io/namespace", f"{domain}.fluxcd.io/name"), where))
     groups = {"PersistentVolumeClaim": "v1", "Namespace": "v1", "Secret": "v1", "ConfigMap": "v1"}
     groups |= {"HelmRelease": "helm.toolkit.fluxcd.io/v2", "Kustomization": "kustomize.toolkit.fluxcd.io/v1"}
+    groups |= {"Cluster": "postgresql.cnpg.io/v1"}
     return {"apiVersion": groups.get(kind, "apps/v1"), "kind": kind, "metadata": metadata, **content}
 
 
@@ -55,6 +56,12 @@ def claim(size: str = "5Gi", keep: dict | None = CHART_KEEPS, namespace: str = "
 def pods(kind: str, name: str, resources: dict, by: str = FROM_PART, image: str = "example:1", **spec) -> dict:
     containers = [{"name": "app", "image": image, "resources": resources}]
     return item(kind, name, "storage", by, spec={**spec, "template": {"spec": {"containers": containers}}})
+
+
+def database(size: str = "2Gi", keep: dict | None = CHART_KEEPS) -> dict:
+    resources = {"requests": {"memory": "256Mi", "cpu": "10m"}, "limits": {"memory": "256Mi", "cpu": "1"}}
+    spec = {"instances": 1, "storage": {"size": size}, "resources": resources}
+    return item("Cluster", "database", "recipes", "chart/recipes/app", keep, spec=spec)
 
 
 class Summary(unittest.TestCase):
@@ -92,6 +99,13 @@ class Apps(Summary):
         self.assertIn("| `storage` | Nothing is saved (default) |", text)
         self.assertIn("| `agentsMayReadLogs` | Debugging agents can't read its logs (default) |", text)
 
+    def test_database(self):
+        asked = {"postgres": 17, "memory": "256Mi", "storage": "2Gi"}
+        text = self.summarise({"recipes": APP | {"database": "outside"}}, {"recipes": APP | {"database": asked}})
+        self.assertIn(
+            "| `database` | A Postgres outside the cluster | Postgres 17 with 256Mi memory and 2Gi storage |", text
+        )
+
     def test_changed_app_shows_only_what_changed(self):
         text = self.summarise({"recipes": APP}, {"recipes": APP | {"memory": "1Gi", "storage": {"/data": "5Gi"}}})
         self.assertIn("### Changed app `recipes`", text)
@@ -111,7 +125,7 @@ class Apps(Summary):
         (repo / path).parent.mkdir(parents=True)
         (repo / path).write_text((ROOT / path).read_text())
         text = summary.summarise(self.repo("before", {}, [], {}), repo)
-        self.assertIn("Not built yet, so no app gets it: `database`, `login`, `statistics`", text)
+        self.assertIn("Not built yet, so no app gets it: `login`, `statistics`", text)
 
     def test_removed_app(self):
         text = self.summarise({"recipes": APP, "stays": APP}, {"stays": APP})
@@ -182,6 +196,22 @@ class Storage(Summary):
         self.assertIn(DELETED, text)
         self.assertIn("`recipes/data` (5 Gi)", text)
         self.assertLess(text.index(DELETED), text.index("## Apps") if "## Apps" in text else len(text))
+
+    def test_database_of_a_removed_app_keeps_running(self):
+        text = self.summarise(self.apps, {}, [*PART, SPACES, space("recipes"), database()], [*PART, SPACES])
+        self.assertNotIn(DELETED, text)
+        self.assertIn("The database `recipes/database-1` (2 Gi) keeps running, also without its app", text)
+        self.assertIn("| Taken after | 0.2 Gi | 1 cores | 2 Gi |", text)
+
+    def test_unprotected_database(self):
+        text = self.summarise(self.apps, self.apps, [database(keep=None)], [])
+        self.assertIn(f"{DELETED}\n\nMerging this deletes the files in:\n\n- the database `recipes/database-1` (2 Gi)", text)
+        self.assertIn("| Taken after | 0 Gi | 0 cores | 0 Gi |", text)
+
+    def test_smaller_database(self):
+        text = self.summarise(self.apps, self.apps, [database("2Gi")], [database("1Gi")])
+        self.assertIn("the database `recipes/database-1` (2 Gi) can't be made smaller", text)
+        self.assertIn("`spec.storage.size` from 2Gi to 1Gi", text)
 
     def test_keep_only_counts_for_the_job_that_reads_it(self):
         old = claim(keep=CHART_KEEPS, namespace="storage", by=FROM_PART)

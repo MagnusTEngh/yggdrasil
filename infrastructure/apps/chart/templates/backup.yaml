@@ -1,6 +1,6 @@
 {{- $file := .Files.Get "app.yaml" | fromYaml }}
 {{- /* app.yaml reports the problems */}}
-{{- if and (not (include "problems" $file)) $file.backup.nightly }}
+{{- if and (not (include "problems" .)) $file.backup.nightly }}
 {{- $name := .Release.Namespace }}
 {{- $user := $file.user | default 10001 | int64 }}
 # Copies the app's files to the backup store every night. The scripts are in files/.

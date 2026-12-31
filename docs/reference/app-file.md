@@ -50,6 +50,7 @@ Until the login is built, `access` is only written down. The app already has its
 | Option | If you leave it out | Example |
 | --- | --- | --- |
 | `agentsMayReadLogs` | Debugging agents can't read its logs. | `true`. The logs are then sent to the AI provider and may contain personal data. Read [what it means](../explanation/debugging-agents.md) first. |
+| `database` | No database. | `postgres: 17`, `memory: 256Mi` and `storage: 2Gi`, or `outside`. See [Database](#database) |
 | `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason. See [Internet](#internet) |
@@ -64,7 +65,6 @@ Leave these out for now.
 | Option | If you leave it out | Example |
 | --- | --- | --- |
 | `login` | Authentik's login page is shown in front of the app. | `built-in`, when the app has its own Authentik login |
-| `database` | No database. | `postgres: 17`, `memory: 256Mi`, `storage: 2Gi` |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
 
 The default for `login` isn't built either.
@@ -87,6 +87,47 @@ storage:
 - The app can use a little less than the size you write, because the file system needs about 65 MB and up to 2% itself.
 - To give a folder more room, write a larger size. Never write a smaller one: the cluster refuses it, and the app gets no more updates until the old size is back.
 - If you rename a folder here or take it out, the app no longer sees its files, but they are kept. Write the old path again to get them back. The [platform admin deletes them by hand](../how-to/remove-an-app.md#delete-the-files-and-database).
+
+## Database
+
+An app can get a Postgres of its own. No other app can reach it.
+
+```yaml
+database:
+  postgres: 17
+  memory: 256Mi
+  storage: 2Gi
+settings:
+  DATABASE_URL: postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST)/$(DB_NAME)?sslmode=require
+```
+
+| Option | Meaning |
+| --- | --- |
+| `postgres` | The major version, one of those in `infrastructure/postgres-versions/versions.yaml`. Choose the newest that your app supports. |
+| `memory` | Its memory limit, at least `256Mi`. All of it is reserved. It comes on top of the app's own `memory`. |
+| `storage` | The size of its storage, at least `1Gi`. All of it is reserved. Leave some room, because Postgres stops when it is full. |
+
+All three are required. The database can also use up to one CPU core and 1 GB of temporary files.
+
+- **Connecting:** the platform makes the database, its user and its password. Hand them to your app in `settings`, as above, under the names that your app expects. The port is 5432, the usual one.
+- **First start:** the database takes about a minute the first time. Your app may stop and start a few times until it is ready.
+- **Rights:** the user owns the database, but isn't a superuser. If your app needs an extension that only a superuser can add, ask the platform admin.
+- **Small updates:** the platform admin installs these for all databases together. Yours is then away for a moment, so your app must be able to connect again.
+- **A newer major version:** write the higher number. The database is offline while it is converted, so [agree on a time](app-rules.md#database) with the platform admin. You can't go back to a lower number.
+- **More room:** write a larger size. The cluster refuses a smaller one, and the app gets no more updates until the old size is back.
+- **Removing it:** if you take `database` out, the app can't reach it any more, but it is kept and still runs. The [platform admin deletes it by hand](../how-to/remove-an-app.md#delete-the-files-and-database).
+
+### A Postgres outside the cluster
+
+For data that must be kept safe, an app can use a Postgres that runs somewhere on the internet:
+
+```yaml
+database: outside
+```
+
+The platform admin adds its address and login to the admin repo and opens the network to it. You use the same four values in `settings`, and get no database in the cluster. If the outside one is down, only your app stops.
+
+It can't be on the home network, which is closed to every app.
 
 ## Internet
 
@@ -124,7 +165,7 @@ backup:
     file: notes/index.json
 ```
 
-With `nightly`, all the app's [storage](#storage) is backed up, so the app needs some. Name one thing the weekly restore check looks for: a `file` that must exist. Write its path inside the storage folder, so `/app/data/notes/index.json` in the folder `/app/data` is `notes/index.json`. For an app with a database it will be a `table` that must have at least one row, but that isn't built yet. Neither is the weekly check itself.
+With `nightly`, all the app's [storage](#storage) is backed up, so the app needs some. Name one thing the weekly restore check looks for: a `file` that must exist. Write its path inside the storage folder, so `/app/data/notes/index.json` in the folder `/app/data` is `notes/index.json`. For an app with a database it will be a `table` that must have at least one row. Backups of databases aren't built yet, so `nightly` is refused beside a database in the cluster for now. The weekly check isn't built yet either.
 
 The platform admin [adds the app's backup password](../how-to/set-up-an-app-backup.md) to the admin repo. Until then, its backups fail.
 
@@ -150,7 +191,7 @@ Use these in `settings`, so that no address or password is written in the file.
 | --- | --- |
 | `$(APP_URL)` | Always |
 | `$(NAME)`, for each name in `secrets` | The app has `secrets` |
-| `$(DB_HOST)`, `$(DB_NAME)`, `$(DB_USER)`, `$(DB_PASSWORD)` | The app has a `database` (not built yet) |
+| `$(DB_HOST)`, `$(DB_NAME)`, `$(DB_USER)`, `$(DB_PASSWORD)` | The app has a `database` |
 | `$(LOGIN_URL)`, `$(LOGIN_ID)`, `$(LOGIN_SECRET)` | `login` is `built-in` (not built yet) |
 
 ## Larger example

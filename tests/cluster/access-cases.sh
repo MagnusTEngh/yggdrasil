@@ -148,6 +148,87 @@ asks_dns() {
   run_in "$1" nslookup -type=a github.com "$2"
 }
 
+podinfo=$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")
+
+# The same from the database of keeps-records, which has fewer tools
+database_connects() {
+  local status=0
+  # shellcheck disable=SC2016 # The pod fills these in
+  kubectl -n keeps-records exec database-1 -c postgres -- \
+    timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' bash "$1" "$2" || status=$?
+  # What the command "timeout" gives
+  [ "$status" -ne 124 ] || echo "timed out"
+  return "$status"
+}
+
+# Makes a pod in a space, with a label. It succeeds if the pod can reach the
+# database of keeps-records.
+pod_reaches_database() {
+  local namespace=$1 name=$2 label=$3
+  kubectl -n "$namespace" apply -f - <<YAML >/dev/null || return
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $name
+  labels:
+    $label
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: $name
+      image: $podinfo
+      resources:
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+YAML
+  kubectl -n "$namespace" wait "pod/$name" --for=condition=Ready --timeout=2m >/dev/null &&
+    kubectl -n "$namespace" exec "$name" -- nc -zv -w 5 database-rw.keeps-records 5432
+}
+
+# Asks to start a Deployment with a service account, as the Flux job of an app
+starts_with_account() {
+  kubectl --as "system:serviceaccount:$1:flux" --namespace "$1" create --dry-run=server -f - <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: access-case
+spec:
+  selector:
+    matchLabels:
+      app: access-case
+  template:
+    metadata:
+      labels:
+        app: access-case
+    spec:
+      serviceAccountName: $2
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: $podinfo
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+YAML
+}
+
 # Gets a page straight from an app, past the entrances. connects isn't enough here:
 # after an app has connected to itself, Cilium sometimes lets the start of someone
 # else's connection to it through, but no answer to what is sent over it.
@@ -437,3 +518,64 @@ access_case "stopping another app for a backup" '^no($| )' \
 access_case "the app's secrets for a backup" '^no($| )' \
   allowed job_may saves-files get secrets --namespace saves-files \
   refused backup_may saves-files get secrets --namespace saves-files
+
+# --- Databases ---
+
+access_case "another app's database for an app" 'timed out' \
+  allowed connects keeps-records database-rw.keeps-records 5432 \
+  refused connects whole-internet database-rw.keeps-records 5432
+
+access_case "an app's database for the platform" 'timed out' \
+  allowed connects keeps-records database-rw.keeps-records 5432 \
+  refused connects platform database-rw.keeps-records 5432
+
+# A backup job uses the same label as the app. With the label, only the space differs.
+access_case "a database for the same label in another space" 'timed out' \
+  allowed pod_reaches_database keeps-records like-a-backup 'yggdrasil/uses-database: "true"' \
+  refused pod_reaches_database flux-system like-a-backup 'yggdrasil/uses-database: "true"'
+
+# Opens its way out, so that only the database itself can refuse it
+kubectl apply -f - <<YAML >/dev/null
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: something-else
+  namespace: keeps-records
+spec:
+  endpointSelector:
+    matchLabels:
+      yggdrasil/something-else: "true"
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: database
+YAML
+access_case "a database for something else in its app's space" 'timed out' \
+  allowed pod_reaches_database keeps-records like-a-backup 'yggdrasil/uses-database: "true"' \
+  refused pod_reaches_database keeps-records something-else 'yggdrasil/something-else: "true"'
+
+access_case "the account of a database for an app" 'may not use the account of a database' \
+  allowed starts_with_account keeps-records default \
+  refused starts_with_account keeps-records database
+
+# It has to reach Kubernetes itself, for its own settings
+kubernetes=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')
+access_case "the machine for a database" 'timed out' \
+  allowed database_connects "$kubernetes" 443 \
+  refused database_connects "$NODE" 10250
+
+access_case "the internet for a database" 'timed out' \
+  allowed database_connects "$kubernetes" 443 \
+  refused database_connects 1.1.1.1 443
+
+access_case "another app for a database" 'timed out' \
+  allowed database_connects "$kubernetes" 443 \
+  refused database_connects "$(kubectl -n hello-world get service app -o jsonpath='{.spec.clusterIP}')" 80
+
+access_case "deleting a database for an app file's job" '^no($| )' \
+  allowed job_may keeps-records patch clusters.postgresql.cnpg.io --namespace keeps-records \
+  refused job_may keeps-records delete clusters.postgresql.cnpg.io --namespace keeps-records
+
+access_case "a database for the job of an app without an app file" '^no($| )' \
+  allowed job_may hello-world create clusters.postgresql.cnpg.io --namespace hello-world \
+  refused job_may sample create clusters.postgresql.cnpg.io --namespace sample

@@ -147,6 +147,7 @@
           sops
           age
           openssh
+          postgresql
           gh
           renovate
         ];

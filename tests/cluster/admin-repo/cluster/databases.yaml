@@ -1,0 +1,37 @@
+# Installs the operator that runs the databases of apps
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: databases
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  wait: true
+  path: ./infrastructure/databases
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+---
+# Lists the Postgres versions, which needs a kind that the operator brings
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: postgres-versions
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: databases
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  wait: true
+  path: ./infrastructure/postgres-versions
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil

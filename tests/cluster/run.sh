@@ -20,11 +20,14 @@ PUBLIC_REPO_PORT=8080
 STORE_PORT=9000
 SECOND_STORE_PORT=8000
 PING_PORT=8001
+# On that machine too, for a database outside the cluster. An address on the internet,
+# because the home network is closed to apps. This one is reserved for examples.
+OUTSIDE=203.0.113.1
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/cluster/cluster.sh
 source "$here/cluster.sh"
-need flux sops age-keygen sshd git jq restic rest-server versitygw
+need flux sops age-keygen sshd git initdb postgres psql jq restic rest-server versitygw
 
 commit=$(git -C "$here" rev-parse HEAD)
 [ -z "$(git -C "$here" status --porcelain)" ] ||
@@ -223,6 +226,21 @@ wait_for_commit "$commit"
 wait_for_job flux-system storage "$commit"
 finish_step
 
+# --- A database outside the cluster, for one app ---
+
+start_step "Start an outside database"
+bridge=$(ip -o -4 address show to "$HOST" | awk '{print $2}')
+# Goes away together with the cluster's network
+sudo ip address add "$OUTSIDE/32" dev "$bridge"
+outside=$work/outside-database
+password=$(sed -n 's/^  DB_PASSWORD: //p' "$here/admin-repo/apps/outside-database/secrets.yaml")
+initdb --pgdata "$outside" --username outside --pwfile <(echo "$password") \
+  --auth-host scram-sha-256 --auth-local trust >/dev/null
+echo "host all all all scram-sha-256" >>"$outside/pg_hba.conf"
+postgres -D "$outside" -h "$OUTSIDE" -k "$outside" 2>"$output/outside-database.log" &
+background+=($!)
+finish_step
+
 start_step "Check the sample"
 sample=/api/v1/namespaces/sample/services/sample:http/proxy
 answer=$(kubectl get --raw "$sample/")
@@ -233,7 +251,9 @@ environment=$(kubectl get --raw "$sample/env")
 finish_step
 
 start_step "Check the apps from app files"
-for app in hello-world hello-again saves-files whole-internet; do
+wait_for_job flux-system databases "$commit"
+wait_for_job flux-system postgres-versions "$commit"
+for app in hello-world hello-again saves-files whole-internet keeps-records outside-database; do
   wait_for_app "$app"
 done
 
@@ -259,12 +279,54 @@ expect_limits hello-world "128Mi 128Mi 500m"
 expect_limits hello-again "16Mi 64Mi 250m"
 finish_step
 
-# --- Storage ---
-
 # Runs a command in an app's container
 in_app() {
   kubectl -n "$1" exec deployment/app -- sh -c "$2"
 }
+
+# --- Databases ---
+
+# Asks keeps-records for its categories, which are in its database, or adds one
+records() {
+  in_app keeps-records "wget -qO- --header 'Authorization: Basic $(printf admin:fake-password | base64)' $* http://localhost:8080/v1/categories"
+}
+
+# Starts the app again too, because it could remember what it read before
+expect_record() {
+  kubectl -n keeps-records rollout restart deployment/app
+  kubectl -n keeps-records rollout status deployment/app --timeout=3m
+  [[ $(records) == *'"keep me"'* ]] || fail "$1"
+}
+
+start_step "Use a database"
+records --header "'Content-Type: application/json'" --post-data "'{\"title\": \"keep me\"}'"
+expect_record "keeps-records did not save anything in its database"
+limits=$(kubectl -n keeps-records get pod database-1 -o jsonpath='{.spec.containers[*].resources.limits.memory}')
+[ "$limits" = 256Mi ] || fail "the database of keeps-records should have at most 256Mi of memory, but has $limits"
+size=$(kubectl -n keeps-records get pvc database-1 -o jsonpath='{.spec.resources.requests.storage}')
+[ "$size" = 1Gi ] || fail "the database of keeps-records should have 1Gi of storage, but has $size"
+echo "The database uses this much memory:"
+kubectl -n keeps-records exec database-1 -c postgres -- cat /sys/fs/cgroup/memory.current
+finish_step
+
+start_step "Use a database outside"
+[ "$(open_app outside-database /healthcheck)" = OK ] || fail "outside-database does not work"
+tables=$(psql --host "$outside" --username outside --dbname postgres --tuples-only --command '\dt')
+[[ $tables == *categories* ]] || fail "outside-database did not use the outside database: $tables"
+! kubectl -n outside-database get clusters.postgresql.cnpg.io/database 2>/dev/null ||
+  fail "outside-database also got a database in the cluster"
+finish_step
+
+start_step "Stop the operator"
+kubectl -n databases scale deployment/cloudnative-pg --replicas 0
+kubectl -n databases wait pod --all --for=delete --timeout=2m
+expect_record "keeps-records can't use its database while the operator is stopped"
+[ "$(kubectl -n databases get pods -o name)" = "" ] || fail "the operator came back too early, so this step proves nothing"
+kubectl -n databases scale deployment/cloudnative-pg --replicas 1
+kubectl -n databases rollout status deployment/cloudnative-pg --timeout=2m
+finish_step
+
+# --- Storage ---
 
 start_step "Fill the storage of one app"
 in_app saves-files 'echo keep me >/data/note'
@@ -414,42 +476,56 @@ switch_commit() {
   wait_for_commit "$2"
 }
 
-# Adds a commit without the folder of an app to the copy that Flux reads
+# Adds a commit without the folders of some apps to the copy that Flux reads
 commit_without() {
   local tree
   export GIT_INDEX_FILE=$work/index GIT_DIR=$public_repo
   git read-tree "$commit"
-  git rm -r -q --cached "tests/cluster/apps/$1"
+  git rm -r -q --cached "${@/#/tests/cluster/apps/}"
   tree=$(git write-tree)
-  git "${as_test[@]}" commit-tree "$tree" -p "$commit" -m "Remove $1"
+  git "${as_test[@]}" commit-tree "$tree" -p "$commit" -m "Remove $*"
 }
 
-start_step "Remove an app"
-removed_commit=$(commit_without saves-files)
+start_step "Remove two apps"
+database=$(kubectl -n keeps-records get pod database-1 -o jsonpath='{.metadata.uid}')
+removed_commit=$(commit_without saves-files keeps-records)
 git -C "$public_repo" update-ref refs/heads/being-tested "$removed_commit"
 switch_commit "$commit" "$removed_commit"
-kubectl -n saves-files wait helmrelease/app --for=delete --timeout=4m
-kubectl -n saves-files wait pod -l app=saves-files --for=delete --timeout=2m
+for app in saves-files keeps-records; do
+  kubectl -n "$app" wait helmrelease/app --for=delete --timeout=4m
+  kubectl -n "$app" wait pod -l "app=$app" --for=delete --timeout=2m
+done
 volume=$(kubectl -n saves-files get pvc data -o jsonpath='{.status.phase} {.spec.volumeName}')
 [[ $volume == "Bound "* ]] || fail "the storage of saves-files is gone: $volume"
+kept=$(kubectl -n keeps-records get pod database-1 -o jsonpath='{.metadata.uid}') && [ "$kept" = "$database" ] ||
+  fail "the database of keeps-records was stopped"
 finish_step
 
-# As when its job disappears from the admin repo by mistake. Flux makes the job
+# As when their jobs disappear from the admin repo by mistake. Flux makes the jobs
 # again in the next step.
-start_step "Remove the job for storage"
-kubectl -n flux-system delete kustomization storage --timeout=2m
-! kubectl get storageclass/lvm 2>/dev/null || fail "Flux removed nothing with the job, so this step proves nothing"
-for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm"; do
+start_step "Remove the platform's jobs"
+kubectl -n flux-system delete kustomization storage postgres-versions databases --timeout=2m
+for removed in storageclass/lvm "-n flux-system helmrepository/cloudnative-pg"; do
+  # shellcheck disable=SC2086 # One of these is separate words
+  ! kubectl get $removed 2>/dev/null || fail "Flux did not remove $removed with its job, so this step proves nothing"
+done
+for kept in namespace/storage "-n flux-system helmrelease/openebs-lvm" \
+  namespace/databases "-n flux-system helmrelease/cloudnative-pg" clusterimagecatalog/postgres \
+  "-n keeps-records cluster.postgresql.cnpg.io/database"; do
   # shellcheck disable=SC2086 # Two of these are separate words
-  deleted=$(kubectl get $kept -o jsonpath='{.metadata.deletionTimestamp}') || fail "$kept is gone, and everyone's files with it"
-  [ -z "$deleted" ] || fail "$kept is being deleted, and everyone's files with it"
+  deleted=$(kubectl get $kept -o jsonpath='{.metadata.deletionTimestamp}') || fail "$kept is gone, and with it what apps saved"
+  [ -z "$deleted" ] || fail "$kept is being deleted, and with it what apps saved"
 done
 finish_step
 
-start_step "Put the app back"
+start_step "Put the apps back"
 switch_commit "$removed_commit" "$commit"
+wait_for_job flux-system databases "$commit"
+wait_for_job flux-system postgres-versions "$commit"
 wait_for_app saves-files
+wait_for_app keeps-records
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
+expect_record "keeps-records lost what was in its database"
 pause_backups saves-files
 finish_step
 
@@ -563,7 +639,7 @@ start_step "Check the access cases"
 # shellcheck source=tests/cluster/debugging-agent.sh
 source "$here/debugging-agent.sh"
 prepare_agent
-as_agent get nodes,pods,deployments,events,kustomizations,helmreleases --all-namespaces >/dev/null ||
+as_agent get nodes,pods,deployments,events,kustomizations,helmreleases,clusters.postgresql.cnpg.io --all-namespaces >/dev/null ||
   fail "a debugging agent can't read the cluster's state"
 as_agent --namespace storage logs daemonset/openebs-lvm-lvm-localpv-node --all-containers --tail 1 >/dev/null ||
   fail "a debugging agent can't read the logs of the storage driver"
@@ -609,6 +685,8 @@ check_record before-upgrade
 check_record after-upgrade
 [ "$(retry 180 kubectl -n saves-files exec deployment/app -- cat /data/note)" = "keep me" ] ||
   fail "saves-files lost its files in the upgrade"
+kubectl -n keeps-records wait pod/database-1 --for=condition=Ready --timeout=3m
+expect_record "keeps-records lost what was in its database in the upgrade"
 # Also proves that measurements from before the restart are still there. The
 # platform's pod isn't, so this doesn't go through the entrance.
 query=$(url_encode 'resets((time() - node_boot_time_seconds)[1h:30s]) == 1')

@@ -1,0 +1,21 @@
+# Keeps everything in a database of its own. run.sh stops the operator, and
+# removes this app and puts it back
+owner: other-github-name
+image: ghcr.io/miniflux/miniflux:2.3.7@sha256:7dee4a95e5b8a954f95568d5ac9dac4571e7ff41a4432cbe9d59d5f8e4b0a58a
+outsideSandbox: Well-known image from the makers of Miniflux
+port: 8080
+memory: 128Mi
+cpu: 0.5
+access: [family]
+database:
+  postgres: 17
+  memory: 256Mi
+  storage: 1Gi
+backup:
+  none: It saves nothing of value
+settings:
+  DATABASE_URL: postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST)/$(DB_NAME)?sslmode=require
+  RUN_MIGRATIONS: "1"
+  CREATE_ADMIN: "1"
+  ADMIN_USERNAME: admin
+  ADMIN_PASSWORD: fake-password

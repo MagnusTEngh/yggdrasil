@@ -27,11 +27,13 @@ spec:
           to: "@artifact/chart/"
         - from: "@yggdrasil/${apps_folder:=apps}/{app}/app.yaml"
           to: "@artifact/chart/app.yaml"
+        - from: "@yggdrasil/infrastructure/postgres-versions/versions.yaml"
+          to: "@artifact/chart/postgres-versions.yaml"
   managedNamespaces:
     # scripts/app-files.py refuses these names too. The admin tools have the names
     # under admin, so an app there would not open.
     allowedNames:
-      - "!ns.matches('^(default$|admin$|cert-manager$|entrances$|monitoring$|storage$|kube-|flux-|cilium-)')"
+      - "!ns.matches('^(default$|admin$|cert-manager$|databases$|entrances$|monitoring$|storage$|kube-|flux-|cilium-)')"
     # A folder removed by mistake must not take the app's data with it
     prune: false
     metadata:
