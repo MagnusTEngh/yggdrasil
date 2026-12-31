@@ -484,14 +484,14 @@ expect_measured 'kube_pod_info{namespace="keeps-records", created_by_kind="Clust
 wait_for_job flux-system monitoring-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
 # Two changes: it looks for pull requests here, because none has to be open. And the
 # problems are minutes old, so what must last 15 minutes or longer lasts one here.
+shorter='sed -E "s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
 kubectl -n monitoring create job health-check-now --from=cronjob/health-check --dry-run=client -o json |
   kubectl set env --local -f - "PULL_REQUESTS=http://$HOST:$OUTSIDE_PORT/pulls" -o json |
   python3 -c '
 import json, sys
 job = json.load(sys.stdin)
-shorter = r"sed -E \"s/\\[(15|30)m\\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\\[24h:5m\\]/[24h:5s]/\" /script/health-check.py | python3 -"
-job["spec"]["template"]["spec"]["containers"][0]["command"] = ["sh", "-c", shorter]
-json.dump(job, sys.stdout)' |
+job["spec"]["template"]["spec"]["containers"][0]["command"] = ["sh", "-c", sys.argv[1]]
+json.dump(job, sys.stdout)' "$shorter" |
   kubectl apply -f -
 kubectl -n monitoring wait job/health-check-now --for=condition=Complete --timeout=4m ||
   fail "the health check failed: $(kubectl -n monitoring logs job/health-check-now)"
