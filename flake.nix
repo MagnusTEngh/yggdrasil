@@ -82,12 +82,12 @@
         '';
 
       # renovate: datasource=github-releases depName=fluxcd/flux-schema
-      fluxSchemaVersion = "0.9.0";
+      fluxSchemaVersion = "0.18.1";
       fluxSchemaHashes = {
-        x86_64-linux = "104b764a53bcec30ec856a6a3efaecd13abf606099f0b057932027d755313cdb"; # fluxcd/flux-schema v0.9.0
-        aarch64-linux = "9fd66772ccc834647f01228b71ff49fab3afe707e792f5ca0532f0d35f7697c6"; # fluxcd/flux-schema v0.9.0
-        x86_64-darwin = "6463b8207b8bf802d1413a02699357d8fee6bf0a522cdff364d5f32db6c633de"; # fluxcd/flux-schema v0.9.0
-        aarch64-darwin = "46d565350421303e476168580648903b677e58ccd3bf038ef180d2856e92642b"; # fluxcd/flux-schema v0.9.0
+        x86_64-linux = "35cc7d9f48defb6f433af6583604ee426a25572aedbb9614cbc6b40856f58057"; # fluxcd/flux-schema v0.18.1
+        aarch64-linux = "62b0de83f3814454b0707461caca4f182c91eca2b18d7cb8d299cebd9a82e93b"; # fluxcd/flux-schema v0.18.1
+        x86_64-darwin = "d3d2ae67cb79f7bc9e9453fcb4739f40536fec866de5e477713f281e94917d87"; # fluxcd/flux-schema v0.18.1
+        aarch64-darwin = "0c369947ccfa080e989f25898aa8302ec0e551e6d3d0a58dfa89a8735c02e848"; # fluxcd/flux-schema v0.18.1
       };
       fluxSchemaRelease =
         pkgs: file: sha256:
@@ -112,7 +112,7 @@
         let
           source =
             fluxSchemaRelease pkgs "source_code"
-              "e5b39e360cf11ba81c10aa906a77fc52e6ffd56e5a1e010d31e88c7808a3b1ed"; # fluxcd/flux-schema v0.9.0
+              "bd47f792a001cbbbdcf70e874e25a9fa264bc65af2f3dd013b05fabc5567c870"; # fluxcd/flux-schema v0.18.1
         in
         pkgs.runCommand "flux-schema-catalog-${fluxSchemaVersion}" { } ''
           mkdir $out
