@@ -810,6 +810,15 @@ as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.re
 [ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
 finish_step
 
+# Authentik opens a little later than its pod says
+until_logged_in() {
+  local deadline=$((SECONDS + 60))
+  until log_in "$1" "$2"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$1 could not log in after the restore"
+    sleep 3
+  done
+}
+
 start_step "Back up and restore the login"
 pause_schedules login
 pods=$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)
@@ -822,6 +831,7 @@ in_store login dump latest /database/app.dump >"$work/login.dump"
 grep -aq kari "$work/login.dump" || fail "the backup of the login does not have kari"
 grep -aq authentik_core_user "$work/login.dump" || fail "the next check looks for the wrong text"
 ! grep -rq authentik_core_user "$work/store" || fail "the backup of the login is not encrypted"
+good=$(in_store login snapshots --json | jq -r '.[0].short_id')
 start_once login good restore-check
 finish_job login good Complete
 # What went wrong since the backup
@@ -830,16 +840,28 @@ as_authentik_admin DELETE "/api/v3/core/users/$kari/"
 # The restore replaces these pods, so this is the last chance to see it
 check_not_killed login
 [[ $(restore list login) == *login* ]] || fail "the restore script doesn't show the backup of the login"
-restore start login
-deadline=$((SECONDS + 60))
-until log_in kari fake-password-of-kari; do
-  [ "$SECONDS" -lt "$deadline" ] || fail "kari could not log in after the restore"
-  sleep 3
-done
+# First from a broken backup. Flux must not start Authentik on what that leaves behind.
+(cd "$work/broken" && in_store login backup --host login database)
+! result=$(restore start login 2>&1) || fail "the login was restored from a broken backup"
+[[ $result == *"restore.py undo login"* ]] || fail "the restore of the login failed too early: $result"
+flux reconcile kustomization login
+kubectl -n flux-system annotate --overwrite helmrelease/authentik "reconcile.fluxcd.io/requestedAt=$(date +%s)"
+sleep 15
+[ "$(kubectl -n login get deployment authentik-server authentik-worker -o jsonpath='{.items[*].spec.replicas}')" = "0 0" ] ||
+  fail "Flux started the login during a restore"
+! result=$(restore finish login 2>&1) || fail "the old data of the login could be deleted after a failed restore"
+[[ $result == *"isn't done"* ]] || fail "finish was refused for another reason: $result"
+restore undo login
+retry 60 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10s
+until_logged_in akadmin "$admin_password"
+restore start login --backup "$good"
+until_logged_in kari fake-password-of-kari
 [ "$(homepage kari)" = for-family ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
 restore finish login
 log_in akadmin "$admin_password" ||
   fail "akadmin could not log in after the restore"
+# The restore let the nightly backup run again
+pause_schedules login
 finish_step
 
 # --- Measurements and logs ---

@@ -23,6 +23,9 @@ kind: CronJob
 metadata:
   name: backup
   namespace: login
+  annotations:
+    # Or Flux would undo the pause of backups while scripts/restore.py works
+    kustomize.toolkit.fluxcd.io/ssa: Merge
 spec:
   # Its two tries of half an hour are done before updates merge from 03:00 UTC
   schedule: "15 1 * * *"

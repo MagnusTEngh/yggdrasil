@@ -14,6 +14,9 @@ kind: HelmRelease
 metadata:
   name: authentik
   namespace: flux-system
+  annotations:
+    # Or Flux would undo the pause while scripts/restore.py works
+    kustomize.toolkit.fluxcd.io/ssa: Merge
 spec:
   serviceAccountName: helm-controller
   targetNamespace: login
