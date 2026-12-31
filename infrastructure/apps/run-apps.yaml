@@ -87,6 +87,13 @@ spec:
         - kind: ServiceAccount
           name: backup
           namespace: << inputs.namespace | quote >>
+    # The weekly restore check runs as this one, which has no rights at all.
+    # backup-access.yaml knows it by this name too.
+    - apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: restore-check
+        namespace: << inputs.namespace | quote >>
     - apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
       metadata:

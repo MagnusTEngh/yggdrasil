@@ -76,7 +76,7 @@ spec:
             {{- end }}
 {{- end }}
 
-{{- /* A container that runs one step of backup.sh */}}
+{{- /* A container that runs one step of backup.sh. restore-check.yaml uses it too. */}}
 {{- define "backup step" }}
 image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 command: [sh, -c]
@@ -97,6 +97,13 @@ env:
     value: {{ if .file.backup.secondCopy }}"true"{{ else }}""{{ end }}
   - name: RESTIC_CACHE_DIR
     value: /backup/work/cache
+  {{- if eq .step "check" }}
+  - name: FOLDERS
+    value: {{ keys .file.storage | sortAlpha | join " " | quote }}
+  - name: FILE
+    # $$ is how Kubernetes writes a plain $
+    value: {{ .file.backup.nightly.file | replace "$" "$$" | quote }}
+  {{- end }}
 resources:
   requests:
     cpu: 10m
@@ -105,7 +112,7 @@ resources:
   limits:
     cpu: "1"
     memory: 1Gi
-    ephemeral-storage: 1Gi
+    ephemeral-storage: {{ .disk | default "1Gi" }}
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
@@ -113,10 +120,13 @@ securityContext:
 volumeMounts:
   - name: work
     mountPath: /backup/work
+  {{- /* The check must not touch the app's own files */}}
+  {{- if ne .step "check" }}
   {{- range $folder, $_ := .file.storage }}
   - name: {{ printf "files-%s" (include "volume name" $folder) | quote }}
     mountPath: {{ printf "/backup/files%s" $folder | quote }}
     readOnly: true
+  {{- end }}
   {{- end }}
 {{- end }}
 

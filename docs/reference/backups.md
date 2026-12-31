@@ -6,7 +6,7 @@ when: you add an app, want data back, or need to know how long deleted data surv
 # Backups
 
 !!! warning "Only runs on the test cluster so far"
-    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Setup](#setup). Backups of databases, the restore check and the real store aren't built yet, so an app with a database in the cluster can't have a nightly backup for now.
+    The nightly backup of files and its weekly check work. Backups of databases and the real store aren't built yet, so an app with a database in the cluster can't have a nightly backup for now.
 
 ## Choices
 
@@ -47,7 +47,18 @@ The platform admin adds the store and each app's password to the admin repo: [Se
 
 ## Checks
 
-The restore check isn't built yet. Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
+Every Sunday from 03:00 UTC, the newest backup of each app is restored into a temporary space, one app at a time. The app keeps running and doesn't notice. The check can reach only the backup store, and what it restored is deleted when it ends.
+
+It fails if:
+
+- the backup can't be opened, or any part of it is missing or damaged
+- the file that the [app file](app-file.md#backup) names isn't there
+- the machine's own part of the disk has too little room. That is [a fifth of the disk](machine-file.md), apart from the apps' storage, and a fifth of it must stay free. So on a disk of 512 GB, an app with more than about 80 GB can't be checked
+- it takes longer than two hours
+
+A failed check is tried once more. The platform admin will get a message about it once alerts are built, and can already [look it up](monitoring.md#look-something-up). To run a check now, see [Set Up an App's Backup](../how-to/set-up-an-app-backup.md#try-the-restore-check).
+
+Later, the check will also load the app's database and look for something in it, such as "at least one recipe". The second copy isn't checked. Twice a year, the platform admin also restores one app fully and opens it.
 
 ## Getting data back
 

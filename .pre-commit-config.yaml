@@ -89,7 +89,7 @@ repos:
         pass_filenames: false
         groups: [cluster]
 
-      # What the nightly backup does with files. The test cluster stops the app.
+      # What backups and their checks do with files. The test cluster stops the app.
       - id: backup-tests
         name: Backup Tests
         entry: tests/backup/test_backup.py

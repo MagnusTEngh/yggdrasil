@@ -138,7 +138,8 @@ may_do_more_than_read() {
 # Opens a connection from an app to an address and a port. whole-internet may
 # reach the most of all apps, so what it can't reach is closed to every app.
 # "platform" is a pod of the platform, which may reach everything, and "backup"
-# has the service account of the nightly backup of saves-files.
+# has the service account of the nightly backup of saves-files. "restore-check" has
+# the one of its weekly restore check.
 connects() {
   run_in "$1" nc -zv -w 5 "$2" "$3"
 }
@@ -269,12 +270,15 @@ opens_page() {
   opens "$@" >/dev/null
 }
 
-# A pod with the service account of the nightly backup of saves-files
-kubectl -n saves-files get deployment app -o json |
-  jq '{apiVersion: "v1", kind: "Pod", metadata: {name: "as-backup"},
-    spec: (.spec.template.spec | del(.volumes, .containers[0].volumeMounts) + {serviceAccountName: "backup"})}' |
-  kubectl -n saves-files apply -f - >/dev/null
-kubectl -n saves-files wait pod/as-backup --for=condition=Ready --timeout=2m >/dev/null
+# Pods with the service accounts of the nightly backup and the weekly restore check
+# of saves-files
+for account in backup restore-check; do
+  kubectl -n saves-files get deployment app -o json |
+    jq --arg account "$account" '{apiVersion: "v1", kind: "Pod", metadata: {name: "as-\($account)"},
+      spec: (.spec.template.spec | del(.volumes, .containers[0].volumeMounts) + {serviceAccountName: $account})}' |
+    kubectl -n saves-files apply -f - >/dev/null
+done
+kubectl -n saves-files wait pod/as-backup pod/as-restore-check --for=condition=Ready --timeout=2m >/dev/null
 
 # --- The cases ---
 
@@ -519,6 +523,20 @@ access_case "the app's secrets for a backup" '^no($| )' \
   allowed job_may saves-files get secrets --namespace saves-files \
   refused backup_may saves-files get secrets --namespace saves-files
 
+access_case "a name that isn't the backup store for a restore check" 'does not resolve' \
+  allowed connects restore-check home.flux-system "$STORE_PORT" \
+  refused connects restore-check github.com 443
+
+access_case "an address that isn't the backup store for a restore check" 'timed out' \
+  allowed connects whole-internet 1.1.1.1 443 \
+  refused connects restore-check 1.1.1.1 443
+
+# A backup may, to stop the app
+kubernetes=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')
+access_case "the cluster's controls for a restore check" 'timed out' \
+  allowed connects backup "$kubernetes" 443 \
+  refused connects restore-check "$kubernetes" 443
+
 # --- Databases ---
 
 access_case "another app's database for an app" 'timed out' \
@@ -559,7 +577,6 @@ access_case "the account of a database for an app" 'may not use the account of a
   refused starts_with_account keeps-records database
 
 # It has to reach Kubernetes itself, for its own settings
-kubernetes=$(kubectl get service kubernetes -o jsonpath='{.spec.clusterIP}')
 access_case "the machine for a database" 'timed out' \
   allowed database_connects "$kubernetes" 443 \
   refused database_connects "$NODE" 10250
