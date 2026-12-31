@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parent.parent
 PLATFORM_PARTS = REPO / "infrastructure"
 CHART = PLATFORM_PARTS / "apps" / "chart"
 POSTGRES_VERSIONS = PLATFORM_PARTS / "postgres-versions" / "versions.yaml"
+ACCESS_GROUPS = PLATFORM_PARTS / "login" / "access-groups.yaml"
 # The test cluster's apps follow the same rules
 TEST_APPS = REPO / "tests" / "cluster" / "apps"
 APP_FOLDERS = [REPO / "apps", TEST_APPS]
@@ -76,6 +77,7 @@ def rule_problems(path: Path) -> list[str]:
         # As infrastructure/apps/find-apps.yaml does
         shutil.copyfile(path, chart / "app.yaml")
         shutil.copyfile(POSTGRES_VERSIONS, chart / "postgres-versions.yaml")
+        shutil.copyfile(ACCESS_GROUPS, chart / "access-groups.yaml")
         result = subprocess.run(
             ["helm", "template", "app", chart, "--set", "domain=example.com"],
             capture_output=True,

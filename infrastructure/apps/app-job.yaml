@@ -45,3 +45,27 @@ rules:
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
     verbs: [get, list, watch, create, update, patch]
+---
+# Not for the app's own job, but for the one in infrastructure/login/open-apps.yaml, which
+# gives the app its name on the shared entrance and the password of its built-in login.
+# It can't read the app's other secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: app-login
+rules:
+  # These can't be limited to one name
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [login]
+    verbs: [get, update, patch, delete]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    resourceNames: [app]
+    verbs: [get, update, patch, delete]

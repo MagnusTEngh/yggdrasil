@@ -24,8 +24,9 @@ spec:
       - key: k8s:io.cilium.k8s.policy.serviceaccount
         operator: NotIn
         values: [backup, restore-check, database]
-  # Only the entrances get in, which Cilium calls "ingress". Kubernetes itself always
-  # can, to see whether an app is ready.
+  # Only the entrances get in, which Cilium calls "ingress", and Authentik if it is in
+  # front of the app, through chart/templates/login.yaml. Kubernetes itself always can, to
+  # see whether an app is ready.
   ingress:
     - fromEntities: [ingress]
   egress:

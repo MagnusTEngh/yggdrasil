@@ -75,3 +75,23 @@ spec:
     type: LoadBalancer
     # Otherwise each entrance also opens a port on the machine, for the whole home network
     allocateLoadBalancerNodePorts: false
+---
+# Cilium makes this Service for the shared entrance, and takes this one over. It is here
+# only to give it an address that stays the same, because an app with its own login
+# finds login.<domain> there: infrastructure/apps/chart/templates/app.yaml. The first 256
+# addresses are kept free for such use:
+# https://kubernetes.io/docs/concepts/services-networking/cluster-ip-allocation/
+# If Cilium ever makes it first, with another address, Flux says that it can't change. Then
+# stop cilium-operator, delete the Service, and start cilium-operator once Flux has made it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cilium-gateway-shared
+  namespace: entrances
+spec:
+  type: LoadBalancer
+  clusterIP: 10.96.0.100
+  allocateLoadBalancerNodePorts: false
+  ports:
+    - name: port-443
+      port: 443

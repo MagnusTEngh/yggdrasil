@@ -106,6 +106,16 @@ class Apps(Summary):
             "| `database` | A Postgres outside the cluster | Postgres 17 with 256Mi memory and 2Gi storage |", text
         )
 
+    def test_who_may_open_it(self):
+        new = APP | {"access": [], "login": "built-in"}
+        text = self.summarise({"recipes": APP}, {"recipes": new})
+        self.assertIn("| `access` | friends | Only the platform admin |", text)
+        self.assertIn(
+            "| `login` | Authentik's login page is in front of the app (default) "
+            "| The app has its own login with Authentik |",
+            text,
+        )
+
     def test_changed_app_shows_only_what_changed(self):
         text = self.summarise({"recipes": APP}, {"recipes": APP | {"memory": "1Gi", "storage": {"/data": "5Gi"}}})
         self.assertIn("### Changed app `recipes`", text)
@@ -125,7 +135,7 @@ class Apps(Summary):
         (repo / path).parent.mkdir(parents=True)
         (repo / path).write_text((ROOT / path).read_text())
         text = summary.summarise(self.repo("before", {}, [], {}), repo)
-        self.assertIn("Not built yet, so no app gets it: `login`, `statistics`", text)
+        self.assertIn("Not built yet, so no app gets it: `statistics`", text)
 
     def test_removed_app(self):
         text = self.summarise({"recipes": APP, "stays": APP}, {"stays": APP})

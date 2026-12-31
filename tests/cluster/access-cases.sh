@@ -12,7 +12,7 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
-# ask_authentik and sees_app are in login.sh, and run.sh makes the people they use.
+# ask_authentik, opens_app and sees_app are in login.sh, and run.sh makes the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -600,17 +600,47 @@ access_case "a database for the job of an app without an app file" '^no($| )' \
 
 # --- The login ---
 
-access_case "an app on the homepage of someone in another access group" 'kari sees: for-family$' \
-  allowed sees_app kari for-family \
-  refused sees_app kari for-friends
+# kari is in the access group family, ola in friends, and nobody isn't logged in
+access_case "an app without logging in" 'Authentik asks to log in$' \
+  allowed opens_app kari hello-again \
+  refused opens_app nobody hello-again
 
-access_case "an app without an access group on anyone's homepage" 'kari sees: for-family$' \
-  allowed sees_app kari for-family \
+access_case "an app for someone in another access group" 'Authentik says no$' \
+  allowed opens_app ola hello-world \
+  refused opens_app kari hello-world
+
+access_case "an app without an access group for anyone but the platform admin" 'Authentik says no$' \
+  allowed opens_app akadmin without-group \
+  refused opens_app kari without-group
+
+access_case "an app with its own login without logging in" 'Authentik asks to log in$' \
+  allowed logs_in_at_app kari \
+  refused logs_in_at_app nobody
+
+access_case "an app with its own login for someone in another access group" 'Authentik says no$' \
+  allowed logs_in_at_app kari \
+  refused logs_in_at_app ola
+
+access_case "Authentik for an app without its own login" 'timed out' \
+  allowed connects own-login authentik-server.login 80 \
+  refused connects whole-internet authentik-server.login 80
+
+# It gives each app its name, and its password if it has its own login
+access_case "an app's other secrets for the job that opens apps" '^no($| )' \
+  allowed kubectl auth can-i get secrets/login --namespace own-login --as system:serviceaccount:login:open-apps \
+  refused kubectl auth can-i get secrets/secrets --namespace hello-again --as system:serviceaccount:login:open-apps
+
+access_case "an app on the homepage of someone in another access group" 'kari sees: hello-again, ' \
+  allowed sees_app kari hello-again \
+  refused sees_app kari hello-world
+
+access_case "an app without an access group on anyone's homepage" 'kari sees: hello-again, ' \
+  allowed sees_app kari hello-again \
   refused sees_app kari without-group
 
 access_case "the homepage for someone who isn't logged in" 'error: 403' \
-  allowed sees_app kari for-family \
-  refused sees_app nobody for-family
+  allowed sees_app kari hello-again \
+  refused sees_app nobody hello-again
 
 access_case "Authentik's settings for someone who isn't an admin" 'error: 403' \
   allowed ask_authentik akadmin GET /api/v3/admin/settings/ \

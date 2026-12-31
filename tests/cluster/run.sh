@@ -256,7 +256,7 @@ finish_step
 start_step "Check the apps from app files"
 wait_for_job flux-system databases "$commit"
 wait_for_job flux-system postgres-versions "$commit"
-for app in hello-world hello-again saves-files whole-internet keeps-records outside-database; do
+for app in hello-world hello-again saves-files whole-internet keeps-records outside-database without-group; do
   wait_for_app "$app"
 done
 
@@ -694,8 +694,17 @@ finish_step
 
 # --- The entrances ---
 
-start_step "Open the apps by name"
+start_step "Open the entrances"
 wait_for_job flux-system cert-manager "$commit"
+# Only for the first run after the shared entrance got an address that stays the same: Cilium
+# made it with another one on main, and would do that again. Remove this once main has it.
+if [ "$(kubectl -n entrances get service cilium-gateway-shared -o jsonpath='{.spec.clusterIP}')" != 10.96.0.100 ]; then
+  kubectl -n kube-system scale deployment/cilium-operator --replicas 0
+  kubectl -n kube-system wait pod -l name=cilium-operator --for=delete --timeout=2m
+  kubectl -n entrances delete service cilium-gateway-shared
+  flux reconcile kustomization entrances
+  kubectl -n kube-system scale deployment/cilium-operator --replicas 1
+fi
 wait_for_job flux-system entrances "$commit"
 # For the health check below. They need a few minutes to show.
 kubectl apply -f "$here/problems.yaml"
@@ -737,8 +746,6 @@ expect_page() {
     sleep 3
   done
 }
-expect_page hello-world shared /env APP_URL=https://hello-world.example.com
-expect_page hello-again shared /env APP_URL=https://hello-again.example.com
 expect_page sample shared / "Hello from sample.example.com"
 expect_page flux.admin admin / "<title>Flux"
 finish_step
@@ -760,6 +767,8 @@ start_step "Start the login"
 wait_for_job flux-system login "$commit"
 wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
+# Gets its password for Authentik from there
+wait_for_app own-login
 finish_step
 
 start_step "Log in"
@@ -777,14 +786,21 @@ for group in admin family friends; do
     sleep 3
   done
 done
-# access-cases.sh looks at what these people see
-add_to_homepage for-family family
-add_to_homepage for-friends friends
-add_to_homepage without-group
+# So does it with the list of apps
+deadline=$((SECONDS + 240))
+until opens_app akadmin without-group; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "the platform admin can't open without-group"
+  sleep 5
+done
+# access-cases.sh looks at what these people can open
 kari=$(add_person kari fake-password-of-kari)
 as_authentik_admin POST "/api/v3/core/groups/$(group_id family)/add_user/" "{\"pk\": $kari}"
 log_in kari fake-password-of-kari || fail "kari could not log in"
-[ "$(homepage kari)" = for-family ] || fail "the homepage of kari should show only for-family, but shows: $(homepage kari)"
+ola=$(add_person ola fake-password-of-ola)
+as_authentik_admin POST "/api/v3/core/groups/$(group_id friends)/add_user/" "{\"pk\": $ola}"
+log_in ola fake-password-of-ola || fail "ola could not log in"
+[ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
+homepage_of_kari=$(homepage kari)
 finish_step
 
 start_step "Let Git change the access groups"
@@ -856,7 +872,7 @@ retry 60 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready
 until_logged_in akadmin "$admin_password"
 restore start login --backup "$good"
 until_logged_in kari fake-password-of-kari
-[ "$(homepage kari)" = for-family ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
+[ "$(homepage kari)" = "$homepage_of_kari" ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
 restore finish login
 log_in akadmin "$admin_password" ||
   fail "akadmin could not log in after the restore"
@@ -972,6 +988,37 @@ as_agent --namespace storage logs daemonset/openebs-lvm-lvm-localpv-node --all-c
   fail "a debugging agent can't read the logs of the storage driver"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
+finish_step
+
+start_step "Change who may open an app"
+export GIT_INDEX_FILE=$work/index GIT_DIR=$public_repo
+git read-tree "$commit"
+# Replaces an app file: change_app <name> <sed command>
+change_app() {
+  local file=tests/cluster/apps/$1/app.yaml
+  git update-index --cacheinfo "100644,$(git show "$commit:$file" | sed "$2" | git hash-object -w --stdin),$file"
+}
+change_app hello-again 's/^access: .*/access: [friends]/'
+change_app own-login '/^login:/d; /^settings:/,$d'
+git rm -r -q --cached tests/cluster/apps/without-group
+changed_commit=$(git "${as_test[@]}" commit-tree "$(git write-tree)" -p "$commit" -m "Change who may open an app")
+git update-ref refs/heads/being-tested "$changed_commit"
+unset GIT_INDEX_FILE GIT_DIR
+switch_commit "$commit" "$changed_commit"
+deadline=$((SECONDS + 300))
+until opens_app ola hello-again; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "ola can't open hello-again, which is now for friends"
+  sleep 5
+done
+until opens_app akadmin own-login; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "own-login did not get Authentik's page in front"
+  sleep 5
+done
+# Someone who had the app open keeps it for up to a day, unless they log in again
+log_in kari fake-password-of-kari || fail "kari could not log in"
+! result=$(opens_app kari hello-again) || fail "kari can still open hello-again, which is no longer for family"
+[[ $result == *"Authentik says no"* ]] || fail "kari can't open hello-again for another reason: $result"
+! sees_app akadmin without-group || fail "without-group is still on the homepage after its folder was removed"
 finish_step
 
 start_step "Check the agents' record"

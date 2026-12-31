@@ -23,6 +23,9 @@ spec:
   postBuild:
     # Fail on a missing value, even when there are no values at all
     substituteStrategy: Always
+    # Only for tests: the real admin repo leaves this out and gets apps/
+    substitute:
+      apps_folder: tests/cluster/apps
     substituteFrom:
       - kind: Secret
         name: platform-values

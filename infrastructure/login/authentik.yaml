@@ -142,6 +142,16 @@ spec:
       containerSecurityContext: *container
     worker:
       automountServiceAccountToken: false
+      # What open-apps.yaml writes about the apps. People can log in without it.
+      volumes:
+        - name: open-apps
+          secret:
+            secretName: open-apps
+            optional: true
+      volumeMounts:
+        - name: open-apps
+          mountPath: /blueprints/mounted/open-apps
+          readOnly: true
       resources:
         requests:
           cpu: 50m

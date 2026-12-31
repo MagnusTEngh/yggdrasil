@@ -134,6 +134,18 @@ expect app-files "statistics isn't built yet" "an option that isn't built yet"
 plant_app planted '/^access:/d'
 expect app-files "access is missing" "no access groups"
 
+plant_app planted 's/^access:.*/access: friends/'
+expect app-files "access must be a list" "an access group that isn't in a list"
+
+plant_app planted 's/^access:.*/access: [freinds]/'
+expect app-files 'access has "freinds", which isn'"'"'t an access group' "a misspelled access group"
+
+plant_app planted '$a login: builtin'
+expect app-files "login can only be built-in" "a misspelled login"
+
+plant_app planted '$a settings: {ID: $(LOGIN_ID)}'
+expect app-files "settings.ID uses \$(LOGIN_ID), which isn't filled in" "a login value for an app without its own login"
+
 plant_app planted '/^owner:/d'
 expect app-files "owner is missing" "no app owner"
 

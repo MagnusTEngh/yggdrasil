@@ -1,4 +1,5 @@
-# Lists every file here, because access-groups.yaml and the scripts have to become ConfigMaps
+# Lists every file here, because access-groups.yaml and the scripts have to become
+# ConfigMaps, and open-apps/ holds templates
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -6,6 +7,7 @@ resources:
   - database.yaml
   - authentik.yaml
   - backup.yaml
+  - open-apps.yaml
 configMapGenerator:
   - name: access-groups
     namespace: login
