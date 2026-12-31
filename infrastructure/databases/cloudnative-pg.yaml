@@ -1,0 +1,55 @@
+# The operator that runs the database of every app that asks for one. Why each app
+# has its own: docs/adr/0002-one-postgres-per-app-instance.md
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: cloudnative-pg
+  namespace: flux-system
+spec:
+  interval: 24h
+  url: https://cloudnative-pg.github.io/charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cloudnative-pg
+  namespace: flux-system
+  annotations:
+    # Without it, databases keep running, but nothing repairs or changes them
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: databases
+  releaseName: cloudnative-pg
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: cloudnative-pg
+      version: 0.30.0
+      sourceRef:
+        kind: HelmRepository
+        name: cloudnative-pg
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    # Every database also starts with this image, in its app's space, where an image
+    # needs a fingerprint. The version must be the chart's appVersion.
+    image:
+      repository: ghcr.io/cloudnative-pg/cloudnative-pg
+      tag: 1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e
+    resources:
+      requests:
+        cpu: 10m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 256Mi

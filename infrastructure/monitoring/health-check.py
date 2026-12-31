@@ -36,6 +36,13 @@ CHECKS = [
         """min_over_time(kube_daemonset_status_number_unavailable[15m]) > 0
            and on(namespace, daemonset) kube_daemonset_status_number_unavailable offset 15m""",
     ),
+    # The operator makes the pod of a database itself, so it is in none of the above
+    (
+        "The database `{namespace}/{pod}` is down",
+        """max_over_time(kube_pod_status_ready{condition="true"}[15m]) == 0
+           and on(namespace, pod) kube_pod_info{created_by_kind="Cluster"}
+           and on(namespace, pod) kube_pod_info offset 15m""",
+    ),
     (
         "`{namespace}/{container}` restarted {value:.0f} times since yesterday",
         "sum by (namespace, container) (increase(kube_pod_container_status_restarts_total[24h])) >= 3",

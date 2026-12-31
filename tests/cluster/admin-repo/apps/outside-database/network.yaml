@@ -1,0 +1,16 @@
+# Opens the app's outside database to it. It is here, because the address is private.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: outside-database
+  namespace: outside-database
+spec:
+  endpointSelector:
+    matchLabels:
+      app: outside-database
+  egress:
+    - toCIDR: [203.0.113.1/32]
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP

@@ -32,7 +32,9 @@ Storage counts as deleted if Flux would remove a volume, a space (namespace) or 
 | A Flux `Kustomization` | `kustomize.toolkit.fluxcd.io/prune: disabled` |
 | A `ResourceSet` | `fluxcd.controlplane.io/prune: disabled` |
 
-When a platform part brings a new kind that holds data, such as a database, add the kind to `storage_section` in `scripts/summary.py`.
+The database of an app counts as storage too. It also keeps its memory after the app is removed, because it keeps running until the platform admin deletes it.
+
+When a platform part brings another kind that holds data, add the kind to `claims` in `scripts/summary.py`, or to `storage_section` if it has no size.
 
 ## What it leaves out
 
@@ -40,6 +42,6 @@ When a platform part brings a new kind that holds data, such as a database, add 
 - **The test cluster.** Its apps, sample and fake admin repo don't exist on the real cluster.
 - **The admin repo.** The summary can't see it. If the admin repo stops installing a platform part, that isn't shown.
 - **Machine files and Talos settings.** Flux doesn't install them.
-- **Memory that nobody reserves.** Talos, Kubernetes, Cilium, Flux and some platform parts use memory that isn't counted. Without any apps, a test cluster took [about 6 GB](https://github.com/MagnusTEngh/yggdrasil/issues/15) in a test. Storage that is kept from apps removed earlier isn't counted either.
+- **Memory that nobody reserves.** Talos, Kubernetes, Cilium, Flux and some platform parts use memory that isn't counted. Without any apps, a test cluster took [about 6 GB](https://github.com/MagnusTEngh/yggdrasil/issues/15) in a test. Storage and databases that are kept from apps removed earlier aren't counted either.
 
 Until the first [machine file](machine-file.md) is added, it shows only what is taken, not what is left.

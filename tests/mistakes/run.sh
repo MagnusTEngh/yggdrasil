@@ -128,8 +128,8 @@ plant_app() {
 plant_app planted '$a statistic: true'
 expect app-files "statistic isn't an option" "a misspelled option in a new folder"
 
-plant_app planted '$a database: {postgres: 17}'
-expect app-files "database isn't built yet" "an option that isn't built yet"
+plant_app planted '$a statistics: true'
+expect app-files "statistics isn't built yet" "an option that isn't built yet"
 
 plant_app planted '/^access:/d'
 expect app-files "access is missing" "no access groups"
@@ -184,6 +184,27 @@ expect app-files "must have at most 60 characters" "storage for a path that is t
 
 plant_app planted '$a storage: {/app/data: 1Gi, /app-data: 1Gi}'
 expect app-files "Both would be called app-data" "two folders that would share their storage"
+
+plant_app planted '$a database: {postgres: 9, memory: 256Mi, storage: 1Gi}'
+expect app-files "database.postgres must be one of 17, 18" "a Postgres version that isn't in the shared list"
+
+plant_app planted '$a database: {postgres: 17, storage: 1Gi}'
+expect app-files "database.memory must be a whole number with Mi or Gi" "a database without a memory limit"
+
+plant_app planted '$a database: {postgres: 17, memory: 128Mi, storage: 1Gi}'
+expect app-files "database.memory must be at least 256Mi" "a database with too little memory"
+
+plant_app planted '$a database: {postgres: 17, memory: 256Mi, storage: 900Mi}'
+expect app-files "database.storage must be at least 1Gi" "a database with too little storage"
+
+plant_app planted '$a database: {postgres: 17, memory: 256Mi, storage: 1Gi, superuser: true}'
+expect app-files "database.superuser isn't an option" "a misspelled option of a database"
+
+plant_app planted '$a database: {postgres: 17, memory: 256Mi, storage: 1Gi}\nsecrets: [DB_PASSWORD]'
+expect app-files "secrets can't contain DB_PASSWORD" "a secret that the platform makes itself"
+
+plant_app planted '$a storage: {/database-1: 1Gi}'
+expect app-files "would use the storage of the app's database" "a folder with the name of a database's storage"
 
 plant_app planted 's/^image: .*/image: ghcr.io\/stefanprodan\/podinfo:latest/'
 expect app-files "image must name one exact version" "an image without an exact version"
@@ -244,6 +265,10 @@ expect rule-examples "should be allowed, but was refused" "a rule that refuses e
 
 sed -i 's/kube-system, flux-system/kube-system/' infrastructure/apps/keep-apart.yaml
 expect rule-examples "must leave the same platform parts alone" "a platform part that only one of the rules knows"
+
+# shellcheck disable=SC2016 # The dollar is part of the sed command
+sed -i 's/^\( *image: .*postgresql:17[^@]*\)@.*/\1/' infrastructure/postgres-versions/versions.yaml
+expect render "infrastructure/postgres-versions/versions.yaml: every image must end with its fingerprint" "a Postgres image without its fingerprint"
 
 sed -i '/cpu: 500m/d' "$sample"
 expect render "would be refused: It must have limits" "an app without a CPU limit"
