@@ -8,3 +8,4 @@ resources:
   - log-access.yaml
   - refuse-unsafe.yaml
   - keep-apart.yaml
+  - keep-databases-apart.yaml

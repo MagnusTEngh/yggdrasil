@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+  annotations:
+    # Goes together with the operator, which must stay
+    kustomize.toolkit.fluxcd.io/prune: disabled
+---
+# Opens the logs of this platform part to debugging agents. It is here and not in
+# infrastructure/debugging-agents/, which is installed before this space exists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: debugging-agents
+  namespace: databases
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: debugging-agents-read-logs
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: debugging-agents

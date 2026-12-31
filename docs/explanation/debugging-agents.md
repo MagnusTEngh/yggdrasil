@@ -23,7 +23,7 @@ It means:
 
 - **Logs leave the house.** What the agent reads is sent to the company that runs the AI model. What has been sent can't be taken back.
 - **Logs can hold personal data.** Many apps write names, email addresses, internet addresses or what people searched for. Some even write passwords or keys. Nothing is removed before the agent sees it.
-- **It counts for the whole app**, for everything its containers write, but not for your other apps.
+- **It counts for the whole app**, for everything its containers and its database write, but not for your other apps.
 - **It isn't constant.** An agent only looks when the platform admin has started a session.
 
 Look at your app's own logs first, when you [test it on your computer](../how-to/test-an-app-on-your-computer.md). If other people use your app, ask them too.

@@ -1,0 +1,84 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- /* app.yaml reports the problems */}}
+{{- if and (kindIs "map" $file.database) (not (include "problems" .)) }}
+{{- $memory := include "mebibytes" $file.database.memory | int }}
+# The operator in infrastructure/databases/ runs it.
+# https://cloudnative-pg.io/docs/1.31/cloudnative-pg.v1
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  # Its pod gets a service account with this name, which
+  # infrastructure/apps/keep-databases-apart.yaml looks for
+  name: database
+  annotations:
+    # Only the platform admin deletes a database: docs/how-to/remove-an-app.md
+    helm.sh/resource-policy: keep
+spec:
+  # A second copy on the same machine would fail together with the first
+  instances: 1
+  # Otherwise the machine can't be emptied for an upgrade
+  enablePDB: false
+  imageCatalogRef:
+    apiGroup: postgresql.cnpg.io
+    kind: ClusterImageCatalog
+    name: postgres
+    major: {{ $file.database.postgres }}
+  storage:
+    storageClass: lvm
+    size: {{ $file.database.storage }}
+  resources:
+    requests:
+      cpu: 10m
+      memory: {{ $file.database.memory }}
+      ephemeral-storage: 100Mi
+    limits:
+      cpu: "1"
+      memory: {{ $file.database.memory }}
+      ephemeral-storage: 1Gi
+  ephemeralVolumesSizeLimit:
+    temporaryData: 1Gi
+  postgresql:
+    parameters:
+      # A quarter of the memory, as Postgres advises
+      shared_buffers: {{ div $memory 4 }}MB
+      # The log of changes shares the storage with the data. By default it could
+      # fill a small database, and it is kept for a second copy that isn't there.
+      max_wal_size: 256MB
+      wal_keep_size: 0MB
+---
+# Opens the database to the app. A backup job gets in with the same label. The
+# rest stays closed by keep-apart.yaml and keep-databases-apart.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: database
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: database
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            yggdrasil/uses-database: "true"
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: uses-database
+spec:
+  endpointSelector:
+    matchLabels:
+      yggdrasil/uses-database: "true"
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: database
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+{{- end }}

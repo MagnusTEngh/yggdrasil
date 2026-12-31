@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,6 +23,7 @@ RENDERED = "tests/render/output/rendered.yaml"
 # What an app gets for each option that its file leaves out
 DEFAULTS = {
     "agentsMayReadLogs": "Debugging agents can't read its logs",
+    "database": "None",
     "internet": "Closed",
     "outsideSandbox": "Runs in the sandbox",
     "secrets": "None",
@@ -74,6 +76,10 @@ def describe(option: str, app: dict) -> str:
         return DEFAULTS[option]
     if option == "outsideSandbox":
         return "Runs outside the sandbox, with a reason"
+    if option == "database":
+        if value == "outside":
+            return "A Postgres outside the cluster"
+        return plain(f"Postgres {value['postgres']} with {value['memory']} memory and {value['storage']} storage")
     if option == "internet" and isinstance(value, dict):
         return "The whole internet, with a reason"
     if option == "storage":
@@ -221,7 +227,7 @@ def label(item: dict) -> str:
 
 
 # A value is shown only under these names, where it can't be a secret
-SHOWN = {"cpu", "ephemeral-storage", "image", "memory", "replicas", "storage", "version"}
+SHOWN = {"cpu", "ephemeral-storage", "image", "memory", "replicas", "size", "storage", "version"}
 HIDDEN = {"annotations", "args", "command", "data", "env", "labels", "stringData", "values"}
 MOST_FIELDS = 8
 QUANTITY = r"([+-]?[0-9.]+(?:[eE][+-]?[0-9]+)?)([a-zA-Z]{0,2})"
@@ -316,12 +322,20 @@ def claims(rendered: Rendered) -> dict[tuple[str, str], Claim]:
         space, name, spec = item["metadata"].get("namespace", ""), item["metadata"]["name"], item.get("spec") or {}
         if item["kind"] == "PersistentVolumeClaim":
             found[space, name] = Claim(claim_size(spec), item)
+        if is_database(item):
+            for number in range(1, copies(item) + 1):
+                found[space, f"{name}-{number}"] = Claim(quantity(spec["storage"]["size"]), item)
         for template in spec.get("volumeClaimTemplates") or [] if item["kind"] == "StatefulSet" else []:
             for number in range(copies(item)):
                 found[space, f"{template['metadata']['name']}-{name}-{number}"] = Claim(
                     claim_size(template["spec"]), item
                 )
     return found
+
+
+def is_database(item: dict) -> bool:
+    """Whether the operator in infrastructure/databases/ makes the pods and volumes for this file."""
+    return identity(item)[:2] == ("postgresql.cnpg.io", "Cluster")
 
 
 def claim_size(spec: dict) -> float:
@@ -344,7 +358,7 @@ def storage_section(before: Rendered, after: Rendered) -> tuple[list[str], list[
     """What would be deleted, and what else to know about storage."""
     deleted, notes = [], []
     # Deleting one of these deletes storage too. Add a kind here when a platform
-    # part brings one that holds data, such as a database.
+    # part brings one that holds data but has no size. Volumes and databases are in claims.
     for item in before.items.values():
         if not before.would_delete(item, after):
             continue
@@ -358,9 +372,13 @@ def storage_section(before: Rendered, after: Rendered) -> tuple[list[str], list[
     old_claims, new_claims = claims(before), claims(after)
     for (space, name), claim in sorted(old_claims.items()):
         title = f"{code(f'{space}/{name}')} ({amount(claim.size, 'Gi')})"
+        if is_database(claim.item):
+            title = f"the database {title}"
         new = new_claims.get((space, name))
         if claim_deleted((space, name), claim, before, after):
             deleted.append(f"- {title}")
+        elif new is None and is_database(claim.item):
+            notes.append(f"- T{title[1:]} keeps running, also without its app, until the platform admin deletes it.")
         elif new is None:
             notes.append(f"- {title} is no longer used. It stays until the platform admin deletes it by hand.")
         elif new.size < claim.size:
@@ -406,21 +424,33 @@ def amount(value: float, unit: str) -> str:
 
 
 def copies(item: dict) -> int:
-    replicas = item["spec"].get("replicas")
+    replicas = item["spec"].get("instances" if is_database(item) else "replicas")
     return 1 if replicas is None else replicas
 
 
 def taken(rendered: Rendered, machines: int) -> Room:
     """The memory and storage that are reserved, and the most CPU that may be used."""
+    items = rendered.items.values()
+    memory, cpu = running(items, machines)
+    return Room(memory, cpu, sum(claim.size for claim in claims(rendered).values()))
+
+
+def running(items: Iterable[dict], machines: int) -> tuple[float, float]:
+    """The memory and CPU of what these files run."""
     memory = cpu = 0
-    for item in rendered.items.values():
+    for item in items:
+        if is_database(item):
+            pod = {"containers": [item["spec"]]}
+            memory += copies(item) * needs(pod, "memory", "requests")
+            cpu += copies(item) * needs(pod, "cpu", "limits")
+            continue
         if item["kind"] not in ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Pod"):
             continue
         pod = item["spec"] if item["kind"] == "Pod" else item["spec"]["template"]["spec"]
         number = machines if item["kind"] == "DaemonSet" else copies(item)
         memory += number * needs(pod, "memory", "requests")
         cpu += number * needs(pod, "cpu", "limits")
-    return Room(memory, cpu, sum(claim.size for claim in claims(rendered).values()))
+    return memory, cpu
 
 
 def needs(pod: dict, resource: str, kind: str) -> float:
@@ -470,10 +500,12 @@ def room_section(before: Rendered, after: Rendered, repo: Path) -> list[str]:
         return f"| {name} | {' | '.join(cells)} |"
 
     old, new = taken(before, count), taken(after, count)
-    # What stays without being used still fills the disk
+    # What stays without being used still fills the disk, and a database keeps running
     old_claims, new_claims = claims(before), claims(after)
-    kept = [c.size for at, c in old_claims.items() if at not in new_claims and not claim_deleted(at, c, before, after)]
-    new = new._replace(storage=new.storage + sum(kept))
+    kept = [c for at, c in old_claims.items() if at not in new_claims and not claim_deleted(at, c, before, after)]
+    databases = {identity(claim.item): claim.item for claim in kept if is_database(claim.item)}
+    memory, cpu = running(databases.values(), count)
+    new = Room(new.memory + memory, new.cpu + cpu, new.storage + sum(claim.size for claim in kept))
     rows = [row("Taken before", old), row("Taken after", new)]
     if machine:
         left = Room(*(has - uses for has, uses in zip(machine, new)))
@@ -486,7 +518,7 @@ def room_section(before: Rendered, after: Rendered, repo: Path) -> list[str]:
         *lines,
         "Memory and storage are reserved. CPU is shared, so with less than 0 left, apps only slow each other down "
         "when all are busy. Not counted: Talos, Kubernetes, Cilium and Flux themselves, platform parts that reserve "
-        "no memory, and storage kept from apps that were removed earlier.",
+        "no memory, and storage and databases kept from apps that were removed earlier.",
         "",
     ]
 

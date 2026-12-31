@@ -33,3 +33,15 @@ rules:
   - apiGroups: [cilium.io]
     resources: [ciliumnetworkpolicies]
     verbs: [get, list, watch, create, update, patch, delete]
+---
+# Also lets the job make the database in an app file. An app written by hand doesn't
+# get this, because a database can ask for more than an app may have. Nobody but the
+# platform admin may delete one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: app-database
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch, create, update, patch]

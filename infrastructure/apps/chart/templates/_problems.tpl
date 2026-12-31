@@ -1,9 +1,10 @@
 {{- /*
 Every rule for what an app file says, each with the sentence its writer sees. The checks
-and the cluster both use this file. Gives one line per problem, or nothing.
+and the cluster both use this file. Takes what every template gets, and gives one line
+per problem, or nothing.
 */}}
 {{- define "problems" }}
-{{- $file := . }}
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
 {{- if hasKey $file "Error" }}
 - It isn't valid YAML: {{ $file.Error }}
 {{- else }}
@@ -23,8 +24,8 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - {{ $option }} is missing. Add {{ $meaning }}.
 {{- end }}
 {{- end }}
-{{- $optional := list "agentsMayReadLogs" "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "storage" "user" }}
-{{- $notBuilt := list "database" "login" "statistics" }}
+{{- $optional := list "agentsMayReadLogs" "database" "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "storage" "user" }}
+{{- $notBuilt := list "login" "statistics" }}
 {{- range $option, $_ := $file }}
 {{- if has $option $notBuilt }}
 - {{ $option }} isn't built yet. Leave it out for now.
@@ -119,6 +120,8 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- $volume := include "volume name" $folder }}
 {{- if hasKey $volumes $volume }}
 - storage.{{ $folder }} is too much like {{ index $volumes $volume }}. Both would be called {{ $volume }}.
+{{- else if regexMatch "^database-[0-9]+$" $volume }}
+- storage.{{ $folder }} would use the storage of the app's database. Choose another folder.
 {{- end }}
 {{- $_ := set $volumes $volume $folder }}
 {{- end }}
@@ -128,6 +131,36 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 - storage.{{ $folder }} must be at least 300Mi.
 {{- end }}
 {{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* Database */}}
+{{- $database := list }}
+{{- if not (kindIs "invalid" $file.database) }}
+{{- $database = list "DB_HOST" "DB_NAME" "DB_USER" "DB_PASSWORD" }}
+{{- if kindIs "map" $file.database }}
+{{- $versions := list }}
+{{- range (.Files.Get "postgres-versions.yaml" | fromYaml).spec.images }}
+{{- $versions = append $versions (toString .major) }}
+{{- end }}
+{{- if not (has (toString $file.database.postgres) $versions) }}
+- database.postgres must be one of {{ join ", " $versions }}.
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]*(Mi|Gi)$" (toString $file.database.memory)) }}
+- database.memory must be a whole number with Mi or Gi, such as 256Mi or 1Gi.
+{{- else if lt (include "mebibytes" $file.database.memory | int) 256 }}
+- database.memory must be at least 256Mi.
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]*(Mi|Gi)$" (toString $file.database.storage)) }}
+- database.storage must be a whole number with Mi or Gi, such as 2Gi.
+{{- else if lt (include "mebibytes" $file.database.storage | int) 1024 }}
+- database.storage must be at least 1Gi.
+{{- end }}
+{{- range $option, $_ := omit $file.database "postgres" "memory" "storage" }}
+- database.{{ $option }} isn't an option. A database has postgres, memory and storage.
+{{- end }}
+{{- else if ne (toString $file.database) "outside" }}
+- database must be lines with postgres, memory and storage, or the word outside for one that runs outside the cluster.
 {{- end }}
 {{- end }}
 
@@ -147,7 +180,8 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- end }}
 
 {{- /* Secrets and settings */}}
-{{- $names := list "APP_URL" }}
+{{- $filledIn := prepend $database "APP_URL" }}
+{{- $names := $filledIn }}
 {{- if not (kindIs "invalid" $file.secrets) }}
 {{- if not (include "list of names" (list $file.secrets "^[A-Z][A-Z0-9_]*$")) }}
 - secrets must be a list of names in capitals, such as [WEATHER_API_KEY].
@@ -155,8 +189,10 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- if ne (len $file.secrets) (len (uniq $file.secrets)) }}
 - secrets has the same name twice.
 {{- end }}
-{{- if has "APP_URL" $file.secrets }}
-- secrets can't contain APP_URL, because the platform fills it in.
+{{- range $filledIn }}
+{{- if has . $file.secrets }}
+- secrets can't contain {{ . }}, because the platform fills it in.
+{{- end }}
 {{- end }}
 {{- $names = concat $names $file.secrets }}
 {{- end }}
@@ -215,6 +251,11 @@ and the cluster both use this file. Gives one line per problem, or nothing.
 {{- /* Turns /app/data into app-data */}}
 {{- define "volume name" }}
 {{- regexReplaceAll "[^a-z0-9]+" (lower .) "-" | trimAll "-" }}
+{{- end }}
+
+{{- /* Turns 1Gi into 1024 */}}
+{{- define "mebibytes" }}
+{{- if hasSuffix "Gi" . }}{{ mul (trimSuffix "Gi" .) 1024 }}{{ else }}{{ trimSuffix "Mi" . }}{{ end }}
 {{- end }}
 
 {{- define "reason" }}

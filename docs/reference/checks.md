@@ -26,7 +26,7 @@ Open the failed job and read its log from the bottom.
 | **Docs build** | The docs site can be built and has no broken links. | Fix the page and line it names. Try it with `nix develop -c scripts/build-docs.sh`. |
 | **Summary for the reviewer** | The [summary](summary.md) of what this pull request changes in the cluster could be made. It passes whatever the summary says, also when storage would be deleted. | If it says `could not render this change`, fix the `render` hook first. If it says `could not render what it is compared with`, `main` itself has a problem, so tell the platform admin. |
 | **Test cluster needed** | It found out whether the test cluster has to run. Drafts, pull requests into another branch than `main`, and changes to only `docs/`, `research/` or Markdown files in the top folder don't need it. | Run it again. |
-| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, everything that must be refused was refused, and the apps' files and the record of debugging agents survived an upgrade of Talos. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
+| **Test cluster** | A cluster with `main` installed was switched to this pull request, everything came up, everything that must be refused was refused, and the apps' files, a database and the record of debugging agents survived an upgrade of Talos. | [Read the failed run](../how-to/development.md#read-a-failed-run). If it failed during `Install main` and you didn't change the test cluster itself, tell the platform admin. |
 | **All checks** | Every other job passed. It fails if one failed, was cancelled or was skipped, except a test cluster that wasn't needed. | Fix the other job. If one was cancelled, run it again. |
 | **All cheap checks** | The same without the test cluster, on a draft or a pull request into another branch than `main`. It doesn't allow merging into `main`. | Fix the other job. If you changed the base to `main`, push again to get the full run. |
 
@@ -63,6 +63,7 @@ The hook starts where the test cluster's Flux does, in the fake admin repo in `t
 | A message about a missing schema | The kind or its `apiVersion` is misspelled, or the part that brings this kind isn't in the repo. |
 | `the app file has problems` | Fix the `app-files` hook first. |
 | `would be refused` | The cluster would refuse this file. The message says what to change, and [Rules for Apps](app-rules.md#what-is-refused) lists the rules. A new platform part that needs more than an app may have can be left out of the rules, see [Architecture](../explanation/architecture.md#what-keeps-apps-apart). |
+| `every image must end with its fingerprint` | Add `@sha256:…` to the image in the file that the message names. `crane digest <image>` shows it. |
 | `could not render everything` | Read the lines above it. Usually a file isn't valid YAML, or a Helm chart or its version doesn't exist. |
 
 To write a `$` that Flux must leave alone, write `$${name}`.
