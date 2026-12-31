@@ -774,7 +774,7 @@ check_memory() {
     fail "every container in $space needs a memory limit in Mi or Gi, but they have: $limits"
   [ "$total" -le "$planned" ] || fail "$space may use $total Mi of memory, but $planned Mi is planned"
   check_not_killed "$space"
-  echo "Most memory used by $space: $(measured_mi "sum(max_over_time(container_memory_working_set_bytes{namespace=\"$space\"}[1h]))") of $total Mi" |
+  echo "Most memory used by $space: $(measured_mi "max_over_time(sum(container_memory_working_set_bytes{namespace=\"$space\"})[1h:30s])") of $total Mi" |
     tee -a "$output/summary.txt"
 }
 # 0.75 for measurements, 0.65 for logs and 0.4 GiB for the rest: research/monitoring-memory.md
