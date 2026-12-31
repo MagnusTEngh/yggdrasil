@@ -143,6 +143,7 @@
           versitygw
           wget
           curl
+          victoriametrics
           jq
           sops
           age

@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md), `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -37,6 +37,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | `certificates/` | Who issues the certificate for the entrances, and the encrypted DNS key for it |
 | `apps/` | Encrypted secrets, one folder per app instance |
 | `login/` | Encrypted secrets of Authentik and its backup |
+| `monitoring/` | The encrypted addresses that the [daily health check](../reference/monitoring.md#the-daily-health-check) sends to |
 | `nodes/` | Encrypted Talos secrets, and addresses. The cluster never reads this folder |
 
 ### Where does a file belong?
@@ -55,7 +56,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. Then **`login`** installs Authentik, and **`login-secrets`** decrypts its secrets. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either.
+Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. Then **`login`** installs Authentik, and **`login-secrets`** decrypts its secrets. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either. **`monitoring-secrets`** then decrypts the addresses it sends to.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 

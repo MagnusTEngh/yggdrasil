@@ -1,0 +1,10 @@
+# Where the daily health check sends its message and its sign of life. Fake: both lead
+# to the machine that runs run.sh, which encrypts this file before Flux sees it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: health-check
+  namespace: monitoring
+stringData:
+  DISCORD_URL: http://10.5.0.1:8002/discord?key=fake-value-for-discord
+  PING_URL: http://10.5.0.1:8002/health-check

@@ -1,5 +1,5 @@
 # The cluster key opens these files. The real admin repo adds the admin key.
 creation_rules:
-  - path_regex: ^(infrastructure|apps|login)/
+  - path_regex: ^(infrastructure|apps|login|monitoring)/
     encrypted_regex: ^(data|stringData)$
     age: CLUSTER_KEY

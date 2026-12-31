@@ -1,0 +1,148 @@
+# One of each problem that the daily health check must report, and a stopped game
+# server, which it must not. run.sh installs this and removes it again.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: problems
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keeps-restarting
+  namespace: problems
+spec:
+  selector:
+    matchLabels:
+      app: keeps-restarting
+  template:
+    metadata:
+      labels:
+        app: keeps-restarting
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keeps-restarting
+          image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+          command: ["false"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: uses-much-memory
+  namespace: problems
+spec:
+  selector:
+    matchLabels:
+      app: uses-much-memory
+  template:
+    metadata:
+      labels:
+        app: uses-much-memory
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: uses-much-memory
+          image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+          # The folder is in memory
+          command: [sh, -c, dd if=/dev/zero of=/memory/filler bs=1M count=60 && exec sleep infinity]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: memory
+              mountPath: /memory
+      volumes:
+        - name: memory
+          emptyDir:
+            medium: Memory
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stopped-game-server
+  namespace: problems
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: stopped-game-server
+  template:
+    metadata:
+      labels:
+        app: stopped-game-server
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: game
+          image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: broken-update
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  interval: 10m
+  prune: true
+  path: ./does-not-exist
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: expires-soon
+  namespace: problems
+spec:
+  secretName: expires-soon
+  dnsNames: [expires-soon.example.com]
+  # Less than 14 days, but still a while from being renewed
+  duration: 240h
+  renewBefore: 1h
+  issuerRef:
+    kind: ClusterIssuer
+    name: entrances
