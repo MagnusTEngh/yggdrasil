@@ -476,8 +476,9 @@ kubectl -n monitoring patch cronjob health-check -p '{"spec":{"suspend":true}}'
 # Flux's state is measured from a report that is made every five minutes
 kubectl -n flux-system annotate --overwrite fluxreport/flux "reconcile.fluxcd.io/requestedAt=$(date +%s)"
 expect_measured 'kube_pod_container_status_restarts_total{namespace="problems", container="keeps-restarting"} >= 3'
-expect_measured 'container_memory_working_set_bytes{namespace="problems", container="uses-much-memory"} > 58 * 1024^2'
-expect_measured 'flux_resource_info{name="broken-update", ready="False"}'
+# Long enough ago for the check below
+expect_measured 'container_memory_working_set_bytes{namespace="problems", container="uses-much-memory"} offset 90s > 58 * 1024^2'
+expect_measured 'flux_resource_info{name="broken-update", ready="False"} offset 90s'
 expect_measured 'certmanager_certificate_expiration_timestamp_seconds{name="expires-soon"} > 0'
 # None is down here, so at least check that a database can be recognised
 expect_measured 'kube_pod_info{namespace="keeps-records", created_by_kind="Cluster"}'
