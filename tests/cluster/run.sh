@@ -770,8 +770,8 @@ check_memory() {
   local space=$1 planned=$2 limits total stopped
   limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running \
     -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
-  total=$(awk '!/^[^ ]+ [0-9]+Mi$/ { exit 1 } { total += $2 } END { print total }' <<<"$limits") ||
-    fail "every container in $space needs a memory limit in Mi, but they have: $limits"
+  total=$(awk '!/^[^ ]+ [0-9]+[MG]i$/ { exit 1 } { total += $2 * (/Gi$/ ? 1024 : 1) } END { print total }' <<<"$limits") ||
+    fail "every container in $space needs a memory limit in Mi or Gi, but they have: $limits"
   [ "$total" -le "$planned" ] || fail "$space may use $total Mi of memory, but $planned Mi is planned"
   check_not_killed "$space"
   echo "Most memory used by $space: $(measured_mi "sum(max_over_time(container_memory_working_set_bytes{namespace=\"$space\"}[1h]))") of $total Mi" |
