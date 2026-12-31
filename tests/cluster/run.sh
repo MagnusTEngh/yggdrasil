@@ -233,8 +233,8 @@ bridge=$(ip -o -4 address show to "$HOST" | awk '{print $2}')
 # Goes away together with the cluster's network
 sudo ip address add "$OUTSIDE/32" dev "$bridge"
 outside=$work/outside-database
-password=$(sed -n 's/^  DB_PASSWORD: //p' "$here/admin-repo/apps/outside-database/secrets.yaml")
-initdb --pgdata "$outside" --username outside --pwfile <(echo "$password") \
+outside_password=$(sed -n 's/^  DB_PASSWORD: //p' "$here/admin-repo/apps/outside-database/secrets.yaml")
+initdb --pgdata "$outside" --username outside --pwfile <(echo "$outside_password") \
   --auth-host scram-sha-256 --auth-local trust >/dev/null
 echo "host all all all scram-sha-256" >>"$outside/pg_hba.conf"
 postgres -D "$outside" -h "$OUTSIDE" -k "$outside" 2>"$output/outside-database.log" &

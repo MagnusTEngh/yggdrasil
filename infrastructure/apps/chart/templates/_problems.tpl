@@ -229,7 +229,7 @@ per problem, or nothing.
 - backup.nightly must name what the weekly restore check looks for, such as file: notes/index.json.
 {{- else }}
 {{- if hasKey $nightly "table" }}
-- backup.nightly.table isn't built yet, because backups of databases aren't. For now, use file.
+- backup.nightly.table isn't built yet, because backups of databases aren't.
 {{- else if not (and (kindIs "string" $nightly.file) (regexMatch "^[^/\\s][^/]*(/[^/]+)*$" (toString $nightly.file)) (not (regexMatch "(^|/)\\.\\.?(/|$)" (toString $nightly.file)))) }}
 - backup.nightly.file must be the path of a file inside the app's storage folder, without / at the start, such as notes/index.json.
 {{- end }}
