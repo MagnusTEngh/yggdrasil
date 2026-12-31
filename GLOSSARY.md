@@ -61,6 +61,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Homepage**
 : The page people see after they log in, with the apps that their access groups may open.
 
+**Invitation**
+: A link that lets one person make an account in one access group. It works once, and for 48 hours.
+
 **Machine file**
 : The one public file that describes a machine: its hardware, wattage and labels. Its Talos settings and its row in the node table are made from it.
 
@@ -69,6 +72,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **On-demand node**
 : A worker-only machine that is powered on when work needs it and off when idle.
+
+**Passkey**
+: A way to log in with a finger, a face or the code of a device instead of a password. The device or a password manager keeps it.
 
 **Platform admin**
 : The person who runs Yggdrasil itself, approves every change except routine app updates, and has access to everything.

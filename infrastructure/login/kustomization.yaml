@@ -1,4 +1,4 @@
-# Lists every file here, because access-groups.yaml and the scripts have to become ConfigMaps
+# Lists every file here, because Authentik's own files and the scripts have to become ConfigMaps
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -6,13 +6,24 @@ resources:
   - database.yaml
   - authentik.yaml
   - backup.yaml
+  - discord.yaml
 configMapGenerator:
   - name: access-groups
     namespace: login
-    files: [access-groups.yaml]
+    # In one ConfigMap, so that Authentik gets changes to several of them at once
+    files:
+      - access-groups.yaml
+      - passkeys.yaml
+      - join.yaml
+      - join-family.yaml
+      - join-friends.yaml
+      - group-messages.yaml
     options:
       # authentik.yaml knows it by this name
       disableNameSuffixHash: true
+      annotations:
+        # Flux must not fill anything in here
+        kustomize.toolkit.fluxcd.io/substitute: disabled
   # The same scripts that back up and restore apps
   - name: backup
     namespace: login
