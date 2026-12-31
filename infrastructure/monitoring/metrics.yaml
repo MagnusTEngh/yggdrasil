@@ -51,6 +51,9 @@ spec:
     server:
       fullnameOverride: metrics
       retentionPeriod: 90d
+      extraArgs:
+        # Otherwise a change to `scrape` below does nothing until it restarts
+        promscrape.configCheckInterval: 1m
       service:
         # The chart's own default has no address, which the entrance can't lead to
         clusterIP: ""
