@@ -86,8 +86,8 @@ spec:
           value: "true"
         - name: AUTHENTIK_OUTPOSTS__DISCOVER
           value: "false"
-      # AUTHENTIK_SECRET_KEY and AUTHENTIK_BOOTSTRAP_PASSWORD, from the admin repo.
-      # Without a password, the first visitor could choose the one of the admin.
+      # AUTHENTIK_SECRET_KEY and AUTHENTIK_BOOTSTRAP_PASSWORD_HASH, from the admin repo.
+      # Without the hash, the first visitor could choose the admin's password.
       envFrom: &secrets
         - secretRef:
             name: secrets

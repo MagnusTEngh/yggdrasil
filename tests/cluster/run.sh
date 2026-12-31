@@ -763,12 +763,13 @@ kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeou
 finish_step
 
 start_step "Log in"
-admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-repo/login/secrets.yaml")
+# Its hash is in admin-repo/login/secrets.yaml
+admin_password=fake-value-for-akadmin
 expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 ! result=$(log_in akadmin wrong-password) || fail "akadmin could log in with a wrong password"
 [[ $result == *"Invalid password"* ]] || fail "akadmin could not log in for another reason: $result"
 log_in akadmin "$admin_password" ||
-  fail "akadmin could not log in with the password from the admin repo"
+  fail "akadmin could not log in with the password whose hash is in the admin repo"
 for group in admin family friends; do
   # Authentik reads the list of groups after it has started
   deadline=$((SECONDS + 120))

@@ -115,7 +115,7 @@ People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, 
 - **Database:** it has [a Postgres of its own](../adr/0002-one-postgres-per-app-instance.md) in the same space. If that stops, nobody can log in.
 - **Backup:** every night at 01:15 UTC, while it stays up, because Postgres copies a database [as it is at one moment](https://www.postgresql.org/docs/current/app-pgdump.html). It uses the same store, scripts and weekly check as [the backups of apps](../reference/backups.md), and the platform admin puts one back with the same [restore script](../reference/restore-script.md), as `login`.
 - **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database, and no page on the internet.
-- **First login:** the user `akadmin`, who may change everything in Authentik, with the password from the admin repo. Without that password, the first visitor could choose one.
+- **First login:** the user `akadmin`, who may change everything in Authentik, with a password that the admin repo holds only [as a hash](https://docs.goauthentik.io/install-config/automated-install/#authentik_bootstrap_password_hash). Without the hash, the first visitor could choose a password. Authentik doesn't start for the first time with a hash that is too old for its version, so a rebuild can need a new one.
 
 ## What an app's Flux job can reach
 
