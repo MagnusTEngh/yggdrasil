@@ -1000,12 +1000,19 @@ change_app() {
 }
 change_app hello-again 's/^access: .*/access: [friends]/'
 change_app own-login '/^login:/d; /^settings:/,$d'
+change_app hello-world 's/^access: .*/&\nlogin: built-in/'
 git rm -r -q --cached tests/cluster/apps/without-group
 changed_commit=$(git "${as_test[@]}" commit-tree "$(git write-tree)" -p "$commit" -m "Change who may open an app")
 git update-ref refs/heads/being-tested "$changed_commit"
 unset GIT_INDEX_FILE GIT_DIR
 switch_commit "$commit" "$changed_commit"
 deadline=$((SECONDS + 300))
+# Its name leads past Authentik now, so it must not open before it has its own login
+until page=$(opens platform hello-world shared /env 2>&1) && [[ $page == *LOGIN_ID=hello-world* ]]; do
+  [[ $page != *APP_URL=* ]] || fail "hello-world opened to everyone before it had its own login"
+  [ "$SECONDS" -lt "$deadline" ] || fail "hello-world did not get its own login: $page"
+  sleep 1
+done
 until opens_app ola hello-again; do
   [ "$SECONDS" -lt "$deadline" ] || fail "ola can't open hello-again, which is now for friends"
   sleep 5
@@ -1018,7 +1025,11 @@ done
 log_in kari fake-password-of-kari || fail "kari could not log in"
 ! result=$(opens_app kari hello-again) || fail "kari can still open hello-again, which is no longer for family"
 [[ $result == *"Authentik says no"* ]] || fail "kari can't open hello-again for another reason: $result"
-! sees_app akadmin without-group || fail "without-group is still on the homepage after its folder was removed"
+result=$(homepage akadmin)
+[[ $result == *hello-again* && $result != *without-group* ]] ||
+  fail "without-group should be gone from the homepage of akadmin, who sees: $result"
+! result=$(opens platform without-group shared 2>&1) || fail "without-group still opens after its folder was removed"
+[[ $result == *"error: 404"* ]] || fail "without-group doesn't open for another reason: $result"
 finish_step
 
 start_step "Check the agents' record"

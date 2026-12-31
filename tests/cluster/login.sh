@@ -94,6 +94,9 @@ opens_app() {
 # https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth
 logs_in_at_app() {
   local person=$1 back=https://own-login.example.com/callback page code
+  # Everyone gets to the app itself, which then sends them to Authentik
+  page=$(ask_authentik "$person" GET https://own-login.example.com/env) || return
+  [[ $page == *"LOGIN_ID=own-login"* ]] || { echo "something else opened: $page" && return 1; }
   # The app has no such page, so stop where Authentik sends the person back to it
   page=$(show_redirect=yes ask_authentik "$person" GET \
     "/application/o/authorize/?response_type=code&scope=openid+profile&client_id=own-login&redirect_uri=$back") || return

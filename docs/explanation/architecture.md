@@ -128,10 +128,11 @@ People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, 
 | `built-in` | To the app, which sends people to Authentik and gets back who they are, with [OpenID Connect](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/). | Authentik, when someone logs in |
 
 - **Closed unless opened:** an app gets no name before this chart knows it, and until Authentik has read the blueprint, nobody can log in to it. If Authentik stops, the apps behind it can't be opened.
-- **One rule per app:** it lets in the platform admin and the people in the app's access groups. Every change replaces the whole rule, so a group that is taken out loses its access. A rule that someone adds on Authentik's own page can only close the app further, but don't change the others there: the next change of an app file undoes that.
+- **One rule per app:** it lets in the platform admin and the people in the app's access groups. Every change replaces the whole rule, so a group that is taken out loses its access. A rule that someone adds on Authentik's own page can only close the app further. Don't change the rules from this chart there, because the next change of an app file puts them back.
+- **An app that gets its own login** opens only once it runs with it. Until then, its name leads nowhere, because the old app would let everyone in.
 - **How fast:** Authentik reads a change a minute or two after Flux. Someone who already had an app open keeps it for up to a day, because Authentik checks the groups again only then or when they log in again.
 - **The password of a built-in login** is made in the cluster the first time, in the secret `login` in the app's space. The job that makes it can't read the app's other secrets.
-- **A removed app** is removed from Authentik too. Its space stays, and that is how the chart knows.
+- **A removed app** is removed from Authentik too. The chart finds it because its space stays when its app file is gone.
 - **Network:** the app's label `yggdrasil/login` decides whether Authentik can connect to the app, or the app to Authentik.
 
 ## What an app's Flux job can reach

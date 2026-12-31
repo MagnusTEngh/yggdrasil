@@ -12,7 +12,7 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
-# ask_authentik, opens_app and sees_app are in login.sh, and run.sh makes the people they use.
+# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, and run.sh makes the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result

@@ -39,7 +39,8 @@ spec:
   rules:
     - backendRefs:
         {{- if $app.builtIn }}
-        - name: app
+        # Leads to the app only once it runs with its own login: ../../../apps/chart/templates/app.yaml
+        - name: built-in-login
         {{- else }}
         # Shows its login page, and passes on to the app what comes from someone who may open it
         - name: authentik-server

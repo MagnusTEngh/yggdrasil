@@ -1,15 +1,17 @@
 {{- /*
 What this chart uses of each app file: the access groups and whether the app has its own
-login. An app file with a mistake in one of those is left out, so its app doesn't open.
-infrastructure/apps/chart/templates/_problems.tpl tells its writer what is wrong.
+login. If one of those has the wrong form, that app is left out, so it doesn't open and the
+others still do. infrastructure/apps/chart/templates/_problems.tpl tells its writer what is wrong.
 */}}
 {{- define "apps" }}
 {{- $apps := dict }}
 {{- range $path, $_ := .Files.Glob "apps/*/app.yaml" }}
 {{- $file := $.Files.Get $path | fromYaml }}
 {{- $wrong := or (hasKey $file "Error") (not (kindIs "slice" $file.access)) (not (has $file.login (list nil "built-in"))) }}
+{{- if not $wrong }}
 {{- range $file.access }}
 {{- if not (kindIs "string" .) }}{{ $wrong = true }}{{ end }}
+{{- end }}
 {{- end }}
 {{- if not $wrong }}
 {{- $_ := set $apps (base (dir $path)) (dict "access" $file.access "builtIn" (eq (toString $file.login) "built-in")) }}

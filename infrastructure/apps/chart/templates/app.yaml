@@ -20,7 +20,7 @@ spec:
     metadata:
       labels:
         app: {{ $name | quote }}
-        # login.yaml and infrastructure/login/open-apps.yaml connect it to Authentik by this
+        # login.yaml, infrastructure/login/open-apps.yaml and the Service below know it by this
         yggdrasil/login: {{ if $builtIn }}built-in{{ else }}in-front{{ end }}
         {{- if kindIs "map" $file.database }}
         # database.yaml lets it in
@@ -167,3 +167,20 @@ spec:
     - name: http
       port: 80
       targetPort: http
+{{- if $builtIn }}
+---
+# The app's name leads here. While an app is changed to its own login, or if that fails, the
+# old app without a login still runs, and must not open.
+apiVersion: v1
+kind: Service
+metadata:
+  name: built-in-login
+spec:
+  selector:
+    app: {{ $name | quote }}
+    yggdrasil/login: built-in
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}
