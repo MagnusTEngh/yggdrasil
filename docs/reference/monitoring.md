@@ -59,4 +59,11 @@ Logs are looked up with [LogsQL](https://docs.victoriametrics.com/victorialogs/l
 | Lines with a word in them | `{kubernetes.pod_namespace="<app>"} error` |
 | The machine's own logs, from Talos | `file:~"^/var/log/"` |
 
+A backup or [restore check](backups.md#checks) that failed gives a result here, until a newer one of the same app fails or it is deleted. The app's log says why:
+
+| What | Query for measurements |
+| --- | --- |
+| Failed jobs | `kube_job_failed{condition="true"} == 1` |
+| Seconds since an app's last good restore check | `time() - kube_cronjob_status_last_successful_time{cronjob="restore-check"}` |
+
 [What debugging agents asked for](../explanation/debugging-agents.md#the-record-of-what-agents-asked-for) isn't here. The machine keeps that in a file of its own.

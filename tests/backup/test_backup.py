@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of what the nightly backup does with an app's files, without a cluster.
+"""Tests of what the nightly backup and the weekly restore check do with an app's
+files, without a cluster.
 The script that runs in the cluster writes to stores in a temporary folder here.
 Stopping and starting the app is tested on the test cluster.
 
@@ -189,6 +190,80 @@ class Backup(AppWithFiles):
         self.expect_problem("SECOND_REPOSITORY is missing", **{**self.second(), "SECOND_REPOSITORY": ""})
 
 
+class RestoreCheck(AppWithFiles):
+    """The weekly proof that the newest backup can be restored."""
+
+    def setUp(self):
+        super().setUp()
+        self.back_up()
+        # The check runs in a pod of its own, which has none of the app's files
+        self.pod = self.folder / "check"
+        (self.pod / "work").mkdir(parents=True)
+        self.has_room(free=50_000_000)
+
+    def has_room(self, free: int):
+        """Lets the script see a disk of 100 GB with this much free, in kB."""
+        tools = self.folder / "tools"
+        tools.mkdir(exist_ok=True)
+        df = tools / "df"
+        df.write_text(
+            "#!/bin/sh\necho Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+            f"echo /dev/vda6 100000000 {100_000_000 - free} {free} 50% /backup/work\n"
+        )
+        df.chmod(0o755)
+
+    def check(self, **more: str) -> subprocess.CompletedProcess:
+        path = f"{self.folder / 'tools'}:{os.environ['PATH']}"
+        return self.run_script("check", **{"PATH": path, "FOLDERS": "/cache /data", "FILE": "note", **more})
+
+    def expect_failure(self, expected: str, **more: str):
+        result = self.check(**more)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(expected, result.stderr)
+
+    def test_a_good_backup_passes(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_backup_without_the_named_file(self):
+        self.expect_failure("notes/index.json is not in the newest backup", FILE="notes/index.json")
+
+    def test_only_the_newest_backup_counts(self):
+        self.pod = self.folder / "pod"
+        self.note.rename(self.note.with_name("other"))
+        self.back_up()
+        self.pod = self.folder / "check"
+        self.expect_failure("note is not in the newest backup")
+
+    def test_a_folder_with_the_name_of_the_file(self):
+        self.expect_failure("data is not in the newest backup", FOLDERS="/", FILE="data")
+
+    def test_a_damaged_backup(self):
+        # The largest piece in the store holds the app's files
+        pieces = (file for file in (self.folder / "store" / "notes" / "data").rglob("*") if file.is_file())
+        piece = max(pieces, key=lambda file: file.stat().st_size)
+        piece.chmod(0o600)
+        content = bytearray(piece.read_bytes())
+        content[5] ^= 1
+        piece.write_bytes(content)
+        self.expect_failure("ciphertext verification failed")
+
+    def test_no_backup_yet(self):
+        shutil.rmtree(self.folder / "store")
+        self.expect_failure("repository does not exist")
+        # It must not have made a new, empty store
+        self.assertFalse((self.folder / "store").exists())
+
+    def test_too_little_room_on_the_disk(self):
+        # A fifth of the disk must stay free for the machine, and this is just that
+        self.has_room(free=20_000_000)
+        self.expect_failure("not enough room on the machine's disk")
+        self.assertFalse((self.pod / "work" / "restored").exists())
+
+    def test_missing_secret(self):
+        self.expect_failure("RESTIC_PASSWORD is missing", RESTIC_PASSWORD="")
+
+
 class Ping(AppWithFiles):
     """The address that is told about each successful backup."""
 
@@ -240,7 +315,7 @@ class AtTheSameTime(unittest.TestSuite):
 
 
 def load_tests(loader, *_):
-    cases = (Backup, Ping)
+    cases = (Backup, RestoreCheck, Ping)
     return AtTheSameTime(test for case in cases for test in loader.loadTestsFromTestCase(case))
 
 

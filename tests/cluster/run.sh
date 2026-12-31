@@ -352,15 +352,21 @@ finish_step
 
 # --- Backups ---
 
-# Runs an app's nightly backup now. Call finish_backup next.
+# Runs an app's nightly backup now. Call finish_job next.
 start_backup() {
   kubectl -n "$1" create job "$2" --from=cronjob/backup
 }
 
-# Waits until a backup ends as expected: Complete or Failed
-finish_backup() {
+# Runs an app's nightly backup or weekly restore check now, with one try
+start_once() {
+  kubectl -n "$1" create job "$2" --from="cronjob/$3" --dry-run=client -o json |
+    jq '.spec.backoffLimit = 0' | kubectl apply -f -
+}
+
+# Waits until a backup or restore check ends as expected: Complete or Failed
+finish_job() {
   kubectl -n "$1" wait "job/$2" --for="condition=$3" --timeout=4m ||
-    fail "the backup $2 of $1 should be $3: $(kubectl -n "$1" logs --all-containers --prefix -l "job-name=$2" --tail=20)"
+    fail "the job $2 of $1 should be $3: $(kubectl -n "$1" logs --all-containers --prefix -l "job-name=$2" --tail=20)"
 }
 
 # Looks at the backups of an app as the platform admin would
@@ -376,10 +382,10 @@ pings() {
   grep -c "GET /$1 " "$output/pings.log" || true
 }
 
-# The real time of a backup must not come in the middle of a test. Flux leaves this
-# alone, because the chart doesn't mention it.
+# The real time of a backup or restore check must not come in the middle of a test.
+# Flux leaves this alone, because the chart doesn't mention it.
 pause_backups() {
-  kubectl -n "$1" patch cronjob backup -p '{"spec":{"suspend":true}}'
+  kubectl -n "$1" patch cronjob backup restore-check -p '{"spec":{"suspend":true}}'
 }
 
 start_step "Back up an app"
@@ -400,7 +406,7 @@ flux -n saves-files reconcile helmrelease app --force
 [ "$(kubectl -n saves-files get deployment app -o jsonpath='{.spec.replicas}')" = 0 ] ||
   fail "Flux started saves-files during its backup"
 kill -CONT "$store"
-finish_backup saves-files first Complete
+finish_job saves-files first Complete
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 [ "$(pings saves-files)" = 1 ] || fail "the backup of saves-files should ping once, but did $(pings saves-files) times"
 finish_step
@@ -422,7 +428,7 @@ old=$(date -d '300 days ago' +%F)
 in_store saves-files backup --host saves-files --time "$old 12:00:00" "$here/apps"
 kubectl -n saves-files scale deployment/app --replicas=0
 start_backup saves-files stopped
-finish_backup saves-files stopped Complete
+finish_job saves-files stopped Complete
 [ "$(kubectl -n saves-files get deployment app -o jsonpath='{.spec.replicas}')" = 0 ] ||
   fail "the backup started saves-files, which was stopped before"
 kubectl -n saves-files scale deployment/app --replicas=1
@@ -441,7 +447,7 @@ start_backup saves-files after-power-cut
 kubectl -n saves-files wait deployment/app --for=jsonpath='{.status.readyReplicas}'=1 --timeout=3m ||
   fail "saves-files stayed stopped after a power cut"
 kill -CONT "$store"
-finish_backup saves-files after-power-cut Complete
+finish_job saves-files after-power-cut Complete
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 finish_step
 
@@ -450,9 +456,8 @@ before=$(pings saves-files)
 in_app saves-files 'touch /data/closed && chmod 0 /data/closed'
 # With one try, because Kubernetes makes the file readable when the app starts again,
 # so the second one would work
-kubectl -n saves-files create job failing --from=cronjob/backup --dry-run=client -o json |
-  jq '.spec.backoffLimit = 0' | kubectl apply -f -
-finish_backup saves-files failing Failed
+start_once saves-files failing backup
+finish_job saves-files failing Failed
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 [ "$(pings saves-files)" = "$before" ] || fail "a failed backup of saves-files pinged"
 in_app saves-files 'rm -f /data/closed && grep -q "keep me" /data/note' || fail "saves-files did not start again as it was"
@@ -461,11 +466,51 @@ finish_step
 start_step "Back up an app that stays up"
 generation=$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')
 start_backup hello-again first
-finish_backup hello-again first Complete
+finish_job hello-again first Complete
 [ "$(in_store hello-again dump latest /files/data/note)" = saved ] || fail "the backup of hello-again has other files"
 [ "$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')" = "$generation" ] ||
   fail "the backup stopped hello-again, which should stay up"
 [ ! -e "$work/second-store/hello-again" ] || fail "hello-again got a second copy without asking for one"
+finish_step
+
+# Shows the temporary space of an app's check, on the machine itself
+temporary_space() {
+  local pod
+  pod=$(kubectl -n "$1" get pod -l job-name=restores -o jsonpath='{.items[0].metadata.uid}')
+  talosctl --nodes "$NODE" --endpoints "$NODE" list "/var/lib/kubelet/pods/$pod/volumes/kubernetes.io~empty-dir" 2>&1
+}
+
+start_step "Restore the backups"
+# The store hangs, so the first check can't end before the second one wants to start
+kill -STOP "$store"
+start_once saves-files restores restore-check
+retry 120 kubectl -n saves-files wait pod -l job-name=restores --for=jsonpath='{.status.phase}'=Running --timeout=10s
+[[ $(temporary_space saves-files) == *work* ]] || fail "the check of saves-files has no temporary space, so this step proves nothing"
+start_once hello-again restores restore-check
+# Gives up if both apps are checked at the same time
+retry 60 kubectl -n hello-again wait pod -l job-name=restores --timeout=10s \
+  --for=jsonpath='{.status.conditions[?(@.type=="PodScheduled")].reason}'=Unschedulable
+reason=$(kubectl -n hello-again get pod -l job-name=restores -o jsonpath='{.items[0].status.conditions[0].message}')
+[[ $reason == *anti-affinity* ]] || fail "the check of hello-again waits for another reason: $reason"
+kill -CONT "$store"
+finish_job saves-files restores Complete
+finish_job hello-again restores Complete
+for app in saves-files hello-again; do
+  deadline=$((SECONDS + 60))
+  while [[ $(temporary_space "$app") == *work* ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the temporary space of the check of $app is still there"
+    sleep 2
+  done
+done
+finish_step
+
+start_step "Catch a backup that lacks a file"
+# Newer than the good one, without the file that the app file names
+in_store hello-again backup --host hello-again "$here/apps"
+start_once hello-again lacks-file restore-check
+finish_job hello-again lacks-file Failed
+reason=$(kubectl -n hello-again logs -l job-name=lacks-file --tail=-1)
+[[ $reason == *"note is not in the newest backup"* ]] || fail "the check of hello-again failed for another reason: $reason"
 finish_step
 
 # Lets Flux go from one commit of this repo to another
@@ -552,12 +597,13 @@ kubectl -n flux-system run platform \
   --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
 kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
 
-# Runs a command in an app, or in the platform's pod. access-cases.sh makes the one
-# for a backup.
+# Runs a command in an app, or in the platform's pod. access-cases.sh makes the ones
+# for a backup and a restore check.
 run_in() {
   local pod=(-n "$1" deployment/app)
   [ "$1" != platform ] || pod=(-n flux-system pod/platform)
   [ "$1" != backup ] || pod=(-n saves-files pod/as-backup)
+  [ "$1" != restore-check ] || pod=(-n saves-files pod/as-restore-check)
   kubectl exec "${pod[@]}" -- "${@:2}"
 }
 
@@ -617,6 +663,8 @@ expect_measured 'kube_pod_container_status_restarts_total{namespace="saves-files
 expect_measured 'container_cpu_usage_seconds_total{namespace="saves-files"} > 0'
 expect_measured 'container_memory_working_set_bytes{namespace="saves-files"} > 0'
 expect_measured 'kubelet_volume_stats_used_bytes{namespace="saves-files"} > 0'
+# A failed restore check, for the alerts that come later
+expect_measured 'kube_job_failed{namespace="hello-again",job_name="lacks-file",condition="true"} == 1'
 expect_answer logs /select/logsql/query '{kubernetes.pod_namespace="hello-world"} | limit 1' '"_msg"'
 expect_answer logs /select/logsql/query 'file:~"^/var/log/" | limit 1' "\"node\":\"$MACHINE\""
 expect_page metrics.admin admin /flags '-retentionPeriod="90d"'

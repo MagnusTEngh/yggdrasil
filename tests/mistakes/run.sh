@@ -274,6 +274,10 @@ expect backup-tests "daily for 7 days" "backups that are removed too early"
 sed -i 's/--group-by host --retry-lock 5m --prune/--retry-lock 5m --prune/' infrastructure/apps/chart/files/backup.sh
 expect backup-tests "nothing older" "old backups that are kept forever"
 
+# shellcheck disable=SC2016 # The dollars are part of the script
+sed -i 's/^  fail "$FILE is not in/  echo "$FILE is not in/' infrastructure/apps/chart/files/backup.sh
+expect backup-tests "test_a_backup_without_the_named_file" "a restore check that accepts a backup without the named file"
+
 # --- Renovate ---
 
 sed -i 's/"matchUpdateTypes": \["minor", "patch"\]/"matchUpdateTypes": ["major", "minor", "patch"]/' .github/renovate.json

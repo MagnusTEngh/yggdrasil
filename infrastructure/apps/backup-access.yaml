@@ -45,3 +45,30 @@ spec:
               - matchName: ${backup_second_store:=none.invalid}
               - matchName: ${backup_ping:=none.invalid}
     - toFQDNs: *backup-names
+---
+# The weekly restore checks may reach only the backup store. They use another service
+# account, which an app can't use for the same reasons.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: restore-checks
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:io.cilium.k8s.policy.serviceaccount: restore-check
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: ${backup_store}
+    - toFQDNs:
+        - matchName: ${backup_store}

@@ -165,7 +165,7 @@ backup:
     file: notes/index.json
 ```
 
-With `nightly`, all the app's [storage](#storage) is backed up, so the app needs some. Name one thing the weekly restore check looks for: a `file` that must exist. Write its path inside the storage folder, so `/app/data/notes/index.json` in the folder `/app/data` is `notes/index.json`. For an app with a database it will be a `table` that must have at least one row. Backups of databases aren't built yet, so `nightly` is refused beside a database in the cluster for now. A Postgres outside the cluster is never backed up here, only the files of its app. The weekly check isn't built yet either.
+With `nightly`, all the app's [storage](#storage) is backed up, so the app needs some. Name one thing the weekly restore check looks for: a `file` that must exist. Write its path inside the storage folder, so `/app/data/notes/index.json` in the folder `/app/data` is `notes/index.json`. For an app with a database it will be a `table` that must have at least one row. Backups of databases aren't built yet, so `nightly` is refused beside a database in the cluster for now. A Postgres outside the cluster is never backed up here, only the files of its app.
 
 The platform admin [adds the app's backup password](../how-to/set-up-an-app-backup.md) to the admin repo. Until then, its backups fail.
 

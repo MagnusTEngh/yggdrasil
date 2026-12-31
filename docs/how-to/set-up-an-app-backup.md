@@ -1,5 +1,5 @@
 ---
-what: How the platform admin sets up the backup store, an app's own password and its second copy, and tries a backup
+what: How the platform admin sets up the backup store, an app's own password and its second copy, and tries a backup and a restore check
 when: an app gets nightly backups, its backup fails, or the address of a backup store changes
 ---
 
@@ -52,5 +52,28 @@ Add these to `platform-values`. Backups can't connect to anything else, apart fr
     ```bash
     kubectl -n <name> delete job try-backup
     ```
+
+## Try the restore check
+
+This restores the app's newest backup into a temporary space, as happens every Sunday. The app keeps running:
+
+```bash
+kubectl -n <name> create job try-restore --from=cronjob/restore-check
+kubectl -n <name> get job try-restore --watch
+```
+
+The status becomes `Complete` when it worked. If another app is being checked, it waits for that first. The log says what was found, or what is wrong:
+
+```bash
+kubectl -n <name> logs --selector job-name=try-restore --tail=-1
+```
+
+Remove the job again. It says `deleted`:
+
+```bash
+kubectl -n <name> delete job try-restore
+```
+
+## Open a backup elsewhere
 
 [restic](https://restic.readthedocs.io/) makes the backups, so any computer with restic and these values can open them.
