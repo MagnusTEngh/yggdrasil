@@ -1,4 +1,5 @@
-# The access groups that app files can use. Authentik reads this file when it changes.
+# The access groups that app files can use. Authentik reads this file again
+# when it changes.
 # https://docs.goauthentik.io/customize/blueprints/
 #
 # Never write who is in a group. That is managed on Authentik's own page, and Authentik

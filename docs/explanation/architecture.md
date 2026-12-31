@@ -84,7 +84,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
 - **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `run-apps.yaml`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`.
-- **Only apps open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
+- **Only apps and the login open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space and the login has too. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
 - **Admin tools may have no login of their own.** None of them has one now, so whoever can reach the admin entrance can read them, everyone's logs included.
 
 Nothing leads to the entrances from outside the cluster yet. Tailscale will.
@@ -105,15 +105,16 @@ The chart asks for a database with a `Cluster`, a kind that comes with the opera
 
 People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, and then see their homepage. `infrastructure/login/` installs it.
 
-- **Access groups:** `infrastructure/login/access-groups.yaml` lists them, now `admin`, `family` and `friends`. Only `admin` has special powers. To add one, add it to that file.
+- **Access groups:** `infrastructure/login/access-groups.yaml` lists them, now `admin`, `family` and `friends`. Only `admin` has special powers. To add one, add it to that file, and Authentik reads it a minute or two after Flux. Authentik also makes a group of its own, `authentik Admins`, for its first user.
 - **Members:** the platform admin puts people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others.
 - **Homepage:** it shows only the apps that a person's groups may open. An app without a group is closed to everyone. It can take a minute before a change of someone's groups shows.
 - **Apps so far:** none. App files don't reach Authentik yet, so apps on the shared entrance still open without a login.
 - **Settings:** a few of Authentik's settings are only in its database, such as the one that closes an app without a group. The step `settings` in `authentik.yaml` sets them every time Authentik starts, so a change on its own page doesn't last.
+- **Pictures:** uploading them is off, because Authentik has no storage outside its database. An app's icon can be a link.
 - **Database:** it has [a Postgres of its own](../adr/0002-one-postgres-per-app-instance.md) in the same space. If that stops, nobody can log in.
 - **Backup:** every night at 01:15 UTC, while it stays up, because Postgres copies a database [as it is at one moment](https://www.postgresql.org/docs/current/app-pgdump.html). It uses the same store and script as [the backups of apps](../reference/backups.md). The job `restore` in `backup.yaml` puts one back, only when the platform admin starts it with the admin repo's guide `restore-the-login.md`.
 - **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database, and no page on the internet.
-- **First login:** the user `akadmin`, with the password from the admin repo. Without that password, the first visitor could choose one.
+- **First login:** the user `akadmin`, who may change everything in Authentik, with the password from the admin repo. Without that password, the first visitor could choose one.
 
 ## What an app's Flux job can reach
 

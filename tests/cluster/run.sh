@@ -591,6 +591,14 @@ finish_step
 # shellcheck source=tests/cluster/login.sh
 source "$here/login.sh"
 
+# Checks that nothing in a space was stopped for using too much memory
+check_not_killed() {
+  local stopped
+  stopped=$(kubectl -n "$1" get pods \
+    -o jsonpath='{.items[*].status.initContainerStatuses[*].lastState.terminated.reason} {.items[*].status.containerStatuses[*].lastState.terminated.reason}')
+  [[ $stopped != *OOMKilled* ]] || fail "a part of $1 ran out of memory"
+}
+
 start_step "Start the login"
 wait_for_job flux-system login "$commit"
 wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
@@ -623,20 +631,23 @@ log_in kari fake-password-of-kari || fail "kari could not log in"
 finish_step
 
 start_step "Let Git change the access groups"
-# As when access-groups.yaml changes. Flux writes the file again, and Authentik reads it.
 blueprint() {
   as_authentik_admin GET '/api/v3/managed/blueprints/?search=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
 }
 as_authentik_admin PATCH "/api/v3/core/groups/$(group_id admin)/" '{"is_superuser": false}' >/dev/null
 applied=$(blueprint last_applied)
-kubectl -n login delete configmap access-groups
-flux reconcile kustomization login
-as_authentik_admin POST "/api/v3/managed/blueprints/$(blueprint pk)/apply/" >/dev/null
-deadline=$((SECONDS + 120))
+# A change of access-groups.yaml. Nothing tells Authentik about it.
+flux suspend kustomization login
+kubectl -n login get configmap access-groups -o json |
+  jq '{data: {"access-groups.yaml": (.data["access-groups.yaml"] + "# Changed\n")}}' >"$work/access-groups.json"
+kubectl -n login patch configmap access-groups --type merge --patch-file "$work/access-groups.json"
+# Kubernetes takes about a minute to give the file to Authentik
+deadline=$((SECONDS + 240))
 until [ "$(blueprint last_applied)" != "$applied" ] && [ "$(blueprint status)" = successful ]; do
-  [ "$SECONDS" -lt "$deadline" ] || fail "Authentik did not read the access groups again: $(blueprint status)"
+  [ "$SECONDS" -lt "$deadline" ] || fail "Authentik did not read the changed access groups: $(blueprint status)"
   sleep 3
 done
+flux resume kustomization login
 as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.results[0].is_superuser' >/dev/null ||
   fail "Authentik did not take the access groups from Git, so this step proves nothing"
 [ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
@@ -655,6 +666,8 @@ in_store login dump latest /files/database.dump | grep -aq kari || fail "the bac
 # What went wrong since the backup
 as_authentik_admin DELETE "/api/v3/core/users/$kari/"
 ! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
+# The restore replaces these pods, so this is the last chance to see it
+check_not_killed login
 # The steps of the admin repo's guide restore-the-login.md
 flux suspend helmrelease authentik
 kubectl -n login scale deployment authentik-server authentik-worker --replicas 0
@@ -758,8 +771,7 @@ check_memory() {
   total=$(awk '!/^[^ ]+ [0-9]+Mi$/ { exit 1 } { total += $2 } END { print total }' <<<"$limits") ||
     fail "every container in $space needs a memory limit in Mi, but they have: $limits"
   [ "$total" -le "$planned" ] || fail "$space may use $total Mi of memory, but $planned Mi is planned"
-  stopped=$(kubectl -n "$space" get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}')
-  [[ $stopped != *OOMKilled* ]] || fail "a part of $space ran out of memory"
+  check_not_killed "$space"
   echo "Most memory used by $space: $(measured_mi "sum(max_over_time(container_memory_working_set_bytes{namespace=\"$space\"}[1h]))") of $total Mi" |
     tee -a "$output/summary.txt"
 }

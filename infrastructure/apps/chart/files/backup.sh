@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copies an app's files to the backup store, encrypted. templates/backup.yaml runs
-# this in two steps:
+# this in two steps, and so does infrastructure/login/backup.yaml:
 #
 #   prepare   finds what is wrong before the app is stopped for nothing
 #   copy      backs up, removes old backups, and tells an address that it worked

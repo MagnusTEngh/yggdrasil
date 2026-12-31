@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Uses Authentik as people do, through the shared entrance. Only for `source`, by
-# run.sh, which has run_in, retry, $certificate and fail().
+# run.sh, which has run_in and $certificate.
 
 # Asks Authentik for something as a person, like the pages in a browser do:
 #   ask_authentik <person> <method> <path> [<JSON to send>]

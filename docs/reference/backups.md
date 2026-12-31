@@ -6,7 +6,7 @@ when: you add an app, want data back, or need to know how long deleted data surv
 # Backups
 
 !!! warning "Only runs on the test cluster so far"
-    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Setup](#setup). Backups of databases, the restore check and the real store aren't built yet, so an app with a database in the cluster can't have a nightly backup for now.
+    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Setup](#setup). Backups of apps' databases, the restore check and the real store aren't built yet, so an app with a database in the cluster can't have a nightly backup for now.
 
 ## Choices
 

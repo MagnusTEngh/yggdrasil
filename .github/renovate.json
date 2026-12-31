@@ -59,11 +59,13 @@
     },
     {
       "description": "Every Postgres version gets its small updates together, so that databases restart once",
+      "matchFileNames": ["infrastructure/postgres-versions/versions.yaml", "infrastructure/login/backup.yaml"],
       "matchPackageNames": ["/\\/postgres(ql)?$/"],
       "groupName": "Postgres"
     },
     {
       "description": "Each line stays on its own major version. A new one is a new line, written by hand",
+      "matchFileNames": ["infrastructure/postgres-versions/versions.yaml", "infrastructure/login/backup.yaml"],
       "matchPackageNames": ["/\\/postgres(ql)?$/"],
       "matchUpdateTypes": ["major"],
       "enabled": false

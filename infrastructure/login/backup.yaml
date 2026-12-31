@@ -46,17 +46,17 @@ spec:
               image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
               command: [sh, /script/backup.sh, prepare]
               workingDir: /backup
-              envFrom:
+              envFrom: &store
                 # Without it, the script says what is missing
                 - secretRef:
                     name: backup
                     optional: true
-              env:
+              env: &restic-env
                 - name: APP
                   value: login
                 - name: RESTIC_CACHE_DIR
                   value: /backup/work/cache
-              resources:
+              resources: &restic-resources
                 requests:
                   cpu: 10m
                   memory: 128Mi
@@ -64,8 +64,8 @@ spec:
                 limits:
                   cpu: "1"
                   memory: 1Gi
-                  ephemeral-storage: 1Gi
-              securityContext:
+                  ephemeral-storage: 7Gi
+              securityContext: &container
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: [ALL]
@@ -107,11 +107,8 @@ spec:
                 limits:
                   cpu: "1"
                   memory: 256Mi
-                  ephemeral-storage: 1Gi
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop: [ALL]
+                  ephemeral-storage: 7Gi
+              securityContext: *container
               volumeMounts:
                 - name: files
                   mountPath: /backup/files
@@ -120,29 +117,10 @@ spec:
               image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
               command: [sh, /script/backup.sh, copy]
               workingDir: /backup
-              envFrom:
-                # Without it, the script says what is missing
-                - secretRef:
-                    name: backup
-                    optional: true
-              env:
-                - name: APP
-                  value: login
-                - name: RESTIC_CACHE_DIR
-                  value: /backup/work/cache
-              resources:
-                requests:
-                  cpu: 10m
-                  memory: 128Mi
-                  ephemeral-storage: 100Mi
-                limits:
-                  cpu: "1"
-                  memory: 1Gi
-                  ephemeral-storage: 1Gi
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop: [ALL]
+              envFrom: *store
+              env: *restic-env
+              resources: *restic-resources
+              securityContext: *container
               volumeMounts:
                 - name: script
                   mountPath: /script
@@ -159,7 +137,8 @@ spec:
                 sizeLimit: 1Gi
             - name: files
               emptyDir:
-                sizeLimit: 1Gi
+                # As large as the database can be
+                sizeLimit: 5Gi
 ---
 # Puts a backup in the database, which must be empty. It never runs by itself. The admin
 # repo's guide restore-the-login.md starts it with "kubectl create job --from".
@@ -203,7 +182,7 @@ spec:
                 - restic restore "$SNAPSHOT:/files" --host "$APP" --target files --no-lock
               workingDir: /backup
               envFrom:
-                # Without it, the script says what is missing
+                # Without it, restic says what is missing
                 - secretRef:
                     name: backup
                     optional: true
@@ -223,14 +202,12 @@ spec:
                 limits:
                   cpu: "1"
                   memory: 1Gi
-                  ephemeral-storage: 1Gi
-              securityContext:
+                  ephemeral-storage: 7Gi
+              securityContext: &container
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: [ALL]
               volumeMounts:
-                - name: script
-                  mountPath: /script
                 - name: work
                   mountPath: /backup/work
                 - name: files
@@ -270,21 +247,16 @@ spec:
                 limits:
                   cpu: "1"
                   memory: 256Mi
-                  ephemeral-storage: 1Gi
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop: [ALL]
+                  ephemeral-storage: 7Gi
+              securityContext: *container
               volumeMounts:
                 - name: files
                   mountPath: /backup/files
           volumes:
-            - name: script
-              configMap:
-                name: backup
             - name: work
               emptyDir:
                 sizeLimit: 1Gi
             - name: files
               emptyDir:
-                sizeLimit: 1Gi
+                # As large as the database can be
+                sizeLimit: 5Gi
