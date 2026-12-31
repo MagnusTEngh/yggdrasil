@@ -45,7 +45,12 @@ spec:
           # Kubernetes fills in $(NAME) only from lines above, so settings are last
           env:
             - name: APP_URL
+              {{- if .Values.copyOf }}
+              # Where the platform admin opens a temporary copy: scripts/restore.py
+              value: http://localhost:8080
+              {{- else }}
               value: https://{{ $name }}.{{ required "the value domain is missing" .Values.domain }}
+              {{- end }}
             {{- if eq (toString $file.database) "outside" }}
             {{- range list "DB_HOST" "DB_NAME" "DB_USER" "DB_PASSWORD" }}
             - name: {{ . }}

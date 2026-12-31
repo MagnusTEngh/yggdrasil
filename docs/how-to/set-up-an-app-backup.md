@@ -65,7 +65,7 @@ kubectl -n <name> get job try-restore --watch
 The status becomes `Complete` when it worked. If another app is being checked, it waits for that first. The log says what was found, or what is wrong:
 
 ```bash
-kubectl -n <name> logs --selector job-name=try-restore --tail=-1
+kubectl -n <name> logs --selector job-name=try-restore --all-containers --tail=-1
 ```
 
 Remove the job again. It says `deleted`:
@@ -76,4 +76,6 @@ kubectl -n <name> delete job try-restore
 
 ## Open a backup elsewhere
 
-[restic](https://restic.readthedocs.io/) makes the backups, so any computer with restic and these values can open them.
+[restic](https://restic.readthedocs.io/) makes the backups, so any computer with restic and these values can open them. The app's folders are in `/files`. Its database is in `/database/app.dump`, which [`pg_restore`](https://www.postgresql.org/docs/current/app-pgrestore.html) of the same Postgres version or a newer one can read.
+
+To put a backup back in the cluster, use the [restore script](../reference/restore-script.md).

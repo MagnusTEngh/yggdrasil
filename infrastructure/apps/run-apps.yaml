@@ -68,7 +68,7 @@ spec:
         - kind: ServiceAccount
           name: flux
           namespace: << inputs.namespace | quote >>
-    # The nightly backup runs as this one. backup-access.yaml knows it by this name.
+    # The nightly backup runs as this one, and so does a restore. backup-access.yaml knows it by this name.
     - apiVersion: v1
       kind: ServiceAccount
       metadata:
