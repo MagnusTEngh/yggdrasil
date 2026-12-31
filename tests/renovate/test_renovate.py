@@ -104,6 +104,7 @@ class Finds(unittest.TestCase):
             self.assert_finds(name, "infrastructure/monitoring/metrics.yaml")
         for name in ("victoria-logs-single", "victoria-logs-collector"):
             self.assert_finds(name, "infrastructure/monitoring/logs.yaml")
+        self.assert_finds("docker.io/library/python", "infrastructure/monitoring/health-check.yaml")
         self.assert_finds("controlplaneio-fluxcd/flux-operator", "tests/cluster/run.sh")
         self.assert_finds("cloudnative-pg", "infrastructure/databases/cloudnative-pg.yaml")
         self.assert_finds(

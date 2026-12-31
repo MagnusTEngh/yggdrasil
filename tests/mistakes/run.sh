@@ -286,6 +286,11 @@ expect renovate "test_major_updates_wait" "major updates that merge by themselve
 sed -i '/^# renovate: .*depName=cilium/d' tests/cluster/cluster.sh
 expect renovate "cilium in tests/cluster/cluster.sh" "a version that Renovate can't find"
 
+# --- The daily health check ---
+
+sed -i 's/> on(namespace, deployment)/>= on(namespace, deployment)/' infrastructure/monitoring/health-check.py
+expect health-tests "test_a_stopped_game_server_is_not_down" "a stopped game server that counts as down"
+
 # --- What the cluster refuses ---
 
 sed -i 's/hostNetwork.orValue(false)/hostNetwork.orValue(false) || true/' infrastructure/apps/refuse-unsafe.yaml

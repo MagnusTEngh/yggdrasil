@@ -1,0 +1,17 @@
+# Lists every file here, because the health check's script has to become a ConfigMap
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - metrics.yaml
+  - logs.yaml
+  - pages.yaml
+  - health-check.yaml
+configMapGenerator:
+  - name: health-check
+    namespace: monitoring
+    files: [health-check.py]
+    options:
+      annotations:
+        # Flux must not fill anything in here
+        kustomize.toolkit.fluxcd.io/substitute: disabled

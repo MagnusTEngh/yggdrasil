@@ -16,6 +16,8 @@ FLUX_OPERATOR_VERSION=0.65.0
 HOST=10.5.0.1
 ADMIN_REPO_PORT=2222
 PUBLIC_REPO_PORT=8080
+# Also in admin-repo/monitoring/health-check.yaml
+MESSAGE_PORT=8002
 # These are also in admin-repo/apps/*/backup.yaml
 STORE_PORT=9000
 SECOND_STORE_PORT=8000
@@ -77,7 +79,8 @@ fill_admin_repo() {
       -e "s#CLUSTER_KEY#$(age-keygen -y "$work/cluster.agekey")#"
   (
     cd "$admin_repo"
-    find infrastructure apps -name '*.yaml' -exec sops encrypt --in-place {} \;
+    # Everything but what is no secret here. main can lack a folder that is new.
+    find */ -name '*.yaml' ! -path 'cluster/*' ! -path 'certificates/*' -exec sops encrypt --in-place {} \;
     ! grep -rnE --exclude-dir=.git 'example\.com|fake-value' . ||
       fail "the fake admin repo has a value that is not encrypted."
     git add --all
@@ -587,6 +590,8 @@ finish_step
 start_step "Open the apps by name"
 wait_for_job flux-system cert-manager "$commit"
 wait_for_job flux-system entrances "$commit"
+# For the health check below. They need a few minutes to show.
+kubectl apply -f "$here/problems.yaml"
 # Without a port on the machine, only something inside the cluster can connect
 ports=$(kubectl -n entrances get services -o jsonpath='{.items[*].spec.ports[*].nodePort}')
 [ -z "$ports" ] || fail "the entrances also open on the machine itself, on port $ports"
@@ -670,6 +675,52 @@ expect_answer logs /select/logsql/query 'file:~"^/var/log/" | limit 1' "\"node\"
 expect_page metrics.admin admin /flags '-retentionPeriod="90d"'
 expect_page logs.admin admin /flags '-retentionPeriod="14d"'
 expect_page logs.admin admin /flags '-retention.maxDiskSpaceUsageBytes="8GiB"'
+finish_step
+
+# --- The daily health check ---
+
+start_step "Check the cluster's health"
+"$here/outside.py" "$HOST" "$MESSAGE_PORT" "$output/outside.log" &
+background+=($!)
+# The real time of the check must not come in the middle of this. Flux leaves this
+# alone, because Git doesn't mention it.
+kubectl -n monitoring patch cronjob health-check -p '{"spec":{"suspend":true}}'
+# Flux's state is measured from a report that is made every five minutes
+kubectl -n flux-system annotate --overwrite fluxreport/flux "reconcile.fluxcd.io/requestedAt=$(date +%s)"
+expect_measured 'kube_pod_container_status_restarts_total{namespace="problems", container="keeps-restarting"} >= 3'
+# Long enough ago for the check below
+expect_measured 'container_memory_working_set_bytes{namespace="problems", container="uses-much-memory"} offset 90s > 58 * 1024^2'
+expect_measured 'flux_resource_info{name="broken-update", ready="False"} offset 90s'
+expect_measured 'certmanager_certificate_expiration_timestamp_seconds{name="expires-soon"} > 0'
+# None is down here, so at least check that a database can be recognised
+expect_measured 'kube_pod_info{namespace="keeps-records", created_by_kind="Cluster"}'
+wait_for_job flux-system monitoring-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
+# Two changes: it looks for pull requests here, because none has to be open. And the
+# problems are minutes old, so what must last 15 minutes or longer lasts one here.
+shorter='sed -E "s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
+kubectl -n monitoring create job health-check-now --from=cronjob/health-check --dry-run=client -o json |
+  kubectl set env --local -f - "PULL_REQUESTS=http://$HOST:$MESSAGE_PORT/pulls" -o json |
+  python3 -c '
+import json, sys
+job = json.load(sys.stdin)
+job["spec"]["template"]["spec"]["containers"][0]["command"] = ["sh", "-c", sys.argv[1]]
+json.dump(job, sys.stdout)' "$shorter" |
+  kubectl apply -f -
+kubectl -n monitoring wait job/health-check-now --for=condition=Complete --timeout=4m ||
+  fail "the health check failed: $(kubectl -n monitoring logs job/health-check-now)"
+[ "$(cut -d' ' -f1 "$output/outside.log" | xargs)" = "/pulls /discord?key=fake-value-for-discord /health-check" ] ||
+  fail "the health check should send one message and then a sign of life, but did: $(cat "$output/outside.log")"
+message=$(sed -n 's#^/discord[^ ]* ##p' "$output/outside.log" | python3 -c 'import json, sys; print(json.load(sys.stdin))')
+echo "The health check says: $message"
+for problem in "\`problems/keeps-restarting\` is down" "\`problems/keeps-restarting\` restarted" \
+  "\`problems/uses-much-memory\` used over 90%" "Flux can't update the Kustomization \`flux-system/broken-update\`" \
+  "The certificate \`problems/expires-soon\` has 9 days left" "[Update Talos](<https://example.com/pull>) has been open for 22 days"; do
+  [[ $message == *"- $problem"* ]] || fail "the health check should say: $problem"
+done
+for mistake in stopped-game-server "Update Kubernetes" "no measurements" "could not read"; do
+  [[ $message != *"$mistake"* ]] || fail "the health check should not say: $mistake"
+done
+kubectl delete -f "$here/problems.yaml" --timeout=2m
 finish_step
 
 # --- What is allowed, and what is refused ---
