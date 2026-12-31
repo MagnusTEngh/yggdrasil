@@ -46,7 +46,7 @@ spec:
       max_wal_size: 256MB
       wal_keep_size: 0MB
 ---
-# Opens the database to the app. A backup job gets in with the same label. The
+# Opens the database to the app, its backup and a restore, by their label. The
 # rest stays closed by keep-apart.yaml and keep-databases-apart.yaml.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -81,4 +81,16 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
+    # Backups may otherwise only ask for the names of the stores
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: database-rw.{{ .Release.Namespace }}.svc.cluster.local
 {{- end }}

@@ -144,16 +144,22 @@ plant_app planted 's/none: .*/none: no/'
 expect app-files "backup.none needs a reason" "no backup without a reason"
 
 plant_app planted 's/none: .*/nightly: {file: note}/'
-expect app-files "backup.nightly needs storage" "a backup of an app that saves nothing"
+expect app-files "backup.nightly needs storage or a database" "a backup of an app that saves nothing"
 
 plant_app planted 's/none: .*/nightly: {file: \/data\/note}/; $a storage: {/data: 1Gi}'
 expect app-files "backup.nightly.file must be the path of a file" "a file for the restore check outside the backup"
 
 plant_app planted 's/none: .*/nightly: {table: recipes}/; $a storage: {/data: 1Gi}'
-expect app-files "backup.nightly.table isn't built yet" "a restore check of a database, which isn't built yet"
+expect app-files "backup.nightly.table needs a database" "a restore check of a database that isn't there"
 
 plant_app planted 's/none: .*/nightly: {file: note}/; $a storage: {/data: 1Gi}\ndatabase: {postgres: 17, memory: 256Mi, storage: 1Gi}'
-expect app-files "backup.nightly doesn't back up a database yet" "a backup that would leave out the database"
+expect app-files "backup.nightly.table is missing" "a restore check that doesn't look into the database"
+
+plant_app planted 's/none: .*/nightly: {table: "recipes; drop"}/; $a database: {postgres: 17, memory: 256Mi, storage: 1Gi}'
+expect app-files "backup.nightly.table must be the name of a table" "a table for the restore check that can't exist"
+
+plant_app planted 's/none: .*/nightly: {table: recipes, file: note}/; $a database: {postgres: 17, memory: 256Mi, storage: 1Gi}'
+expect app-files "backup.nightly.file needs storage" "a file for the restore check of an app without storage"
 
 plant_app planted 's/none: .*/nightly: {file: note}\n  staysUp: true/; $a storage: {/data: 1Gi}'
 expect app-files "backup.staysUp must say how" "an app that stays up without a safe way to copy it"
@@ -277,6 +283,13 @@ expect backup-tests "nothing older" "old backups that are kept forever"
 # shellcheck disable=SC2016 # The dollars are part of the script
 sed -i 's/^  fail "$FILE is not in/  echo "$FILE is not in/' infrastructure/apps/chart/files/backup.sh
 expect backup-tests "test_a_backup_without_the_named_file" "a restore check that accepts a backup without the named file"
+
+# shellcheck disable=SC2016 # The dollars are part of the script
+sed -i 's/ || fail "the table $TABLE in/ || echo "the table $TABLE in/' infrastructure/apps/chart/files/database.sh
+expect backup-tests "test_check" "a restore check that accepts an empty table"
+
+sed -i 's/ || fail "the database is not empty/ || echo "the database is not empty/' infrastructure/apps/chart/files/database.sh
+expect backup-tests "test_restore" "a restore over a database that is still in use"
 
 # --- Renovate ---
 

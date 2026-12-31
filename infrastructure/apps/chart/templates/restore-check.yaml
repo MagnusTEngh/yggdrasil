@@ -1,14 +1,19 @@
 {{- $file := .Files.Get "app.yaml" | fromYaml }}
 {{- /* app.yaml reports the problems */}}
-{{- if and (not (include "problems" .)) $file.backup.nightly }}
+{{- if and (not (include "problems" .)) $file.backup.nightly (not .Values.copyOf) }}
+{{- $database := kindIs "map" $file.database }}
 {{- $user := $file.user | default 10001 | int64 }}
-{{- /* Room for all the app's files, and 1 GB for restic itself */}}
-{{- $disk := 1024 }}
+{{- /* Room for all the app's files, the copy of its database, a Postgres that has loaded
+it, and 1 GB for restic itself */}}
+{{- $disk := include "room for a copy" $file | add 1024 }}
+{{- if $database }}
+{{- $disk = add $disk (include "mebibytes" $file.database.storage) 500 }}
+{{- end }}
 {{- range $_, $size := $file.storage }}
 {{- $disk = add $disk (include "mebibytes" $size) }}
 {{- end }}
 # Proves every week that the app's newest backup can be restored, without the app
-# noticing. The script is files/backup.sh.
+# noticing. The scripts are files/backup.sh and files/database.sh.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -57,9 +62,18 @@ spec:
                   labelSelector:
                     matchLabels:
                       yggdrasil/restore-check: "true"
+          {{- if $database }}
+          initContainers:
+            - name: check
+              {{- include "backup step" (dict "root" . "file" $file "step" "check" "disk" $disk) | nindent 14 }}
+          containers:
+            - name: check-database
+              {{- include "database step" (dict "root" . "file" $file "step" "check" "disk" $disk) | nindent 14 }}
+          {{- else }}
           containers:
             - name: check
-              {{- include "backup step" (dict "root" . "file" $file "step" "check" "disk" (printf "%dMi" $disk)) | nindent 14 }}
+              {{- include "backup step" (dict "root" . "file" $file "step" "check" "disk" $disk) | nindent 14 }}
+          {{- end }}
           volumes:
             # The temporary space. Kubernetes empties it as soon as the check has ended.
             - name: work

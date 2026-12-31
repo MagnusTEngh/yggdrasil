@@ -158,7 +158,7 @@ endpoints:
   - addresses: ["$HOST"]
 YAML
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
-touch "$work/pings/saves-files" "$work/pings/hello-again"
+touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records"
 # Has the S3 interface, like the real store
 ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
   versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
@@ -289,9 +289,10 @@ in_app() {
 
 # --- Databases ---
 
-# Asks keeps-records for its categories, which are in its database, or adds one
+# Asks keeps-records for its categories, which are in its database, or adds one. With
+# $instance, it asks that app instance instead.
 records() {
-  in_app keeps-records "wget -qO- --header 'Authorization: Basic $(printf admin:fake-password | base64)' $* http://localhost:8080/v1/categories"
+  in_app "${instance:-keeps-records}" "wget -qO- --header 'Authorization: Basic $(printf admin:fake-password | base64)' $* http://localhost:8080/v1/categories"
 }
 
 # Starts the app again too, because it could remember what it read before
@@ -507,6 +508,110 @@ for app in saves-files hello-again; do
 done
 finish_step
 
+# --- An app with a database: backing it up, checking that and restoring it ---
+
+start_step "Back up a database"
+pause_schedules keeps-records
+in_app keeps-records 'echo keep me >/data/note'
+start_backup keeps-records first
+finish_job keeps-records first Complete
+kubectl -n keeps-records rollout status deployment/app --timeout=3m
+good=$(in_store keeps-records snapshots --json | jq -r '.[0].short_id')
+[ "$(in_store keeps-records dump "$good" /files/data/note)" = "keep me" ] || fail "the backup of keeps-records has other files"
+in_store keeps-records dump "$good" /database/app.dump >"$work/app.dump"
+# Compressed, this could not be found
+grep -aq "keep me" "$work/app.dump" || fail "the backup of keeps-records has no uncompressed copy of its database"
+start_once keeps-records good restore-check
+finish_job keeps-records good Complete
+finish_step
+
+start_step "Catch an empty table"
+# As when something goes wrong in the app, and the next night's backup saves that
+kubectl -n keeps-records exec database-1 -c postgres -- psql app -c 'truncate categories cascade'
+in_app keeps-records 'echo broken >/data/note'
+start_backup keeps-records broken
+finish_job keeps-records broken Complete
+kubectl -n keeps-records rollout status deployment/app --timeout=3m
+start_once keeps-records empty restore-check
+finish_job keeps-records empty Failed
+reason=$(kubectl -n keeps-records logs -l job-name=empty --all-containers --tail=-1)
+[[ $reason == *"the table categories in the newest backup has no rows"* ]] ||
+  fail "the check of keeps-records failed for another reason: $reason"
+finish_step
+
+# As the platform admin runs it
+restore() {
+  "$here/../../scripts/restore.py" "$@"
+}
+
+# What keeps-records or a copy of it has now: its note, and whether the record is there
+state_of() {
+  local record=gone
+  [[ $(instance=${1:-keeps-records} records) != *'"keep me"'* ]] || record=kept
+  echo "$(in_app "${1:-keeps-records}" 'cat /data/note'), record $record"
+}
+
+start_step "Restore an app with a database"
+[ "$(state_of)" = "broken, record gone" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
+[[ $(restore list keeps-records) == *"$good"* ]] || fail "the good backup of keeps-records isn't listed"
+# Another app must keep answering all the time
+: >"$work/answers"
+while true; do
+  if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
+  sleep 1
+done &
+asking=$!
+background+=("$asking")
+restore start keeps-records --backup "$good"
+[ "$(state_of)" = "keep me, record kept" ] || fail "keeps-records was not restored: $(state_of)"
+! result=$(restore start keeps-records 2>&1) || fail "a second restore could delete the old data of the first"
+[[ $result == *"old data of an earlier restore"* ]] || fail "a second restore was refused for another reason: $result"
+finish_step
+
+start_step "Undo a restore"
+restore undo keeps-records
+[ "$(state_of)" = "broken, record gone" ] || fail "keeps-records did not get its old data back: $(state_of)"
+finish_step
+
+start_step "Undo a failed restore"
+# The newest backup looks good, but its copy of the database is not one
+mkdir -p "$work/broken/database"
+echo 1000 >"$work/broken/database/size"
+echo broken >"$work/broken/database/app.dump"
+(cd "$work/broken" && in_store keeps-records backup --host keeps-records database)
+! result=$(restore start keeps-records 2>&1) || fail "keeps-records was restored from a broken backup"
+[[ $result == *"restore.py undo keeps-records"* ]] || fail "the restore of keeps-records failed too early: $result"
+! result=$(restore finish keeps-records 2>&1) || fail "the old data could be deleted after a failed restore"
+[[ $result == *"isn't done"* ]] || fail "finish was refused for another reason: $result"
+restore undo keeps-records
+[ "$(state_of)" = "broken, record gone" ] || fail "keeps-records did not get its old data back: $(state_of)"
+finish_step
+
+start_step "Confirm a restore"
+restore start keeps-records --backup "$good"
+kept=$(kubectl get pv -l yggdrasil/old-files-of=keeps-records -o name)
+[ -n "$kept" ] || fail "the old files of keeps-records are not kept"
+restore finish keeps-records
+kubectl -n storage wait "lvmvolume/${kept#persistentvolume/}" --for=delete --timeout=1m
+[ "$(state_of)" = "keep me, record kept" ] || fail "keeps-records lost what was restored: $(state_of)"
+kill "$asking"
+! grep -q no "$work/answers" || fail "hello-again stopped answering while keeps-records was restored"
+grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+# The restore let the nightly backup run again
+pause_schedules keeps-records
+finish_step
+
+start_step "Open a temporary copy"
+restore copy keeps-records --backup "$good" --apps "$here/apps"
+[ "$(state_of keeps-records-copy)" = "keep me, record kept" ] || fail "the copy has other data: $(state_of keeps-records-copy)"
+in_app keeps-records-copy 'echo changed >/data/note'
+[ "$(state_of)" = "keep me, record kept" ] || fail "the copy changed keeps-records itself: $(state_of)"
+restore remove-copy keeps-records
+! kubectl get namespace keeps-records-copy 2>/dev/null || fail "the copy is still there"
+left=$(kubectl get pv | grep keeps-records-copy || true)
+[ -z "$left" ] || retry 60 bash -c '! kubectl get pv | grep keeps-records-copy'
+finish_step
+
 start_step "Catch a backup that lacks a file"
 # Newer than the good one, without the file that the app file names
 in_store hello-again backup --host hello-again "$here/apps"
@@ -575,6 +680,7 @@ wait_for_app keeps-records
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 expect_record "keeps-records lost what was in its database"
 pause_schedules saves-files
+pause_schedules keeps-records
 finish_step
 
 start_step "Give a folder more room"

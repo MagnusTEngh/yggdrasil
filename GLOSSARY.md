@@ -80,7 +80,7 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : The sealed, printed set of what is needed to recover Yggdrasil after a total loss, kept away from the cluster.
 
 **Restore check**
-: The weekly proof that a backup works. Each app instance's newest backup is restored into a temporary space and its contents are checked, without starting the app.
+: The weekly proof that a backup works. Each app instance's newest backup is restored into a temporary space and its files and database are checked, without starting the app.
 
 **Sandbox**
 : An extra wall between an app and the machine it runs on. Every image runs in it unless it is a well-known image.
@@ -105,6 +105,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 
 **Summary**
 : The page that says in plain words what a pull request would change in the cluster. The checks make it for the reviewer.
+
+**Temporary copy**
+: An app instance restored from its backup in a space of its own, beside the real one. The platform admin opens it to see that the backup works, and then removes it.
 
 **Test cluster**
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.

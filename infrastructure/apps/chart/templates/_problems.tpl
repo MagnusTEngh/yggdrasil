@@ -225,23 +225,32 @@ per problem, or nothing.
 {{- /* What is wrong with a nightly backup choice and the extras beside it */}}
 {{- define "nightly problems" }}
 {{- $nightly := .backup.nightly }}
+{{- $database := kindIs "map" .database }}
 {{- if not (kindIs "map" $nightly) }}
-- backup.nightly must name what the weekly restore check looks for, such as file: notes/index.json.
+- backup.nightly must name what the weekly restore check looks for, such as file: notes/index.json{{ if $database }} or table: recipes{{ end }}.
 {{- else }}
+{{- if not $database }}
 {{- if hasKey $nightly "table" }}
-- backup.nightly.table isn't built yet, because backups of databases aren't.
-{{- else if not (and (kindIs "string" $nightly.file) (regexMatch "^[^/\\s][^/]*(/[^/]+)*$" (toString $nightly.file)) (not (regexMatch "(^|/)\\.\\.?(/|$)" (toString $nightly.file)))) }}
+- backup.nightly.table needs a database in the cluster. Name a file instead.
+{{- end }}
+{{- else if not (hasKey $nightly "table") }}
+- backup.nightly.table is missing. Name a table in the app's database that always has rows, such as recipes.
+{{- else if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$" (toString $nightly.table)) }}
+- backup.nightly.table must be the name of a table, such as recipes, or stats.visits for one in another schema.
+{{- end }}
+{{- if and $database (not .storage) }}
+{{- if hasKey $nightly "file" }}
+- backup.nightly.file needs storage. Leave it out for an app that saves everything in its database.
+{{- end }}
+{{- else if and (or (hasKey $nightly "file") (not (or $database (hasKey $nightly "table")))) (not (and (kindIs "string" $nightly.file) (regexMatch "^[^/\\s][^/]*(/[^/]+)*$" (toString $nightly.file)) (not (regexMatch "(^|/)\\.\\.?(/|$)" (toString $nightly.file))))) }}
 - backup.nightly.file must be the path of a file inside the app's storage folder, without / at the start, such as notes/index.json.
 {{- end }}
 {{- range $option, $_ := omit $nightly "file" "table" }}
 - backup.nightly.{{ $option }} isn't an option. Check the spelling in docs/reference/app-file.md.
 {{- end }}
 {{- end }}
-{{- if kindIs "map" .database }}
-- backup.nightly doesn't back up a database yet, only files. Until it does, such an app can only have backup.none.
-{{- end }}
-{{- if not .storage }}
-- backup.nightly needs storage, because an app without it saves nothing. Add storage, or choose backup.none.
+{{- if not (or .storage $database) }}
+- backup.nightly needs storage or a database, because an app without them saves nothing here. Add one, or choose backup.none.
 {{- end }}
 {{- if and (hasKey .backup "staysUp") (not (include "reason" .backup.staysUp)) }}
 - backup.staysUp must say how the app's files are copied safely while it runs, in at least 10 characters.
