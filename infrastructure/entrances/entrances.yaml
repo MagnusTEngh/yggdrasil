@@ -16,7 +16,7 @@ spec:
       tls:
         certificateRefs:
           - name: wildcard
-      # Only apps: find-apps.yaml labels their spaces. The platform ties each name to
+      # Only apps, whose spaces find-apps.yaml labels, and login/. The platform ties each name to
       # its app, because the app's own Flux job has no right to.
       allowedRoutes:
         namespaces:

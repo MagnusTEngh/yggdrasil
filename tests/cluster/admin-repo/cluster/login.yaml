@@ -1,0 +1,52 @@
+# Installs the login for people and their homepage. It doesn't wait until those run,
+# because they need the secrets that come after it.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: login
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: platform-values
+    # Its database needs a kind and a version from these
+    - name: databases
+    - name: postgres-versions
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  path: ./infrastructure/login
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    # Fail on a missing value, even when there are no values at all
+    substituteStrategy: Always
+    substituteFrom:
+      - kind: Secret
+        name: platform-values
+---
+# Decrypts its secrets into its own space
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: login-secrets
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: login
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  wait: true
+  path: ./login
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  decryption:
+    provider: sops
+    secretRef:
+      name: cluster-key

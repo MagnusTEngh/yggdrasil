@@ -58,6 +58,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Flux job**
 : One Flux `Kustomization` or `HelmRelease`: it installs one part from Git and keeps the cluster matching it. Every app instance has its own.
 
+**Homepage**
+: The page people see after they log in, with the apps that their access groups may open.
+
 **Machine file**
 : The one public file that describes a machine: its hardware, wattage and labels. Its Talos settings and its row in the node table are made from it.
 

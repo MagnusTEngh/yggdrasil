@@ -53,13 +53,20 @@
       "groupName": "CloudNativePG"
     },
     {
+      "description": "Authentik has its chart and its image in one file, and both must be the same version",
+      "matchFileNames": ["infrastructure/login/authentik.yaml"],
+      "groupName": "Authentik"
+    },
+    {
       "description": "Every Postgres version gets its small updates together, so that databases restart once",
-      "matchFileNames": ["infrastructure/postgres-versions/versions.yaml"],
+      "matchFileNames": ["infrastructure/postgres-versions/versions.yaml", "infrastructure/login/backup.yaml"],
+      "matchPackageNames": ["/\\/postgres(ql)?$/"],
       "groupName": "Postgres"
     },
     {
       "description": "Each line stays on its own major version. A new one is a new line, written by hand",
-      "matchFileNames": ["infrastructure/postgres-versions/versions.yaml"],
+      "matchFileNames": ["infrastructure/postgres-versions/versions.yaml", "infrastructure/login/backup.yaml"],
+      "matchPackageNames": ["/\\/postgres(ql)?$/"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },

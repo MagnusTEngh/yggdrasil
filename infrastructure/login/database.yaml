@@ -1,0 +1,87 @@
+# Authentik's own Postgres, made like the ones of apps in
+# infrastructure/apps/chart/templates/database.yaml, which explains the settings
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  # infrastructure/apps/keep-databases-apart.yaml looks for this name
+  name: database
+  namespace: login
+  annotations:
+    # Only the platform admin deletes a database
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  instances: 1
+  enablePDB: false
+  imageCatalogRef:
+    apiGroup: postgresql.cnpg.io
+    kind: ClusterImageCatalog
+    name: postgres
+    major: 18
+  storage:
+    storageClass: lvm
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 10m
+      memory: 384Mi
+      ephemeral-storage: 100Mi
+    limits:
+      cpu: "1"
+      memory: 384Mi
+      ephemeral-storage: 1Gi
+  ephemeralVolumesSizeLimit:
+    temporaryData: 1Gi
+  postgresql:
+    parameters:
+      shared_buffers: 96MB
+      max_wal_size: 256MB
+      wal_keep_size: 0MB
+---
+# Opens the database to Authentik, its backup and a restore
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: database
+  namespace: login
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: database
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            yggdrasil/uses-database: "true"
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: uses-database
+  namespace: login
+spec:
+  endpointSelector:
+    matchLabels:
+      yggdrasil/uses-database: "true"
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: database
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    # Backups may otherwise only ask for the names of the stores
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchName: database-rw.login.svc.cluster.local

@@ -158,7 +158,7 @@ endpoints:
   - addresses: ["$HOST"]
 YAML
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
-touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records"
+touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login"
 # Has the S3 interface, like the real store
 ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
   versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
@@ -743,6 +743,127 @@ expect_page sample shared / "Hello from sample.example.com"
 expect_page flux.admin admin / "<title>Flux"
 finish_step
 
+# --- The login ---
+
+# shellcheck source=tests/cluster/login.sh
+source "$here/login.sh"
+
+# Checks that nothing in a space was stopped for using too much memory
+check_not_killed() {
+  local stopped
+  stopped=$(kubectl -n "$1" get pods \
+    -o jsonpath='{.items[*].status.initContainerStatuses[*].lastState.terminated.reason} {.items[*].status.containerStatuses[*].lastState.terminated.reason}')
+  [[ $stopped != *OOMKilled* ]] || fail "a part of $1 ran out of memory"
+}
+
+start_step "Start the login"
+wait_for_job flux-system login "$commit"
+wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
+kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
+finish_step
+
+start_step "Log in"
+admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-repo/login/secrets.yaml")
+expect_page login shared /if/flow/default-authentication-flow/ "<title>"
+! result=$(log_in akadmin wrong-password) || fail "akadmin could log in with a wrong password"
+[[ $result == *"Invalid password"* ]] || fail "akadmin could not log in for another reason: $result"
+log_in akadmin "$admin_password" ||
+  fail "akadmin could not log in with the password from the admin repo"
+for group in admin family friends; do
+  # Authentik reads the list of groups after it has started
+  deadline=$((SECONDS + 120))
+  until group_id "$group" >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the access group $group does not exist"
+    sleep 3
+  done
+done
+# access-cases.sh looks at what these people see
+add_to_homepage for-family family
+add_to_homepage for-friends friends
+add_to_homepage without-group
+kari=$(add_person kari fake-password-of-kari)
+as_authentik_admin POST "/api/v3/core/groups/$(group_id family)/add_user/" "{\"pk\": $kari}"
+log_in kari fake-password-of-kari || fail "kari could not log in"
+[ "$(homepage kari)" = for-family ] || fail "the homepage of kari should show only for-family, but shows: $(homepage kari)"
+finish_step
+
+start_step "Let Git change the access groups"
+blueprint() {
+  as_authentik_admin GET '/api/v3/managed/blueprints/?search=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
+}
+as_authentik_admin PATCH "/api/v3/core/groups/$(group_id admin)/" '{"is_superuser": false}' >/dev/null
+applied=$(blueprint last_applied)
+# A change of access-groups.yaml. Nothing tells Authentik about it.
+flux suspend kustomization login
+kubectl -n login get configmap access-groups -o json |
+  jq '{data: {"access-groups.yaml": (.data["access-groups.yaml"] + "# Changed\n")}}' >"$work/access-groups.json"
+kubectl -n login patch configmap access-groups --type merge --patch-file "$work/access-groups.json"
+# Kubernetes takes about a minute to give the file to Authentik
+deadline=$((SECONDS + 240))
+until [ "$(blueprint last_applied)" != "$applied" ] && [ "$(blueprint status)" = successful ]; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "Authentik did not read the changed access groups: $(blueprint status)"
+  sleep 3
+done
+flux resume kustomization login
+as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.results[0].is_superuser' >/dev/null ||
+  fail "Authentik did not take the access groups from Git, so this step proves nothing"
+[ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
+finish_step
+
+# Authentik opens a little later than its pod says
+until_logged_in() {
+  local deadline=$((SECONDS + 60))
+  until log_in "$1" "$2"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$1 could not log in after the restore"
+    sleep 3
+  done
+}
+
+start_step "Back up and restore the login"
+pause_schedules login
+pods=$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)
+start_backup login first
+finish_job login first Complete
+[ "$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)" = "$pods" ] ||
+  fail "the backup stopped the login, which should stay up"
+[ "$(pings login)" = 1 ] || fail "the backup of the login should ping once, but did $(pings login) times"
+in_store login dump latest /database/app.dump >"$work/login.dump"
+grep -aq kari "$work/login.dump" || fail "the backup of the login does not have kari"
+grep -aq authentik_core_user "$work/login.dump" || fail "the next check looks for the wrong text"
+! grep -rq authentik_core_user "$work/store" || fail "the backup of the login is not encrypted"
+good=$(in_store login snapshots --json | jq -r '.[0].short_id')
+start_once login good restore-check
+finish_job login good Complete
+# What went wrong since the backup
+as_authentik_admin DELETE "/api/v3/core/users/$kari/"
+! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
+# The restore replaces these pods, so this is the last chance to see it
+check_not_killed login
+[[ $(restore list login) == *login* ]] || fail "the restore script doesn't show the backup of the login"
+# First from a broken backup. Flux must not start Authentik on what that leaves behind.
+(cd "$work/broken" && in_store login backup --host login database)
+! result=$(restore start login 2>&1) || fail "the login was restored from a broken backup"
+[[ $result == *"restore.py undo login"* ]] || fail "the restore of the login failed too early: $result"
+flux reconcile kustomization login
+kubectl -n flux-system annotate --overwrite helmrelease/authentik "reconcile.fluxcd.io/requestedAt=$(date +%s)"
+sleep 15
+[ "$(kubectl -n login get deployment authentik-server authentik-worker -o jsonpath='{.items[*].spec.replicas}')" = "0 0" ] ||
+  fail "Flux started the login during a restore"
+! result=$(restore finish login 2>&1) || fail "the old data of the login could be deleted after a failed restore"
+[[ $result == *"isn't done"* ]] || fail "finish was refused for another reason: $result"
+restore undo login
+retry 60 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10s
+until_logged_in akadmin "$admin_password"
+restore start login --backup "$good"
+until_logged_in kari fake-password-of-kari
+[ "$(homepage kari)" = for-family ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
+restore finish login
+log_in akadmin "$admin_password" ||
+  fail "akadmin could not log in after the restore"
+# The restore let the nightly backup run again
+pause_schedules login
+finish_step
+
 # --- Measurements and logs ---
 
 url_encode() {
@@ -858,21 +979,32 @@ ask_for_secret before-upgrade
 check_record before-upgrade
 finish_step
 
-# After the other steps, so that it has been busy for a while
-start_step "Check the memory of monitoring"
+# After the other steps, so that everything has been busy for a while
+start_step "Check the memory"
+# Looks up a number of bytes, and prints it in Mi
+measured_mi() {
+  opens platform metrics.admin admin "/api/v1/query?query=$(url_encode "$1")" |
+    python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1]) / 1024**2))'
+}
+# Checks that a platform part stays within the memory planned for it, in Mi
+check_memory() {
+  local space=$1 planned=$2 limits total stopped
+  limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running \
+    -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
+  total=$(awk '!/^[^ ]+ [0-9]+[MG]i$/ { exit 1 } { total += $2 * (/Gi$/ ? 1024 : 1) } END { print total }' <<<"$limits") ||
+    fail "every container in $space needs a memory limit in Mi or Gi, but they have: $limits"
+  [ "$total" -le "$planned" ] || fail "$space may use $total Mi of memory, but $planned Mi is planned"
+  check_not_killed "$space"
+  echo "Most memory used by $space: $(measured_mi "max_over_time(sum(container_memory_working_set_bytes{namespace=\"$space\"})[1h:30s])") of $total Mi" |
+    tee -a "$output/summary.txt"
+}
 # 0.75 for measurements, 0.65 for logs and 0.4 GiB for the rest: research/monitoring-memory.md
-planned=1843
-limits=$(kubectl -n monitoring get pods \
-  -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
-total=$(awk '!/^[^ ]+ [0-9]+Mi$/ { exit 1 } { total += $2 } END { print total }' <<<"$limits") ||
-  fail "every container in monitoring needs a memory limit in Mi, but they have: $limits"
-[ "$total" -le "$planned" ] || fail "monitoring may use $total Mi of memory, but $planned Mi is planned"
-stopped=$(kubectl -n monitoring get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}')
-[[ $stopped != *OOMKilled* ]] || fail "a part of monitoring ran out of memory"
-query=$(url_encode 'sum(max_over_time(container_memory_working_set_bytes{namespace="monitoring"}[1h])) / 1024^2')
-used=$(opens platform metrics.admin admin "/api/v1/query?query=$query" |
-  python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1])))')
-echo "Most memory used by monitoring: $used of $total Mi" | tee -a "$output/summary.txt"
+check_memory monitoring 1843
+# With its database, from the same page
+check_memory login 2048
+echo "Most memory used by the whole cluster: $(measured_mi \
+  'max_over_time((node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)[1h:30s])') of $(measured_mi \
+  node_memory_MemTotal_bytes) Mi" | tee -a "$output/summary.txt"
 finish_step
 
 # --- The record must outlive a restart and an upgrade. This does both at once:

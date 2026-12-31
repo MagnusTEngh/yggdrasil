@@ -16,8 +16,8 @@ rules:
 # The nightly backups, and a restore, may reach only the backup stores, the address
 # that is told about each success, and Kubernetes to stop and start the app. The first
 # two can be in the home network. The service account in run-apps.yaml decides what
-# counts as a backup. An app can't use it, because the chart gives apps another one,
-# and an app written by hand has none with this name.
+# counts as a backup, and login/backup.yaml has it too. An app can't use it, because
+# the chart gives apps another one, and an app written by hand has none with this name.
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
 metadata:

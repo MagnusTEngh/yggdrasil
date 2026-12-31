@@ -16,7 +16,7 @@ nix develop -c scripts/restore.py copy <name> [--backup <id>]
 nix develop -c scripts/restore.py remove-copy <name>
 ```
 
-`<name>` is the app instance's folder name. It needs a [nightly backup](app-file.md#backup) in its app file. Without `--backup`, the newest backup is used. `list` shows the IDs of the others.
+`<name>` is the app instance's folder name, or `login` for [Authentik](../explanation/architecture.md#how-people-log-in), which can't have a temporary copy. An app needs a [nightly backup](app-file.md#backup) in its app file. Without `--backup`, the newest backup is used. `list` shows the IDs of the others.
 
 ## A restore
 
@@ -50,7 +50,7 @@ An app with a Postgres outside the cluster can't have a copy, because that isn't
 | `the old data of an earlier restore is still there` | Run `finish` or `undo` first, so that no old data is lost. |
 | `finish already deleted some of the old data` | `finish` was cut off. Run it again. It is too late for `undo`. |
 | `runs now. Try again when it is done` | A backup or restore of this app is running. |
-| `the database's storage has … MB free` | Write a larger `database.storage` in the app file, and wait until Flux has installed that. It can't be made smaller again. |
+| `the database's storage has … MB free` | Write a larger `database.storage` in the app file, or for the login in `infrastructure/login/database.yaml`, and wait until Flux has installed that. It can't be made smaller again. |
 | `the disk has … MB left for storage` | There is no room for a second set of volumes. Delete what [removed apps](../how-to/remove-an-app.md) left behind, or a temporary copy. |
 | `The restore isn't done, and nothing is lost` | The reason is above it. The app is stopped. Run `undo`, and then `start` again if you want. |
 | `the database of … doesn't run` | Postgres itself is broken, so its data can't be put aside this way. The admin repo's guide says what to do. |

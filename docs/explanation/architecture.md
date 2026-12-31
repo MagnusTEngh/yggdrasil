@@ -1,5 +1,5 @@
 ---
-what: How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, what each folder in both repos is for, and what an app's Flux job can reach
+what: How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in, what each folder in both repos is for, and what an app's Flux job can reach
 when: you need to know how the parts of the project fit together, or where a file belongs
 ---
 
@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `monitoring/`, which collects [measurements and logs](../reference/monitoring.md) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -36,6 +36,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | `infrastructure/` | Encrypted values that this repo leaves open, such as the domain |
 | `certificates/` | Who issues the certificate for the entrances, and the encrypted DNS key for it |
 | `apps/` | Encrypted secrets, one folder per app instance |
+| `login/` | Encrypted secrets of Authentik and its backup |
 | `monitoring/` | The encrypted addresses that the [daily health check](../reference/monitoring.md#the-daily-health-check) sends to |
 | `nodes/` | Encrypted Talos secrets, and addresses. The cluster never reads this folder |
 
@@ -55,7 +56,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either. **`monitoring-secrets`** then decrypts the addresses it sends to.
+Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. Then **`login`** installs Authentik, and **`login-secrets`** decrypts its secrets. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either. **`monitoring-secrets`** then decrypts the addresses it sends to.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -79,12 +80,12 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 
 | Entrance | Names | What opens there |
 | --- | --- | --- |
-| Shared entrance | `<app>.<domain>` | Every app, under the name of its folder |
+| Shared entrance | `<app>.<domain>` | Every app, under the name of its folder, and [the login](#how-people-log-in) at `login.<domain>` |
 | Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page, and `metrics.admin.<domain>` and `logs.admin.<domain>` for [measurements and logs](../reference/monitoring.md) |
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
 - **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `run-apps.yaml`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`.
-- **Only apps open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
+- **Only apps and the login open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space and the login has too. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
 - **Admin tools may have no login of their own.** None of them has one now, so whoever can reach the admin entrance can read them, everyone's logs included.
 
 Nothing leads to the entrances from outside the cluster yet. Tailscale will.
@@ -100,6 +101,21 @@ The chart asks for a database with a `Cluster`, a kind that comes with the opera
 - **On a new cluster:** an app with a database fails until the operator is installed. Flux tries again every minute.
 - **If the operator stops:** databases keep running. An app with a database gets no updates of its app file until the operator is back, because it has to approve every change to a `Cluster`.
 - **If its jobs disappear:** the operator, its kinds, the version list and all databases stay.
+
+## How people log in
+
+People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, and then see their homepage. `infrastructure/login/` installs it.
+
+- **Access groups:** `infrastructure/login/access-groups.yaml` lists them, now `admin`, `family` and `friends`. Only `admin` has special powers. To add one, add it to that file, and Authentik reads it a minute or two after Flux. Authentik also makes a group of its own, `authentik Admins`, for its first user.
+- **Members:** the platform admin puts people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others.
+- **Homepage:** it shows only the apps that a person's groups may open. An app without a group is closed to everyone. It can take a minute before a change of someone's groups shows.
+- **Apps so far:** none. App files don't reach Authentik yet, so apps on the shared entrance still open without a login.
+- **Settings:** a few of Authentik's settings are only in its database, such as the one that closes an app without a group. The step `settings` in `authentik.yaml` sets them every time Authentik starts, so a change on its own page doesn't last.
+- **Pictures:** uploading them is off, because Authentik has no storage outside its database. An app's icon can be a link.
+- **Database:** it has [a Postgres of its own](../adr/0002-one-postgres-per-app-instance.md) in the same space. If that stops, nobody can log in.
+- **Backup:** every night at 01:15 UTC, while it stays up, because Postgres copies a database [as it is at one moment](https://www.postgresql.org/docs/current/app-pgdump.html). It uses the same store, scripts and weekly check as [the backups of apps](../reference/backups.md), and the platform admin puts one back with the same [restore script](../reference/restore-script.md), as `login`.
+- **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database, and no page on the internet.
+- **First login:** the user `akadmin`, who may change everything in Authentik, with the password from the admin repo. Without that password, the first visitor could choose one.
 
 ## What an app's Flux job can reach
 
@@ -133,6 +149,7 @@ The first two files name the platform parts that they leave alone, now `kube-sys
 | Network | Cilium | Connects apps and keeps them apart |
 | Entrances | Cilium's Gateway API, cert-manager | Leads each name to its app, with one certificate |
 | Storage | OpenEBS LVM | Gives each app volumes of a fixed size |
+| Login and homepage | Authentik | Knows who people are and which apps they may open |
 | Databases | CloudNativePG | Runs a Postgres for each app that needs one |
 | Measurements and logs | VictoriaMetrics, VictoriaLogs | Shows the platform admin what the machine and each app do |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |

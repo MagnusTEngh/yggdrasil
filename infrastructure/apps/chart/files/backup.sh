@@ -14,6 +14,8 @@
 #   find      says which backup BACKUP is, and how large its database was
 #   restore   puts the files of that backup in files/, and its database in database/
 #
+# infrastructure/login/backup.yaml runs them for Authentik, which isn't made by the chart.
+#
 # All start in the folder that holds work/. The nightly backup and the restore also have
 # files/, with the app's storage. With a database, they have database/ too, which holds
 # app.dump, a copy of the database, and size, how many bytes the database itself took.

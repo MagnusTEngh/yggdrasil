@@ -72,6 +72,15 @@ class Space:
 
     def __init__(self, name: str):
         self.name = name
+        self.deployments = ["deployment/app"]
+        self.selector = f"app={name}"
+        # The Helm release to pause during a restore, if Flux would start the app again
+        self.release = ""
+        if name == "login":
+            # Not made by the chart: infrastructure/login/authentik.yaml
+            self.deployments = ["deployment/authentik-server", "deployment/authentik-worker"]
+            self.selector = "app.kubernetes.io/name=authentik"
+            self.release = "authentik"
 
     def kubectl(self, *arguments: str) -> str:
         """Run kubectl in this space and return what it prints."""
@@ -89,9 +98,10 @@ class Space:
     # --- The app ---
 
     def stop_app(self) -> None:
-        """Stop the app. Flux leaves it stopped, because the chart says nothing about it."""
-        self.kubectl("scale", "deployment/app", "--replicas=0")
-        self.kubectl("wait", "pod", "--selector", f"app={self.name}", "--for=delete", "--timeout=5m",
+        """Stop the app. Flux leaves it stopped, because the chart for apps says nothing about it."""
+        self.pause_release(True)
+        self.kubectl("scale", *self.deployments, "--replicas=0")
+        self.kubectl("wait", "pod", "--selector", self.selector, "--for=delete", "--timeout=5m",
                      "--field-selector", "status.phase!=Failed,status.phase!=Succeeded")  # fmt: skip
         # Kubernetes doesn't let go of a volume while a pod has it, also one that has ended
         for phase in ("Succeeded", "Failed"):
@@ -99,8 +109,16 @@ class Space:
 
     def start_app(self) -> None:
         """Start the app and wait until it is ready."""
-        self.kubectl("scale", "deployment/app", "--replicas=1")
-        self.kubectl("rollout", "status", "deployment/app", "--timeout=10m")
+        self.kubectl("scale", *self.deployments, "--replicas=1")
+        for deployment in self.deployments:
+            self.kubectl("rollout", "status", deployment, "--timeout=10m")
+        self.pause_release(False)
+
+    def pause_release(self, paused: bool) -> None:
+        """Keep Flux from starting the app while it has to stay stopped, or let it again."""
+        if self.release:
+            run("kubectl", "--namespace", "flux-system", "patch", "helmrelease", self.release, "--type=merge",
+                "--patch", json.dumps({"spec": {"suspend": paused}}))  # fmt: skip
 
     def pause_backups(self, paused: bool) -> None:
         """Keep the nightly backup from running, or let it run again."""
@@ -170,9 +188,9 @@ class Space:
         pod = job["spec"]["template"]["spec"]
         container = next(item for item in [*pod.pop("initContainers", []), *pod["containers"]] if item["name"] == "restore")
         container["args"][-1] = step
-        # Not the app's own files, which it has no use for
-        container["volumeMounts"] = [mount for mount in container["volumeMounts"] if mount["name"] == "work"]
-        pod["volumes"] = [volume for volume in pod["volumes"] if volume["name"] == "work"]
+        # Not the app's own files, which it has no use for. The login has the script in a volume.
+        container["volumeMounts"] = [mount for mount in container["volumeMounts"] if mount["name"] in ("work", "script")]
+        pod["volumes"] = [volume for volume in pod["volumes"] if volume["name"] in ("work", "script")]
         pod["containers"] = [with_backup(container, backup)]
         return self.run_job(f"look-into-backups-{step}", job)
 
@@ -287,7 +305,8 @@ def check_database_room(app: Space, needed: int) -> None:
     if free < needed + SPARE_MEGABYTES:
         raise Problem(
             f"the database's storage has {free} MB free, but the restore needs {needed + SPARE_MEGABYTES} MB, "
-            "because the old data stays there until you confirm. Write a larger database.storage in the app file first."
+            "because the old data stays there until you confirm. Write a larger database.storage in the app file first, "
+            "or for the login in infrastructure/login/database.yaml."
         )
 
 
