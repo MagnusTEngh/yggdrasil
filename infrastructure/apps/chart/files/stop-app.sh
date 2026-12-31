@@ -1,10 +1,10 @@
 #!/bin/sh
-# Stops the app while backup.sh copies its files. templates/backup.yaml runs this in
+# Stops the app while its files and database are copied. templates/backup.yaml runs this in
 # two steps:
 #
 #   start          starts the app if an earlier backup left it stopped, because the
 #                  machine lost power. It comes first, so it works without the store
-#   keep-stopped   stops the app until its files are copied. Kubernetes stops this
+#   keep-stopped   stops the app until everything is copied. Kubernetes stops this
 #                  one last, whatever happens to the backup, and whenever it stops, it
 #                  starts the app again
 #

@@ -26,7 +26,7 @@ This provides all the tools defined in `flake.nix`. People, agents, the checks a
 | Secrets | `sops`, `age` |
 | Backups, and serving stores for them | `restic`, `restic-rest-server`, `versitygw` |
 | Serving the fake admin repo | `openssh` |
-| A database outside the test cluster | `postgresql` |
+| A database outside the test cluster, and one for the backup tests | `postgresql` |
 | GitHub | `gh` |
 
 `flake.lock` fixes the versions. The exceptions are `talosctl`, `flate` and `flux-schema`, which have their versions and checksums in `flake.nix`. The version of `talosctl` is also the version of Talos on the test cluster. The version of Kubernetes is in `nodes/shared/versions.yaml`. [Renovate](#renovate) updates all of these except `flake.lock`.
@@ -81,8 +81,8 @@ Flux starts the same way as on the real cluster, [from an admin repo](../explana
 4. The script replaces the copy with the version from the commit being tested, which points Flux to that commit. Flux updates everything.
 5. The script checks that the sample got its value and its secret, and that each app from an app file got its own address, settings, secrets and limits.
 6. It saves a record in the database of one app, and checks that the app still finds it while the operator is stopped. Another app uses a Postgres that runs outside the cluster, on the machine that runs the script.
-7. It fills the storage of one app while another keeps saving. It backs both up to stores on the machine it runs on, also when the app was already stopped, when the backup fails and when Flux installs the app meanwhile. Then it removes the folders of an app with files and one with a database, deletes the jobs that install storage and databases, and puts everything back to check that nothing is lost. It also gives a folder more room.
-8. It opens each app by name on the shared entrance, and Flux's page on the admin entrance. It logs in to Authentik, checks what a made-up person sees on the homepage, and restores a backup in which that person still exists. On the admin entrance it also looks up measurements and logs of the machine and an app. It causes the problems in `tests/cluster/problems.yaml`, and checks that the daily health check reports them in one message. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. It checks that monitoring and the login stay within their planned memory, and writes the most memory that the whole cluster used in the summary. Last, it checks that the machine recorded what the agent asked for. That record, the apps' files and the database must still be there after an upgrade of Talos, which here installs the same version again.
+7. It fills the storage of one app while another keeps saving. It backs both up to stores on the machine it runs on, also when the app was already stopped, when the backup fails and when Flux installs the app meanwhile. It runs the restore check of both, which must wait for each other, and again on a backup that lacks a file. For the app with a database, it also runs the check on a backup with an empty table, and restores an older backup with the [restore script](../reference/restore-script.md) while another app must keep answering. It undoes a restore, also one that failed, confirms one, and opens a temporary copy. Then it removes the folders of an app with files and one with a database, deletes the jobs that install storage and databases, and puts everything back to check that nothing is lost. It also gives a folder more room.
+8. It opens each app by name on the shared entrance, and Flux's page on the admin entrance. It logs in to Authentik, checks what a made-up person sees on the homepage, and restores a backup in which that person still exists with the restore script, after the weekly check of it. On the admin entrance it also looks up measurements and logs of the machine and an app. It causes the problems in `tests/cluster/problems.yaml`, and checks that the daily health check reports them in one message. Then it asks the cluster about every example of what is refused, and runs the access cases, also as a debugging agent. It checks that monitoring and the login stay within their planned memory, and writes the most memory that the whole cluster used in the summary. Last, it checks that the machine recorded what the agent asked for. That record, the apps' files and the database must still be there after an upgrade of Talos, which here installs the same version again.
 
 The node starts without settings, like a new machine at home, and then gets the ones made from its [machine file](../reference/machine-file.md) in `tests/cluster/nodes/`. The fake private values are in `tests/cluster/admin-repo/nodes/`, and the secrets are new for every run.
 
@@ -196,9 +196,9 @@ The tests of `infrastructure/monitoring/health-check.py` put made-up measurement
 nix develop -c tests/health/test_health_check.py
 ```
 
-## Nightly Backup
+## Backups
 
-The tests of the script that copies an app's files, `infrastructure/apps/chart/files/backup.sh`, need no cluster and take about half a minute. The last line is `OK`:
+The tests of the scripts that copy, check and restore an app's files and database, `backup.sh` and `database.sh` in `infrastructure/apps/chart/files/`, need no cluster and take about a minute. The last line is `OK`:
 
 ```bash
 nix develop -c tests/backup/test_backup.py

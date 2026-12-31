@@ -158,7 +158,7 @@ endpoints:
   - addresses: ["$HOST"]
 YAML
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
-touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/login"
+touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login"
 # Has the S3 interface, like the real store
 ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
   versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
@@ -289,9 +289,10 @@ in_app() {
 
 # --- Databases ---
 
-# Asks keeps-records for its categories, which are in its database, or adds one
+# Asks keeps-records for its categories, which are in its database, or adds one. With
+# $instance, it asks that app instance instead.
 records() {
-  in_app keeps-records "wget -qO- --header 'Authorization: Basic $(printf admin:fake-password | base64)' $* http://localhost:8080/v1/categories"
+  in_app "${instance:-keeps-records}" "wget -qO- --header 'Authorization: Basic $(printf admin:fake-password | base64)' $* http://localhost:8080/v1/categories"
 }
 
 # Starts the app again too, because it could remember what it read before
@@ -355,15 +356,21 @@ finish_step
 
 # --- Backups ---
 
-# Runs an app's nightly backup now. Call finish_backup next.
+# Runs an app's nightly backup now. Call finish_job next.
 start_backup() {
   kubectl -n "$1" create job "$2" --from=cronjob/backup
 }
 
-# Waits until a backup ends as expected: Complete or Failed
-finish_backup() {
+# Runs an app's nightly backup or weekly restore check now, with one try
+start_once() {
+  kubectl -n "$1" create job "$2" --from="cronjob/$3" --dry-run=client -o json |
+    jq '.spec.backoffLimit = 0' | kubectl apply -f -
+}
+
+# Waits until a backup or restore check ends as expected: Complete or Failed
+finish_job() {
   kubectl -n "$1" wait "job/$2" --for="condition=$3" --timeout=4m ||
-    fail "the backup $2 of $1 should be $3: $(kubectl -n "$1" logs --all-containers --prefix -l "job-name=$2" --tail=20)"
+    fail "the job $2 of $1 should be $3: $(kubectl -n "$1" logs --all-containers --prefix -l "job-name=$2" --tail=20)"
 }
 
 # Looks at the backups of an app as the platform admin would
@@ -379,15 +386,15 @@ pings() {
   grep -c "GET /$1 " "$output/pings.log" || true
 }
 
-# The real time of a backup must not come in the middle of a test. Flux leaves this
-# alone, because the chart doesn't mention it.
-pause_backups() {
-  kubectl -n "$1" patch cronjob backup -p '{"spec":{"suspend":true}}'
+# The real time of a backup or restore check must not come in the middle of a test.
+# Flux leaves this alone, because the chart doesn't mention it.
+pause_schedules() {
+  kubectl -n "$1" patch cronjob backup restore-check -p '{"spec":{"suspend":true}}'
 }
 
 start_step "Back up an app"
-pause_backups saves-files
-pause_backups hello-again
+pause_schedules saves-files
+pause_schedules hello-again
 # Only for the first run after main got shared volumes: main made these without, and
 # then two pods can't have the same one. Remove this once main has them.
 kubectl -n storage get lvmvolumes -o name | while read -r volume; do
@@ -403,7 +410,7 @@ flux -n saves-files reconcile helmrelease app --force
 [ "$(kubectl -n saves-files get deployment app -o jsonpath='{.spec.replicas}')" = 0 ] ||
   fail "Flux started saves-files during its backup"
 kill -CONT "$store"
-finish_backup saves-files first Complete
+finish_job saves-files first Complete
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 [ "$(pings saves-files)" = 1 ] || fail "the backup of saves-files should ping once, but did $(pings saves-files) times"
 finish_step
@@ -425,7 +432,7 @@ old=$(date -d '300 days ago' +%F)
 in_store saves-files backup --host saves-files --time "$old 12:00:00" "$here/apps"
 kubectl -n saves-files scale deployment/app --replicas=0
 start_backup saves-files stopped
-finish_backup saves-files stopped Complete
+finish_job saves-files stopped Complete
 [ "$(kubectl -n saves-files get deployment app -o jsonpath='{.spec.replicas}')" = 0 ] ||
   fail "the backup started saves-files, which was stopped before"
 kubectl -n saves-files scale deployment/app --replicas=1
@@ -444,7 +451,7 @@ start_backup saves-files after-power-cut
 kubectl -n saves-files wait deployment/app --for=jsonpath='{.status.readyReplicas}'=1 --timeout=3m ||
   fail "saves-files stayed stopped after a power cut"
 kill -CONT "$store"
-finish_backup saves-files after-power-cut Complete
+finish_job saves-files after-power-cut Complete
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 finish_step
 
@@ -453,9 +460,8 @@ before=$(pings saves-files)
 in_app saves-files 'touch /data/closed && chmod 0 /data/closed'
 # With one try, because Kubernetes makes the file readable when the app starts again,
 # so the second one would work
-kubectl -n saves-files create job failing --from=cronjob/backup --dry-run=client -o json |
-  jq '.spec.backoffLimit = 0' | kubectl apply -f -
-finish_backup saves-files failing Failed
+start_once saves-files failing backup
+finish_job saves-files failing Failed
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 [ "$(pings saves-files)" = "$before" ] || fail "a failed backup of saves-files pinged"
 in_app saves-files 'rm -f /data/closed && grep -q "keep me" /data/note' || fail "saves-files did not start again as it was"
@@ -464,11 +470,156 @@ finish_step
 start_step "Back up an app that stays up"
 generation=$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')
 start_backup hello-again first
-finish_backup hello-again first Complete
+finish_job hello-again first Complete
 [ "$(in_store hello-again dump latest /files/data/note)" = saved ] || fail "the backup of hello-again has other files"
 [ "$(kubectl -n hello-again get deployment app -o jsonpath='{.metadata.generation}')" = "$generation" ] ||
   fail "the backup stopped hello-again, which should stay up"
 [ ! -e "$work/second-store/hello-again" ] || fail "hello-again got a second copy without asking for one"
+finish_step
+
+# Shows the temporary space of a restore check, on the machine itself
+temporary_space() {
+  local pod
+  pod=$(kubectl -n "$1" get pod -l "job-name=$2" -o jsonpath='{.items[0].metadata.uid}')
+  talosctl --nodes "$NODE" --endpoints "$NODE" list "/var/lib/kubelet/pods/$pod/volumes/kubernetes.io~empty-dir" 2>&1
+}
+
+start_step "Restore the backups"
+# The store hangs, so the first check can't end before the second one wants to start
+kill -STOP "$store"
+start_once saves-files restores restore-check
+retry 120 kubectl -n saves-files wait pod -l job-name=restores --for=jsonpath='{.status.phase}'=Running --timeout=10s
+[[ $(temporary_space saves-files restores) == *work* ]] || fail "the check of saves-files has no temporary space, so this step proves nothing"
+start_once hello-again restores restore-check
+# Gives up if both apps are checked at the same time
+retry 60 kubectl -n hello-again wait pod -l job-name=restores --timeout=10s \
+  --for=jsonpath='{.status.conditions[?(@.type=="PodScheduled")].reason}'=Unschedulable
+reason=$(kubectl -n hello-again get pod -l job-name=restores -o jsonpath='{.items[0].status.conditions[0].message}')
+[[ $reason == *anti-affinity* ]] || fail "the check of hello-again waits for another reason: $reason"
+kill -CONT "$store"
+finish_job saves-files restores Complete
+finish_job hello-again restores Complete
+for app in saves-files hello-again; do
+  deadline=$((SECONDS + 60))
+  while [[ $(temporary_space "$app" restores) == *work* ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the temporary space of the check of $app is still there"
+    sleep 2
+  done
+done
+finish_step
+
+# --- An app with a database: backing it up, checking that and restoring it ---
+
+start_step "Back up a database"
+pause_schedules keeps-records
+in_app keeps-records 'echo keep me >/data/note'
+start_backup keeps-records first
+finish_job keeps-records first Complete
+kubectl -n keeps-records rollout status deployment/app --timeout=3m
+good=$(in_store keeps-records snapshots --json | jq -r '.[0].short_id')
+[ "$(in_store keeps-records dump "$good" /files/data/note)" = "keep me" ] || fail "the backup of keeps-records has other files"
+in_store keeps-records dump "$good" /database/app.dump >"$work/app.dump"
+# Compressed, this could not be found
+grep -aq "keep me" "$work/app.dump" || fail "the backup of keeps-records has no uncompressed copy of its database"
+start_once keeps-records good restore-check
+finish_job keeps-records good Complete
+finish_step
+
+start_step "Catch an empty table"
+# As when something goes wrong in the app, and the next night's backup saves that
+kubectl -n keeps-records exec database-1 -c postgres -- psql app -c 'truncate categories cascade'
+in_app keeps-records 'echo broken >/data/note'
+start_backup keeps-records broken
+finish_job keeps-records broken Complete
+kubectl -n keeps-records rollout status deployment/app --timeout=3m
+start_once keeps-records empty restore-check
+finish_job keeps-records empty Failed
+reason=$(kubectl -n keeps-records logs -l job-name=empty --all-containers --tail=-1)
+[[ $reason == *"the table categories in the newest backup has no rows"* ]] ||
+  fail "the check of keeps-records failed for another reason: $reason"
+finish_step
+
+# As the platform admin runs it
+restore() {
+  "$here/../../scripts/restore.py" "$@"
+}
+
+# What keeps-records or a copy of it has now: its note, and which of the two records
+state_of() {
+  echo "$(in_app "${1:-keeps-records}" 'cat /data/note')," \
+    "$(instance=${1:-keeps-records} records | jq -r '[.[].title | select(. == "keep me" or . == "broken")] | join(" and ")')"
+}
+
+start_step "Restore an app with a database"
+# Only in the broken data, so that undoing a restore must bring it back
+records --header "'Content-Type: application/json'" --post-data "'{\"title\": \"broken\"}'"
+[ "$(state_of)" = "broken, broken" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
+[[ $(restore list keeps-records) == *"$good"* ]] || fail "the good backup of keeps-records isn't listed"
+# Another app must keep answering all the time
+: >"$work/answers"
+while true; do
+  if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
+  sleep 1
+done &
+asking=$!
+background+=("$asking")
+restore start keeps-records --backup "$good"
+[ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records was not restored: $(state_of)"
+! result=$(restore start keeps-records 2>&1) || fail "a second restore could delete the old data of the first"
+[[ $result == *"old data of an earlier restore"* ]] || fail "a second restore was refused for another reason: $result"
+finish_step
+
+start_step "Undo a restore"
+restore undo keeps-records
+[ "$(state_of)" = "broken, broken" ] || fail "keeps-records did not get its old data back: $(state_of)"
+finish_step
+
+start_step "Undo a failed restore"
+# The newest backup looks good, but its copy of the database is not one
+mkdir -p "$work/broken/database"
+echo 1000 >"$work/broken/database/size"
+echo broken >"$work/broken/database/app.dump"
+(cd "$work/broken" && in_store keeps-records backup --host keeps-records database)
+! result=$(restore start keeps-records 2>&1) || fail "keeps-records was restored from a broken backup"
+[[ $result == *"restore.py undo keeps-records"* ]] || fail "the restore of keeps-records failed too early: $result"
+! result=$(restore finish keeps-records 2>&1) || fail "the old data could be deleted after a failed restore"
+[[ $result == *"isn't done"* ]] || fail "finish was refused for another reason: $result"
+restore undo keeps-records
+[ "$(state_of)" = "broken, broken" ] || fail "keeps-records did not get its old data back: $(state_of)"
+finish_step
+
+start_step "Confirm a restore"
+restore start keeps-records --backup "$good"
+kept=$(kubectl get pv -l yggdrasil/old-files-of=keeps-records -o name)
+[ -n "$kept" ] || fail "the old files of keeps-records are not kept"
+restore finish keeps-records
+kubectl -n storage wait "lvmvolume/${kept#persistentvolume/}" --for=delete --timeout=1m
+[ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records lost what was restored: $(state_of)"
+kill "$asking"
+! grep -q no "$work/answers" || fail "hello-again stopped answering while keeps-records was restored"
+grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+# The restore let the nightly backup run again
+pause_schedules keeps-records
+finish_step
+
+start_step "Open a temporary copy"
+restore copy keeps-records --backup "$good" --apps "$here/apps"
+[ "$(state_of keeps-records-copy)" = "keep me, keep me" ] || fail "the copy has other data: $(state_of keeps-records-copy)"
+in_app keeps-records-copy 'echo changed >/data/note'
+[ "$(state_of)" = "keep me, keep me" ] || fail "the copy changed keeps-records itself: $(state_of)"
+restore remove-copy keeps-records
+! kubectl get namespace keeps-records-copy 2>/dev/null || fail "the copy is still there"
+left=$(kubectl get pv | grep keeps-records-copy || true)
+[ -z "$left" ] || retry 60 bash -c '! kubectl get pv | grep keeps-records-copy'
+finish_step
+
+start_step "Catch a backup that lacks a file"
+# Newer than the good one, without the file that the app file names
+in_store hello-again backup --host hello-again "$here/apps"
+start_once hello-again lacks-file restore-check
+finish_job hello-again lacks-file Failed
+reason=$(kubectl -n hello-again logs -l job-name=lacks-file --tail=-1)
+[[ $reason == *"note is not in the newest backup"* ]] || fail "the check of hello-again failed for another reason: $reason"
 finish_step
 
 # Lets Flux go from one commit of this repo to another
@@ -529,7 +680,8 @@ wait_for_app saves-files
 wait_for_app keeps-records
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 expect_record "keeps-records lost what was in its database"
-pause_backups saves-files
+pause_schedules saves-files
+pause_schedules keeps-records
 finish_step
 
 start_step "Give a folder more room"
@@ -557,12 +709,13 @@ kubectl -n flux-system run platform \
   --image="$(sed -n 's/^image: //p' "$here/apps/hello-world/app.yaml")" >/dev/null
 kubectl -n flux-system wait pod/platform --for=condition=Ready --timeout=2m >/dev/null
 
-# Runs a command in an app, or in the platform's pod. access-cases.sh makes the one
-# for a backup.
+# Runs a command in an app, or in the platform's pod. access-cases.sh makes the ones
+# for a backup and a restore check.
 run_in() {
   local pod=(-n "$1" deployment/app)
   [ "$1" != platform ] || pod=(-n flux-system pod/platform)
   [ "$1" != backup ] || pod=(-n saves-files pod/as-backup)
+  [ "$1" != restore-check ] || pod=(-n saves-files pod/as-restore-check)
   kubectl exec "${pod[@]}" -- "${@:2}"
 }
 
@@ -658,39 +811,33 @@ as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.re
 finish_step
 
 start_step "Back up and restore the login"
-pause_backups login
+pause_schedules login
 pods=$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)
 start_backup login first
-finish_backup login first Complete
+finish_job login first Complete
 [ "$(kubectl -n login get pods -l app.kubernetes.io/name=authentik -o name)" = "$pods" ] ||
   fail "the backup stopped the login, which should stay up"
 [ "$(pings login)" = 1 ] || fail "the backup of the login should ping once, but did $(pings login) times"
-in_store login dump latest /files/database.dump >"$work/login.dump"
-grep -q kari "$work/login.dump" || fail "the backup of the login does not have kari"
-grep -q authentik_core_user "$work/login.dump" || fail "the next check looks for the wrong text"
+in_store login dump latest /database/app.dump >"$work/login.dump"
+grep -aq kari "$work/login.dump" || fail "the backup of the login does not have kari"
+grep -aq authentik_core_user "$work/login.dump" || fail "the next check looks for the wrong text"
 ! grep -rq authentik_core_user "$work/store" || fail "the backup of the login is not encrypted"
+start_once login good restore-check
+finish_job login good Complete
 # What went wrong since the backup
 as_authentik_admin DELETE "/api/v3/core/users/$kari/"
 ! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
 # The restore replaces these pods, so this is the last chance to see it
 check_not_killed login
-# The steps of the admin repo's guide restore-the-login.md
-flux suspend helmrelease authentik
-kubectl -n login scale deployment authentik-server authentik-worker --replicas 0
-kubectl -n login wait pod -l app.kubernetes.io/name=authentik --for=delete --timeout=2m
-kubectl -n login exec database-1 -c postgres -- psql -v ON_ERROR_STOP=1 \
-  -c 'ALTER DATABASE app RENAME TO broken' -c 'CREATE DATABASE app OWNER app'
-kubectl -n login create job restore --from=cronjob/restore
-finish_backup login restore Complete
-flux resume helmrelease authentik --timeout 10m
-kubectl -n login rollout status deployment/authentik-server --timeout=5m
+[[ $(restore list login) == *login* ]] || fail "the restore script doesn't show the backup of the login"
+restore start login
 deadline=$((SECONDS + 60))
 until log_in kari fake-password-of-kari; do
   [ "$SECONDS" -lt "$deadline" ] || fail "kari could not log in after the restore"
   sleep 3
 done
 [ "$(homepage kari)" = for-family ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
-kubectl -n login exec database-1 -c postgres -- psql -v ON_ERROR_STOP=1 -c 'DROP DATABASE broken'
+restore finish login
 log_in akadmin "$admin_password" ||
   fail "akadmin could not log in after the restore"
 finish_step
@@ -727,6 +874,8 @@ expect_measured 'kube_pod_container_status_restarts_total{namespace="saves-files
 expect_measured 'container_cpu_usage_seconds_total{namespace="saves-files"} > 0'
 expect_measured 'container_memory_working_set_bytes{namespace="saves-files"} > 0'
 expect_measured 'kubelet_volume_stats_used_bytes{namespace="saves-files"} > 0'
+# A failed restore check, for the alerts that come later
+expect_measured 'kube_job_failed{namespace="hello-again",job_name="lacks-file",condition="true"} == 1'
 expect_answer logs /select/logsql/query '{kubernetes.pod_namespace="hello-world"} | limit 1' '"_msg"'
 expect_answer logs /select/logsql/query 'file:~"^/var/log/" | limit 1' "\"node\":\"$MACHINE\""
 expect_page metrics.admin admin /flags '-retentionPeriod="90d"'

@@ -1,6 +1,7 @@
 {{- $file := .Files.Get "app.yaml" | fromYaml }}
 {{- /* app.yaml reports the problems */}}
-{{- if and $file.internet (not (include "problems" .)) }}
+{{- /* A temporary copy of an app must not send anything a second time */}}
+{{- if and $file.internet (not (include "problems" .)) (not .Values.copyOf) }}
 {{- $all := kindIs "map" $file.internet }}
 # Opens the internet names in the app file. infrastructure/apps/keep-apart.yaml
 # closes the rest, and what it denies stays closed whatever is written here.

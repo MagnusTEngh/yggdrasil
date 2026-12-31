@@ -42,7 +42,7 @@ You will be able to read everyone's data. Open only what you need.
 1. Set up the machine with the settings from this repo and the machine secrets from the admin repo.
 2. Start the cluster and install Flux.
 3. Add the cluster key and the key that lets Flux read the admin repo. Flux then installs everything else.
-4. Restore each app instance's data from its newest backup.
+4. Restore each app instance's data from its newest backup, with the [restore script](../reference/restore-script.md).
 5. Point the DNS records at the new Tailscale addresses of the shared entrance, the admin entrance and any game servers.
 6. Send everyone new share links, because the old links lead to the lost cluster.
 7. Open one app from another person's device to check that it works.

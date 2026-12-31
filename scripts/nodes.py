@@ -161,10 +161,10 @@ def build_table(folder: Path) -> str:
 # --- Talos settings ---
 
 
-def run(*command: str | Path) -> str:
-    """Run a command and return what it prints."""
+def run(*command: str | Path, text: str | None = None) -> str:
+    """Run a command, which can read the text, and return what it prints."""
     try:
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        result = subprocess.run(command, input=text, capture_output=True, text=True, check=False)
     except FileNotFoundError:
         raise Problem(f"{command[0]} is missing. Run this inside 'nix develop'.") from None
     if result.returncode:

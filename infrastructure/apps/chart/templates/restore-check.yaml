@@ -1,0 +1,82 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- /* app.yaml reports the problems */}}
+{{- if and (not (include "problems" .)) $file.backup.nightly (not .Values.copyOf) }}
+{{- $database := kindIs "map" $file.database }}
+{{- $user := $file.user | default 10001 | int64 }}
+{{- /* Room for all the app's files, the copy of its database, a Postgres that has loaded
+it, and 1 GB for restic itself */}}
+{{- $disk := include "room for a copy" $file | add 1024 }}
+{{- if $database }}
+{{- $disk = add $disk (include "mebibytes" $file.database.storage) 500 }}
+{{- end }}
+{{- range $_, $size := $file.storage }}
+{{- $disk = add $disk (include "mebibytes" $size) }}
+{{- end }}
+# Proves every week that the app's newest backup can be restored, without the app
+# noticing. The scripts are files/backup.sh and files/database.sh.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore-check
+spec:
+  # Sunday, when the backups of that night are done. All apps start now, and wait for
+  # each other below.
+  schedule: "0 3 * * 0"
+  timeZone: Etc/UTC
+  # If the machine was off, the check runs when it is back, for up to a day
+  startingDeadlineSeconds: 86400
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # A second try, in case the machine lost power or the store didn't answer
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            yggdrasil/restore-check: "true"
+        spec:
+          restartPolicy: Never
+          # Counts from when it starts, not while it waits for other apps
+          activeDeadlineSeconds: 7200
+          # It may reach only the store: infrastructure/apps/backup-access.yaml
+          serviceAccountName: restore-check
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            # Who the app's files belong to
+            runAsNonRoot: true
+            runAsUser: {{ $user }}
+            runAsGroup: {{ $user }}
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            # One app at a time, so that the disk needs room only for the largest one.
+            # Kubernetes starts the next one when this has ended.
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  # In the spaces of all apps
+                  namespaceSelector: {}
+                  labelSelector:
+                    matchLabels:
+                      yggdrasil/restore-check: "true"
+          {{- if $database }}
+          initContainers:
+            - name: check
+              {{- include "backup step" (dict "root" . "file" $file "step" "check" "disk" $disk) | nindent 14 }}
+          containers:
+            - name: check-database
+              {{- include "database step" (dict "root" . "file" $file "step" "check" "disk" $disk) | nindent 14 }}
+          {{- else }}
+          containers:
+            - name: check
+              {{- include "backup step" (dict "root" . "file" $file "step" "check" "disk" $disk) | nindent 14 }}
+          {{- end }}
+          volumes:
+            # The temporary space. Kubernetes empties it as soon as the check has ended.
+            - name: work
+              emptyDir:
+                sizeLimit: {{ $disk }}Mi
+{{- end }}

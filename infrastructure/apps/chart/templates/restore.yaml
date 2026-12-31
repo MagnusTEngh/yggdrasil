@@ -1,0 +1,60 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- /* app.yaml reports the problems */}}
+{{- if and (not (include "problems" .)) $file.backup.nightly }}
+{{- $user := $file.user | default 10001 | int64 }}
+{{- $database := kindIs "map" $file.database }}
+# Puts a backup in the app's storage and database, which must be empty. It never runs by
+# itself: scripts/restore.py starts it, after putting the app's old data aside.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore
+spec:
+  suspend: true
+  # Required, but not used
+  schedule: "0 0 1 1 *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      # A second try would find what the first one left
+      backoffLimit: 0
+      template:
+        {{- if $database }}
+        metadata:
+          labels:
+            # database.yaml lets it in
+            yggdrasil/uses-database: "true"
+        {{- end }}
+        spec:
+          restartPolicy: Never
+          activeDeadlineSeconds: 14400
+          # May reach the store: infrastructure/apps/backup-access.yaml
+          serviceAccountName: backup
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            # Who the app's files belong to
+            runAsNonRoot: true
+            runAsUser: {{ $user }}
+            runAsGroup: {{ $user }}
+            fsGroup: {{ $user }}
+            seccompProfile:
+              type: RuntimeDefault
+          {{- if $database }}
+          initContainers:
+            - name: restore
+              {{- include "backup step" (dict "root" . "file" $file "step" "restore") | nindent 14 }}
+          containers:
+            - name: load
+              {{- include "database step" (dict "root" . "file" $file "step" "load") | nindent 14 }}
+          {{- else }}
+          containers:
+            - name: restore
+              {{- include "backup step" (dict "root" . "file" $file "step" "restore") | nindent 14 }}
+          {{- end }}
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            {{- include "backed up volumes" $file | nindent 12 }}
+{{- end }}

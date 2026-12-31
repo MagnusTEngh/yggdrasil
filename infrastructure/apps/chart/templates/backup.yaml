@@ -1,10 +1,11 @@
 {{- $file := .Files.Get "app.yaml" | fromYaml }}
 {{- /* app.yaml reports the problems */}}
-{{- if and (not (include "problems" .)) $file.backup.nightly }}
+{{- if and (not (include "problems" .)) $file.backup.nightly (not .Values.copyOf) }}
+{{- $database := kindIs "map" $file.database }}
 {{- $name := .Release.Namespace }}
 {{- $user := $file.user | default 10001 | int64 }}
-# Copies the app's files to the backup store every night. The scripts are in files/.
-# In this order: find mistakes, stop the app, copy its files, start it, clean up.
+# Copies the app's files and database to the backup store every night. The scripts are
+# in files/. In this order: find mistakes, stop the app, copy both, start it, clean up.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -28,6 +29,10 @@ spec:
           labels:
             # Not the label "app", which would send the app's visitors here
             yggdrasil/backup-of: {{ $name | quote }}
+            {{- if $database }}
+            # database.yaml lets it in
+            yggdrasil/uses-database: "true"
+            {{- end }}
         spec:
           restartPolicy: Never
           activeDeadlineSeconds: 3000
@@ -48,6 +53,10 @@ spec:
             - name: start-app
               {{- include "stop-app step" (dict "root" . "step" "start") | nindent 14 }}
             {{- end }}
+            {{- if $database }}
+            - name: prepare-database
+              {{- include "database step" (dict "root" . "file" $file "step" "prepare") | nindent 14 }}
+            {{- end }}
             - name: prepare
               {{- include "backup step" (dict "root" . "file" $file "step" "prepare") | nindent 14 }}
             {{- if not $file.backup.staysUp }}
@@ -62,6 +71,10 @@ spec:
                 failureThreshold: 180
               {{- include "stop-app step" (dict "root" . "step" "keep-stopped") | nindent 14 }}
             {{- end }}
+            {{- if $database }}
+            - name: dump
+              {{- include "database step" (dict "root" . "file" $file "step" "dump") | nindent 14 }}
+            {{- end }}
           containers:
             - name: copy
               {{- include "backup step" (dict "root" . "file" $file "step" "copy") | nindent 14 }}
@@ -69,15 +82,40 @@ spec:
             - name: work
               emptyDir:
                 sizeLimit: 1Gi
-            {{- range $folder, $_ := $file.storage }}
-            - name: {{ printf "files-%s" (include "volume name" $folder) | quote }}
-              persistentVolumeClaim:
-                claimName: {{ include "volume name" $folder | quote }}
-            {{- end }}
+            {{- include "backed up volumes" $file | nindent 12 }}
 {{- end }}
 
-{{- /* A container that runs one step of backup.sh */}}
+{{- /* What the nightly backup copies, and scripts/restore.py puts back */}}
+{{- define "backed up volumes" }}
+{{- range $folder, $_ := .storage }}
+- name: {{ printf "files-%s" (include "volume name" $folder) | quote }}
+  persistentVolumeClaim:
+    claimName: {{ include "volume name" $folder | quote }}
+{{- end }}
+{{- if kindIs "map" .database }}
+# For the copy of the database
+- name: database
+  emptyDir:
+    sizeLimit: {{ include "room for a copy" . }}Mi
+{{- end }}
+{{- end }}
+
+{{- /* The most MB that a copy of the database can take. Written out as text, some data
+takes twice the room. 0 without a database. */}}
+{{- define "room for a copy" }}
+{{- if kindIs "map" .database }}{{ include "mebibytes" .database.storage | mul 2 }}{{ else }}0{{ end }}
+{{- end }}
+
+{{- /* Whose backup it is. A temporary copy made by scripts/restore.py uses another app's. */}}
+{{- define "backup of" }}
+{{- .Values.copyOf | default .Release.Namespace }}
+{{- end }}
+
+{{- /* A container that runs one step of backup.sh. restore-check.yaml and restore.yaml
+use it too. "disk" is the most MB it may use there. */}}
 {{- define "backup step" }}
+{{- $database := kindIs "map" .file.database }}
+{{- $disk := .disk | default (include "room for a copy" .file | add 1024) }}
 image: docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 command: [sh, -c]
 args:
@@ -92,11 +130,27 @@ envFrom:
       optional: true
 env:
   - name: APP
-    value: {{ .root.Release.Namespace | quote }}
+    value: {{ include "backup of" .root | quote }}
   - name: SECOND_COPY
     value: {{ if .file.backup.secondCopy }}"true"{{ else }}""{{ end }}
   - name: RESTIC_CACHE_DIR
     value: /backup/work/cache
+  {{- if has .step (list "check" "restore") }}
+  - name: FOLDERS
+    value: {{ keys (.file.storage | default dict) | sortAlpha | join " " | quote }}
+  {{- end }}
+  {{- if eq .step "check" }}
+  - name: FILE
+    # $$ is how Kubernetes writes a plain $
+    value: {{ .file.backup.nightly.file | default "" | replace "$" "$$" | quote }}
+  - name: TABLE
+    value: {{ .file.backup.nightly.table | default "" | quote }}
+  {{- end }}
+  {{- if eq .step "restore" }}
+  # Or the ID of an older one
+  - name: BACKUP
+    value: latest
+  {{- end }}
 resources:
   requests:
     cpu: 10m
@@ -105,7 +159,7 @@ resources:
   limits:
     cpu: "1"
     memory: 1Gi
-    ephemeral-storage: 1Gi
+    ephemeral-storage: {{ $disk }}Mi
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
@@ -113,10 +167,79 @@ securityContext:
 volumeMounts:
   - name: work
     mountPath: /backup/work
+  {{- /* The check must not touch the app's own files */}}
+  {{- if ne .step "check" }}
   {{- range $folder, $_ := .file.storage }}
   - name: {{ printf "files-%s" (include "volume name" $folder) | quote }}
     mountPath: {{ printf "/backup/files%s" $folder | quote }}
-    readOnly: true
+    readOnly: {{ ne $.step "restore" }}
+  {{- end }}
+  {{- if $database }}
+  - name: database
+    mountPath: /backup/database
+  {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- /* A container that runs one step of database.sh */}}
+{{- define "database step" }}
+{{- $check := eq .step "check" }}
+{{- /* pg_dump must not be older than the database */}}
+{{- range (.root.Files.Get "postgres-versions.yaml" | fromYaml).spec.images }}
+{{- if eq (toString .major) (toString $.file.database.postgres) }}
+image: {{ .image }}
+{{- end }}
+{{- end }}
+command: [sh, -c]
+args:
+  - {{ .root.Files.Get "files/database.sh" | quote }}
+  - database.sh
+  - {{ .step }}
+workingDir: /backup
+env:
+  {{- if $check }}
+  - name: TABLE
+    value: {{ .file.backup.nightly.table | quote }}
+  {{- else }}
+  - name: PGHOST
+    value: database-rw
+  - name: PGSSLMODE
+    value: require
+  - name: PGDATABASE
+    value: app
+  - name: PGUSER
+    value: app
+  - name: PGPASSWORD
+    valueFrom:
+      secretKeyRef:
+        # The operator makes it
+        name: database-app
+        key: password
+  {{- end }}
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+    ephemeral-storage: 100Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+    ephemeral-storage: {{ .disk | default (include "room for a copy" .file | add 1024) }}Mi
+securityContext:
+  {{- if $check }}
+  # Postgres only starts as a user that its image knows
+  runAsUser: 26
+  runAsGroup: 26
+  {{- end }}
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+volumeMounts:
+  - name: work
+    mountPath: /backup/work
+  {{- if not $check }}
+  - name: database
+    mountPath: /backup/database
   {{- end }}
 {{- end }}
 

@@ -6,7 +6,7 @@ when: you add an app, want data back, or need to know how long deleted data surv
 # Backups
 
 !!! warning "Only runs on the test cluster so far"
-    The nightly backup of files works, with everything under [During the backup](#during-the-backup), [How long backups are kept](#how-long-backups-are-kept) and [Setup](#setup). Backups of apps' databases, the restore check and the real store aren't built yet, so an app with a database in the cluster can't have a nightly backup for now.
+    The nightly backup, its weekly check and restores work there. The real store isn't set up yet.
 
 ## Choices
 
@@ -21,10 +21,10 @@ An app with nightly backups can also have a second copy in another store, such a
 
 ## During the backup
 
-The app stops at night while its files are copied, so that its files and database match. That usually takes a few minutes, and longer the first time. An app stays up only if it has a proven safe way to be copied while running, written in its app file.
+The app stops at night while its files and database are copied, so that its files and database match. That usually takes a few minutes, and longer the first time. An app stays up only if it has a proven safe way to be copied while running, written in its app file.
 
-1. Between 00:00 and 01:00 UTC, always at the same minute for the same app, the backup looks for mistakes, such as a wrong password or a store that can't be reached. If it finds one, the app isn't stopped.
-2. The app stops, its files are copied, and it starts again. An app that was already stopped stays stopped.
+1. Between 00:00 and 01:00 UTC, always at the same minute for the same app, the backup looks for mistakes, such as a wrong password, a store that can't be reached or a database that doesn't answer. If it finds one, the app isn't stopped.
+2. The app stops, its files and database are copied, and it starts again. The database itself keeps running. An app that was already stopped stays stopped.
 3. Old backups are removed, the second copy is made, and the platform admin's monitoring is told that it worked.
 
 If something fails, the app starts again and the backup is tried once more. Each try gets at most 50 minutes, so that everything is done by 03:00 UTC, when [app updates](updates.md) start to merge. If the machine loses power, the app is started when it is back, and the backup is tried again, even if that is after 03:00. If that try is cut off too, the app stays stopped until the next night or until the platform admin starts it.
@@ -47,11 +47,23 @@ The platform admin adds the store and each app's password to the admin repo: [Se
 
 ## Checks
 
-The restore check isn't built yet. Every week, the newest backup of each app is restored into a temporary, closed-off space. The database must load, and one thing the app names must be there, such as "at least one recipe". The app itself is not started. Twice a year, the platform admin also restores one app fully and opens it.
+Every Sunday from 03:00 UTC, the newest backup of each app is restored into a temporary space, one app at a time. The app keeps running and doesn't notice. The check can reach only the backup store, and what it restored is deleted when it ends.
+
+It fails if:
+
+- the backup can't be opened, or any part of it is missing or damaged
+- the file that the [app file](app-file.md#backup) names isn't there
+- the database doesn't load into an empty Postgres, or the table that the app file names is missing or has no rows
+- the machine's own part of the disk has too little room. That is [a fifth of the disk](machine-file.md), apart from the apps' storage, and a fifth of it must stay free. So on a disk of 512 GB, an app with more than about 80 GB can't be checked. A database counts about three times, for its copy and the Postgres that loads it
+- it takes longer than two hours
+
+A failed check is tried once more. The platform admin will get a message about it once alerts are built, and can already [look it up](monitoring.md#look-something-up). To run a check now, see [Set Up an App's Backup](../how-to/set-up-an-app-backup.md#try-the-restore-check).
+
+The second copy isn't checked. Twice a year, the platform admin also restores one app fully, as a [temporary copy](restore-script.md#a-temporary-copy) beside the real one, and opens it.
 
 ## Getting data back
 
-The app owner asks the platform admin. The app's files and database go back together to one night, and everyone using the app loses what they added since. Up to 24 hours can be lost even with the newest backup. Bringing back a single deleted item is not promised.
+The app owner asks the platform admin, who uses the [restore script](restore-script.md). The app's files and database go back together to one night, and everyone using the app loses what they added since. The app is stopped meanwhile, and other apps don't notice. Its old data is kept until the platform admin confirms, after checking with the app owner, that the restored app works. Up to 24 hours can be lost even with the newest backup. Bringing back a single deleted item is not promised.
 
 ## When an app is removed
 
