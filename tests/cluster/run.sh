@@ -384,13 +384,13 @@ pings() {
 
 # The real time of a backup or restore check must not come in the middle of a test.
 # Flux leaves this alone, because the chart doesn't mention it.
-pause_backups() {
+pause_schedules() {
   kubectl -n "$1" patch cronjob backup restore-check -p '{"spec":{"suspend":true}}'
 }
 
 start_step "Back up an app"
-pause_backups saves-files
-pause_backups hello-again
+pause_schedules saves-files
+pause_schedules hello-again
 # Only for the first run after main got shared volumes: main made these without, and
 # then two pods can't have the same one. Remove this once main has them.
 kubectl -n storage get lvmvolumes -o name | while read -r volume; do
@@ -473,10 +473,10 @@ finish_job hello-again first Complete
 [ ! -e "$work/second-store/hello-again" ] || fail "hello-again got a second copy without asking for one"
 finish_step
 
-# Shows the temporary space of an app's check, on the machine itself
+# Shows the temporary space of a restore check, on the machine itself
 temporary_space() {
   local pod
-  pod=$(kubectl -n "$1" get pod -l job-name=restores -o jsonpath='{.items[0].metadata.uid}')
+  pod=$(kubectl -n "$1" get pod -l "job-name=$2" -o jsonpath='{.items[0].metadata.uid}')
   talosctl --nodes "$NODE" --endpoints "$NODE" list "/var/lib/kubelet/pods/$pod/volumes/kubernetes.io~empty-dir" 2>&1
 }
 
@@ -485,7 +485,7 @@ start_step "Restore the backups"
 kill -STOP "$store"
 start_once saves-files restores restore-check
 retry 120 kubectl -n saves-files wait pod -l job-name=restores --for=jsonpath='{.status.phase}'=Running --timeout=10s
-[[ $(temporary_space saves-files) == *work* ]] || fail "the check of saves-files has no temporary space, so this step proves nothing"
+[[ $(temporary_space saves-files restores) == *work* ]] || fail "the check of saves-files has no temporary space, so this step proves nothing"
 start_once hello-again restores restore-check
 # Gives up if both apps are checked at the same time
 retry 60 kubectl -n hello-again wait pod -l job-name=restores --timeout=10s \
@@ -497,7 +497,7 @@ finish_job saves-files restores Complete
 finish_job hello-again restores Complete
 for app in saves-files hello-again; do
   deadline=$((SECONDS + 60))
-  while [[ $(temporary_space "$app") == *work* ]]; do
+  while [[ $(temporary_space "$app" restores) == *work* ]]; do
     [ "$SECONDS" -lt "$deadline" ] || fail "the temporary space of the check of $app is still there"
     sleep 2
   done
@@ -571,7 +571,7 @@ wait_for_app saves-files
 wait_for_app keeps-records
 [ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files"
 expect_record "keeps-records lost what was in its database"
-pause_backups saves-files
+pause_schedules saves-files
 finish_step
 
 start_step "Give a folder more room"

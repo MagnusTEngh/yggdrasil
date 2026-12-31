@@ -132,10 +132,10 @@ check_room() {
   files=$(echo "$stats" | sed -n 's/.*"total_file_count":\([0-9]*\).*/\1/p')
   # A small file still takes up 4 kB
   needed=$((bytes / 1024 + files * 4))
-  # shellcheck disable=SC2046 # Two numbers: the size of the disk, and what is free
-  set -- $(df -P -k work | awk 'NR == 2 { print $2, $4 }')
-  [ $((needed + $1 / 5)) -le "$2" ] ||
-    fail "not enough room on the machine's disk to restore the newest backup. It needs $((needed / 1024)) MB, and $(($1 / 5 / 1024)) MB must stay free for the machine, but only $(($2 / 1024)) MB is free."
+  free=$(df -P -k work | awk 'NR == 2 { print $4 }')
+  reserved=$(($(df -P -k work | awk 'NR == 2 { print $2 }') / 5))
+  [ $((needed + reserved)) -le "$free" ] ||
+    fail "not enough room on the machine's disk to restore the newest backup. It needs $((needed / 1024)) MB, and $((reserved / 1024)) MB must stay free for the machine, but only $((free / 1024)) MB is free. Find out what fills the disk, or restore this backup on another computer."
 }
 
 "$1"

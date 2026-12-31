@@ -239,14 +239,19 @@ class RestoreCheck(AppWithFiles):
         self.expect_failure("data is not in the newest backup", FOLDERS="/", FILE="data")
 
     def test_a_damaged_backup(self):
-        # The largest piece in the store holds the app's files
+        self.pod = self.folder / "pod"
+        self.note.write_bytes(os.urandom(100_000))
+        self.back_up()
+        self.pod = self.folder / "check"
+        # The largest piece in the store holds the note. The rest can still be read, so
+        # only restoring it finds the damage.
         pieces = (file for file in (self.folder / "store" / "notes" / "data").rglob("*") if file.is_file())
         piece = max(pieces, key=lambda file: file.stat().st_size)
         piece.chmod(0o600)
         content = bytearray(piece.read_bytes())
         content[5] ^= 1
         piece.write_bytes(content)
-        self.expect_failure("ciphertext verification failed")
+        self.expect_failure("ignoring error for /files/data/note: decrypting blob")
 
     def test_no_backup_yet(self):
         shutil.rmtree(self.folder / "store")

@@ -47,13 +47,14 @@ The platform admin adds the store and each app's password to the admin repo: [Se
 
 ## Checks
 
-Every Sunday from 03:00 UTC, the newest backup of each app is restored into a temporary space, one app at a time. The app doesn't notice, and no second copy of it is started. The check can reach only the backup store, and what it restored is deleted when it ends.
+Every Sunday from 03:00 UTC, the newest backup of each app is restored into a temporary space, one app at a time. The app keeps running and doesn't notice. The check can reach only the backup store, and what it restored is deleted when it ends.
 
 It fails if:
 
 - the backup can't be opened, or any part of it is missing or damaged
 - the file that the [app file](app-file.md#backup) names isn't there
-- the machine's own part of the disk has too little room. The backup must fit there with a fifth of that part left over. Apps' storage is in another part
+- the machine's own part of the disk has too little room. That is [a fifth of the disk](machine-file.md), apart from the apps' storage, and a fifth of it must stay free. So on a disk of 512 GB, an app with more than about 80 GB can't be checked
+- it takes longer than two hours
 
 A failed check is tried once more. The platform admin will get a message about it once alerts are built, and can already [look it up](monitoring.md#look-something-up). To run a check now, see [Set Up an App's Backup](../how-to/set-up-an-app-backup.md#try-the-restore-check).
 

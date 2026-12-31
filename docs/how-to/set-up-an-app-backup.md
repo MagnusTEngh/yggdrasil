@@ -1,6 +1,6 @@
 ---
 what: How the platform admin sets up the backup store, an app's own password and its second copy, and tries a backup and a restore check
-when: an app gets nightly backups, its backup fails, or the address of a backup store changes
+when: an app gets nightly backups, its backup or restore check fails, or the address of a backup store changes
 ---
 
 # Set Up an App's Backup
