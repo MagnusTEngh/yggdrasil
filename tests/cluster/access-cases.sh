@@ -80,6 +80,13 @@ job_may() {
   kubectl auth can-i "$@" --as "system:serviceaccount:$app:flux"
 }
 
+# The same for the nightly backup of an app
+backup_may() {
+  local app=$1
+  shift
+  kubectl auth can-i "$@" --as "system:serviceaccount:$app:backup"
+}
+
 # Lets debugging agents use a role in an app's space, as the app's Flux job would
 open_to_agents() {
   local app=$1 role=$2
@@ -130,7 +137,8 @@ may_do_more_than_read() {
 
 # Opens a connection from an app to an address and a port. whole-internet may
 # reach the most of all apps, so what it can't reach is closed to every app.
-# "platform" is a pod of the platform, which may reach everything.
+# "platform" is a pod of the platform, which may reach everything, and "backup"
+# has the service account of the nightly backup of saves-files.
 connects() {
   run_in "$1" nc -zv -w 5 "$2" "$3"
 }
@@ -261,27 +269,12 @@ opens_page() {
   opens "$@" >/dev/null
 }
 
-# A name that leads to the home network, which hello-again lists in its app file
-kubectl apply -f - <<YAML >/dev/null
-apiVersion: v1
-kind: Service
-metadata:
-  name: home
-  namespace: flux-system
-spec:
-  clusterIP: None
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: home
-  namespace: flux-system
-  labels:
-    kubernetes.io/service-name: home
-addressType: IPv4
-endpoints:
-  - addresses: ["$HOST"]
-YAML
+# A pod with the service account of the nightly backup of saves-files
+kubectl -n saves-files get deployment app -o json |
+  jq '{apiVersion: "v1", kind: "Pod", metadata: {name: "as-backup"},
+    spec: (.spec.template.spec | del(.volumes, .containers[0].volumeMounts) + {serviceAccountName: "backup"})}' |
+  kubectl -n saves-files apply -f - >/dev/null
+kubectl -n saves-files wait pod/as-backup --for=condition=Ready --timeout=2m >/dev/null
 
 # --- The cases ---
 
@@ -505,6 +498,26 @@ access_case "an admin tool for an app that goes through the admin entrance" 'err
 access_case "a name on the entrance for an app file's job" '^no($| )' \
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create httproutes.gateway.networking.k8s.io --namespace hello-world
+
+access_case "a name that isn't a backup store for a backup" 'does not resolve' \
+  allowed connects backup home.flux-system "$STORE_PORT" \
+  refused connects backup github.com 443
+
+access_case "an address that isn't a backup store for a backup" 'timed out' \
+  allowed connects whole-internet 1.1.1.1 443 \
+  refused connects backup 1.1.1.1 443
+
+access_case "a backup store in the home network for an app" 'timed out' \
+  allowed connects backup home.flux-system "$STORE_PORT" \
+  refused connects whole-internet home.flux-system "$STORE_PORT"
+
+access_case "stopping another app for a backup" '^no($| )' \
+  allowed backup_may saves-files patch deployments/app --namespace saves-files \
+  refused backup_may saves-files patch deployments/app --namespace hello-world
+
+access_case "the app's secrets for a backup" '^no($| )' \
+  allowed job_may saves-files get secrets --namespace saves-files \
+  refused backup_may saves-files get secrets --namespace saves-files
 
 # --- Databases ---
 

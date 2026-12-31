@@ -150,6 +150,18 @@ class Apps(Summary):
             self.assertIn("The whole internet", text)
         self.assertIn("| `settings` | LANGUAGE, TOKEN | TOKEN has another value |", text)
 
+    def test_nightly_backup(self):
+        secret = "hunter2-hunter2"
+        stops = APP | {"backup": {"nightly": {"file": secret}}}
+        stays = APP | {"backup": {"nightly": {"file": secret}, "staysUp": secret, "secondCopy": True}}
+        text = self.summarise({"recipes": stops}, {"recipes": stays})
+        self.assertIn(
+            "| `backup` | Every night, and the app stops meanwhile "
+            "| Every night, with a second copy, and the app stays up, with a reason |",
+            text,
+        )
+        self.assertNotIn(secret, text)
+
     def test_every_option_has_a_default(self):
         """Fails when an option is added to the app file and not here."""
         rules = (ROOT / "infrastructure/apps/chart/templates/_problems.tpl").read_text()
