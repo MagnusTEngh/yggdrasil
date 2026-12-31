@@ -51,6 +51,9 @@ spec:
     server:
       fullnameOverride: metrics
       retentionPeriod: 90d
+      extraArgs:
+        # Otherwise a change to `scrape` below does nothing until it restarts
+        promscrape.configCheckInterval: 1m
       service:
         # The chart's own default has no address, which the entrance can't lead to
         clusterIP: ""
@@ -116,13 +119,14 @@ spec:
                 - source_labels: [__name__]
                   regex: kubelet_volume_stats_.+
                   action: keep
-            # The machine, what Kubernetes knows about each app, and the disk space
-            # that storage/ gives to apps
+            # The machine, what Kubernetes knows about each app, the disk space that
+            # storage/ gives to apps, whether Flux can update everything, and when
+            # certificates expire
             - job_name: services
               kubernetes_sd_configs:
                 - role: endpointslice
                   namespaces:
-                    names: [monitoring, storage]
+                    names: [monitoring, storage, flux-system, cert-manager]
               # Otherwise the namespace of an app would be renamed
               honor_labels: true
               relabel_configs:
@@ -130,7 +134,7 @@ spec:
                     - __meta_kubernetes_namespace
                     - __meta_kubernetes_service_name
                     - __meta_kubernetes_endpointslice_port_name
-                  regex: monitoring;(machine-metrics;metrics|app-metrics;http)|storage;.+-node-service;metrics
+                  regex: monitoring;(machine-metrics;metrics|app-metrics;http)|storage;.+-node-service;metrics|flux-system;flux-operator;http|cert-manager;cert-manager;http-metrics
                   action: keep
                 - source_labels: [__meta_kubernetes_service_name]
                   target_label: job
