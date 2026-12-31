@@ -1,4 +1,5 @@
-# Lists every file here, because access-groups.yaml and the scripts have to become ConfigMaps
+# Lists every file here, because what Authentik reads and the scripts have to become
+# ConfigMaps
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -9,7 +10,7 @@ resources:
 configMapGenerator:
   - name: access-groups
     namespace: login
-    files: [access-groups.yaml]
+    files: [access-groups.yaml, group-alerts.yaml]
     options:
       # authentik.yaml knows it by this name
       disableNameSuffixHash: true

@@ -115,5 +115,8 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Test cluster**
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.
 
+**Urgent alert**
+: A message on Discord at once, day or night, about one of the few things that can't wait for the daily health check.
+
 **Well-known image**
 : An image published by the makers of a widely used open source app. It runs outside the sandbox, whoever asked for the app.

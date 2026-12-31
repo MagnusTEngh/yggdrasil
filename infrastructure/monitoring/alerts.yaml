@@ -1,0 +1,143 @@
+# Sends a message on Discord at once when something can't wait: vmalert looks at the
+# measurements with alert-rules.yaml, and Alertmanager sends what it finds. metrics.yaml
+# says where the chart comes from.
+# https://docs.victoriametrics.com/victoriametrics/vmalert/
+# https://prometheus.io/docs/alerting/latest/alertmanager/
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alerts
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: alerts
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: victoria-metrics-alert
+      version: 0.56.0
+      sourceRef:
+        kind: HelmRepository
+        name: victoriametrics
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    serviceAccount:
+      automountToken: false
+    server:
+      fullnameOverride: alerts
+      # From kustomization.yaml
+      configMap: alert-rules
+      datasource:
+        url: http://metrics.monitoring:8428
+      # Remembers there since when something is wrong, or a restart would start the ten
+      # minutes again
+      remoteWrite:
+        url: http://metrics.monitoring:8428
+      remoteRead:
+        url: http://metrics.monitoring:8428
+      extraArgs:
+        # Otherwise a change to the rules does nothing until it restarts
+        configCheckInterval: 1m
+      podSecurityContext: &pod
+        enabled: true
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext: &container
+        enabled: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 64Mi
+    alertmanager:
+      enabled: true
+      fullnameOverride: alertmanager
+      # It forgets what it sent when it restarts, and then sends what is still wrong again
+      emptyDir:
+        sizeLimit: 64Mi
+      # https://prometheus.io/docs/alerting/latest/configuration/
+      config:
+        route:
+          receiver: discord
+          group_by: [alertname]
+          # Waits for more of the same, such as the backups of several apps
+          group_wait: 30s
+          group_interval: 5m
+          # What is still wrong is sent again every day
+          repeat_interval: 24h
+          routes:
+            # Nowhere yet. It is for the sign of life:
+            # https://github.com/MagnusTEngh/yggdrasil/issues/37
+            - matchers: [alertname = "AlwaysFiring"]
+              receiver: sign-of-life
+            # Something that happened, so it is never solved. login/group-alerts.yaml
+            # sends it, and each change gets a message of its own.
+            - matchers: [alertname = "AccessGroupChanged"]
+              receiver: discord-once
+              group_by: [request]
+              group_wait: 5s
+        inhibit_rules:
+          # The login can't be reached either then
+          - source_matchers: [alertname = "SharedEntranceDown"]
+            target_matchers: [alertname = "LoginDown"]
+        receivers:
+          - name: sign-of-life
+          - name: discord
+            discord_configs:
+              - webhook_url_file: &address /discord/DISCORD_URL
+                title: &title '{{ if .Alerts.Firing }}Urgent{{ else }}Solved{{ end }}'
+                message: &message |-
+                  {{ range .Alerts.Firing }}- {{ .Annotations.summary }}
+                  {{ end }}{{ if and .Alerts.Firing .Alerts.Resolved }}
+                  Solved:
+                  {{ end }}{{ range .Alerts.Resolved }}- {{ .Annotations.summary }}
+                  {{ end }}
+          - name: discord-once
+            discord_configs:
+              - webhook_url_file: *address
+                title: *title
+                message: *message
+                send_resolved: false
+      extraVolumes:
+        - name: discord
+          secret:
+            # From the admin repo. The health check sends to the same address.
+            secretName: health-check
+            items:
+              - key: DISCORD_URL
+                path: DISCORD_URL
+            # The secret comes after this has started. Kubernetes adds it within a minute
+            # or so, also when it changes.
+            optional: true
+      extraVolumeMounts:
+        - name: discord
+          mountPath: /discord
+          readOnly: true
+      podSecurityContext: *pod
+      securityContext: *container
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 64Mi

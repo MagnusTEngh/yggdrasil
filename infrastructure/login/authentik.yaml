@@ -168,3 +168,24 @@ spec:
     - backendRefs:
         - name: authentik-server
           port: 80
+---
+# Lets it say that an access group changed: group-alerts.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sends-alerts
+  namespace: login
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: authentik
+      app.kubernetes.io/component: worker
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app: alertmanager
+      toPorts:
+        - ports:
+            - port: "9093"
+              protocol: TCP

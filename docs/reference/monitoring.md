@@ -1,12 +1,12 @@
 ---
-what: What is measured and logged about the machine and each app, how long it is kept, who can see it, the names to look it up by, and what the daily health check reports
+what: What is measured and logged about the machine and each app, how long it is kept, who can see it, the names to look it up by, and which events send a message at once and what the daily health check reports
 when: you own an app and want to know what is collected about it, look up a measurement or a log, or want to know what the platform admin is warned about
 ---
 
 # Measurements and Logs
 
 !!! warning "Only runs on the test cluster so far"
-    Urgent alerts and the shared dashboard aren't built yet.
+    The shared dashboard isn't built yet.
 
 Yggdrasil collects measurements and logs of every app, so that the platform admin can see what is wrong. You don't have to do anything for it, and you can't turn it off.
 
@@ -17,7 +17,7 @@ Yggdrasil collects measurements and logs of every app, so that the platform admi
 | Whether it is up, its restarts, CPU, memory and storage | 90 days |
 | Everything its containers write to their log | 14 days, or less if all logs together reach 8 GiB. Then the oldest day goes first, but never the last two days |
 
-The same is collected about the machine and the platform's own parts, and also whether Flux can update everything and when certificates expire. Nothing is backed up, so a rebuild starts empty.
+The same is collected about the machine and the platform's own parts, and also the health of its disks, whether the shared entrance and the login answer, whether Flux can update everything and when certificates expire. Nothing is backed up, so a rebuild starts empty.
 
 There are no statistics on who uses your app. But many apps write names, email addresses or internet addresses to their log, and nothing is removed from it. If your app lets you choose what it logs, leave out what you don't need.
 
@@ -31,6 +31,27 @@ There are no statistics on who uses your app. But many apps write names, email a
 | Debugging agents | No | Only if you [turn that on](../explanation/debugging-agents.md) |
 
 You get no message when your app is down. The platform admin tells you.
+
+## Urgent alerts
+
+These can't wait for the morning. The platform admin gets a message on Discord at once, day and night:
+
+| What it reports | When |
+| --- | --- |
+| The shared entrance is down | It hasn't answered for 10 minutes |
+| The login is down | It hasn't answered for 10 minutes, while the shared entrance does |
+| The disk is almost full | Over 85% of the part that the system, images and logs share is used, for 5 minutes. The [storage of apps](machine-file.md) is apart from it, and has fixed sizes |
+| A disk is failing | The disk says so itself |
+| A backup failed | Both tries failed, for an app or the login |
+| A backup is too old | The newest one is older than 26 hours, or there is still none 26 hours after backups were turned on |
+| The weekly check of a backup failed | Both tries failed |
+| An access group changed | Someone changed a group, or who is in it, in Authentik. The message doesn't name people. A change in Git sends nothing, because it was already approved |
+
+When it is over, another message says **Solved**, except for an access group. What is still wrong after a day is sent again.
+
+One more alert, `AlwaysFiring`, fires all the time and is sent nowhere yet. It will become a [sign of life](glossary.md) to a machine outside the cluster, which notices when the cluster or its alerts are broken.
+
+The rules are in [`alert-rules.yaml`](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/monitoring/alert-rules.yaml), and the one for access groups in [`group-alerts.yaml`](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/login/group-alerts.yaml).
 
 ## The daily health check
 
@@ -61,6 +82,7 @@ Only the platform admin can open these pages, on the admin entrance:
 | --- | --- |
 | Measurements | `https://metrics.admin.<domain>/vmui/` |
 | Logs | `https://logs.admin.<domain>/select/vmui/` |
+| Urgent alerts that are firing, and silencing one for a while | `https://alerts.admin.<domain>` |
 
 Measurements are looked up with [MetricsQL](https://docs.victoriametrics.com/victoriametrics/metricsql/). An app's folder name is its `namespace`:
 

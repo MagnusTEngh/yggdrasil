@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md), sends [urgent alerts](../reference/monitoring.md#urgent-alerts) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -37,7 +37,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | `certificates/` | Who issues the certificate for the entrances, and the encrypted DNS key for it |
 | `apps/` | Encrypted secrets, one folder per app instance |
 | `login/` | Encrypted secrets of Authentik and its backup |
-| `monitoring/` | The encrypted addresses that the [daily health check](../reference/monitoring.md#the-daily-health-check) sends to |
+| `monitoring/` | The encrypted addresses that the [daily health check](../reference/monitoring.md#the-daily-health-check) and [urgent alerts](../reference/monitoring.md#urgent-alerts) send to |
 | `nodes/` | Encrypted Talos secrets, and addresses. The cluster never reads this folder |
 
 ### Where does a file belong?
@@ -81,7 +81,7 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 | Entrance | Names | What opens there |
 | --- | --- | --- |
 | Shared entrance | `<app>.<domain>` | Every app, under the name of its folder, and [the login](#how-people-log-in) at `login.<domain>` |
-| Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page, and `metrics.admin.<domain>` and `logs.admin.<domain>` for [measurements and logs](../reference/monitoring.md) |
+| Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page, and `metrics.admin.<domain>`, `logs.admin.<domain>` and `alerts.admin.<domain>` for [measurements, logs and alerts](../reference/monitoring.md) |
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
 - **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `run-apps.yaml`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`.
@@ -107,7 +107,7 @@ The chart asks for a database with a `Cluster`, a kind that comes with the opera
 People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, and then see their homepage. `infrastructure/login/` installs it.
 
 - **Access groups:** `infrastructure/login/access-groups.yaml` lists them, now `admin`, `family` and `friends`. Only `admin` has special powers. To add one, add it to that file, and Authentik reads it a minute or two after Flux. Authentik also makes a group of its own, `authentik Admins`, for its first user.
-- **Members:** the platform admin puts people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others.
+- **Members:** the platform admin puts people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others. Each change sends an [urgent alert](../reference/monitoring.md#urgent-alerts).
 - **Homepage:** it shows only the apps that a person's groups may open. An app without a group is closed to everyone. It can take a minute before a change of someone's groups shows.
 - **Apps so far:** none. App files don't reach Authentik yet, so apps on the shared entrance still open without a login.
 - **Settings:** a few of Authentik's settings are only in its database, such as the one that closes an app without a group. The step `settings` in `authentik.yaml` sets them every time Authentik starts, so a change on its own page doesn't last.
@@ -152,6 +152,7 @@ The first two files name the platform parts that they leave alone, now `kube-sys
 | Login and homepage | Authentik | Knows who people are and which apps they may open |
 | Databases | CloudNativePG | Runs a Postgres for each app that needs one |
 | Measurements and logs | VictoriaMetrics, VictoriaLogs | Shows the platform admin what the machine and each app do |
+| Urgent alerts | vmalert, Alertmanager | Tells the platform admin on Discord what can't wait |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
 | Updates | Renovate | Opens a pull request for each new version |
 | Secrets | sops with age | Keeps secrets encrypted in the admin repo |
