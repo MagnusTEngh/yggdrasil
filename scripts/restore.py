@@ -510,7 +510,7 @@ def copy(app: Space, backup: str, apps: Path) -> None:
         new.fill(backup)
         say(f"Starting {new.name}...")
         new.start_app()
-        new.apply(*way_in(new, items))
+        new.apply(*visit_helper(new, items))
         new.kubectl("wait", "pod/open", "--for=condition=Ready", "--timeout=2m")
     say(
         "\nDone. To open the copy at http://localhost:8080, leave this running:\n"
@@ -519,7 +519,7 @@ def copy(app: Space, backup: str, apps: Path) -> None:
     )
 
 
-def way_in(new: Space, items: list[dict]) -> list[dict]:
+def visit_helper(new: Space, items: list[dict]) -> list[dict]:
     """Return what passes on visits to a temporary copy.
 
     kubectl can't open an app in the sandbox itself:

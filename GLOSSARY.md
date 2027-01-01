@@ -95,7 +95,7 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : The weekly proof that a backup works. Each app instance's newest backup is restored into a temporary space and its files and database are checked, without starting the app.
 
 **Sandbox**
-: An extra wall between an app and the machine it runs on. Every image runs in it unless it is a well-known image.
+: An extra wall between an app and the machine it runs on. Every app runs in it unless its app file gives a reason, such as a well-known image.
 
 **Second copy**
 : An extra copy of an app instance's backups in another backup store. It is off unless the app file asks for it.
@@ -125,4 +125,4 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 : A short-lived copy of Yggdrasil with fake values, used to try a change before it reaches the real one. It holds no real data or secrets.
 
 **Well-known image**
-: An image published by the makers of a widely used open source app. It runs outside the sandbox, whoever asked for the app.
+: An image published by the makers of a widely used open source app. It may run outside the sandbox, whoever asked for the app.

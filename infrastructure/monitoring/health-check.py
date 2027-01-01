@@ -86,6 +86,8 @@ NEEDED = {
     "apps": "kube_deployment_spec_replicas",
     "memory limits": "kube_pod_container_resource_limits",
     "the memory of apps": "container_memory_working_set_bytes",
+    "the memory of apps in the sandbox": "pod_memory_working_set_bytes",
+    "the containers of apps": "kube_pod_container_info",
     "the machine": "node_memory_MemAvailable_bytes",
     "Flux": "flux_resource_info",
     "certificates": "certmanager_certificate_expiration_timestamp_seconds",

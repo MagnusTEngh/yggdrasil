@@ -164,6 +164,7 @@ When Talos or Kubernetes moves to a new minor version, change its old version at
 | `admin-repo-server.log` | Whether Flux could log in to the fake admin repo |
 | `store.log`, `second-store.log`, `pings.log` | What the stand-ins for the backup stores and the monitoring were asked |
 | `outside-database.log` | What the Postgres outside the cluster wrote |
+| `port-forward.log` | Whether `kubectl` could open the temporary copy |
 | `public-repo-server.log` | What Flux fetched from the copy of this repo |
 | `discord.log` | What the login sent to the stand-in for Discord about access groups |
 | `outside.log` | What the health check sent to and asked of the stand-in for Discord, GitHub and the machine outside the cluster |

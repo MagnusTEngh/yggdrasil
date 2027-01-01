@@ -83,6 +83,9 @@ expect node-tests "test_storage_uses_its_own_partition" "storage on a partition 
 sed -i 's/current\[1\] + 1:/current[1] + 9:/' scripts/upgrade.py
 expect upgrade-tests "test_wrong_versions" "an upgrade that skips a version"
 
+sed -i 's/user.max_user_namespaces: .*/user.max_user_namespaces: "0"/' nodes/shared/all.yaml
+expect node-tests "test_sandbox" "a machine that can't run the sandbox"
+
 sed -i 's/audit-log-maxage: "90"/audit-log-maxage: "30"/' nodes/shared/control-plane.yaml
 expect node-tests "test_record_of_debugging_agents" "a record of debugging agents that is removed too early"
 
@@ -183,7 +186,7 @@ plant_app planted 's/none: .*/nightly: {file: note}\n  stayUp: Its files never c
 expect app-files "backup.stayUp isn't an option" "a misspelled option for the backup"
 
 plant_app planted '$a outsideSandbox: true'
-expect app-files "outsideSandbox needs a reason" "no reason to run outside the sandbox"
+expect app-files "outsideSandbox needs a reason" "a reason to run outside the sandbox that isn't one"
 
 plant_app planted 's/^port:.*/port: 80/'
 expect app-files "port must be a number from 1024" "a port only root can use"
@@ -315,6 +318,9 @@ expect renovate "cilium in tests/cluster/cluster.sh" "a version that Renovate ca
 
 sed -i 's/> on(namespace, deployment)/>= on(namespace, deployment)/' infrastructure/monitoring/health-check.py
 expect health-tests "test_a_stopped_game_server_is_not_down" "a stopped game server that counts as down"
+
+sed -i 's/(pod_memory_working_set_bytes)/(container_memory_working_set_bytes)/' infrastructure/monitoring/health-check.py
+expect health-tests "test_app_in_the_sandbox_with_high_memory_use" "an app in the sandbox whose memory nobody watches"
 
 # --- What the cluster refuses ---
 

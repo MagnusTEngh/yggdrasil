@@ -257,7 +257,7 @@ finish_step
 start_step "Check the apps from app files"
 wait_for_job flux-system databases "$commit"
 wait_for_job flux-system postgres-versions "$commit"
-for app in hello-world hello-again saves-files whole-internet keeps-records outside-database without-group; do
+for app in hello-world hello-again saves-files whole-internet keeps-records outside-database without-group outside-sandbox; do
   wait_for_app "$app"
 done
 
@@ -299,7 +299,9 @@ start_step "Check the sandbox"
 for app in hello-world whole-internet saves-files keeps-records; do
   in_sandbox "$app" || fail "$app runs outside the sandbox, without a reason in its app file"
 done
-! in_sandbox hello-again || fail "hello-again runs in the sandbox, but its app file gives a reason not to"
+for app in hello-again outside-sandbox; do
+  ! in_sandbox "$app" || fail "$app runs in the sandbox, but its app file gives a reason not to"
+done
 # The machine allows user namespaces for the sandbox, but an app outside it must not get one.
 # If the machine still forbade them, it would say "No space left on device".
 ! result=$(in_app hello-again 'unshare -U true' 2>&1) || fail "hello-again could make a user namespace"
@@ -379,21 +381,38 @@ reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
 kubectl -n saves-files rollout status deployment/app --timeout=2m
 finish_step
 
+# Keeps opening hello-again, which must answer all the time, until neighbour_answered
+ask_neighbour() {
+  : >"$work/answers"
+  while true; do
+    if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
+    sleep 1
+  done &
+  asking=$!
+  background+=("$asking")
+}
+neighbour_answered() {
+  kill "$asking"
+  ! grep -q no "$work/answers" || fail "hello-again stopped answering while $1"
+  grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+}
+
 start_step "Use up an app's memory and CPU"
+ask_neighbour
 # Keeps this many bytes in memory, of the 128Mi that saves-files may use
 use_memory() {
   in_app saves-files "x=\$(head -c $1 /dev/zero | tr '\\0' x); echo \${#x}"
 }
-starts() {
+restarts() {
   kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running \
     -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'
 }
-before=$(starts)
-[ "$(use_memory 10000000)" = 10000000 ] && [ "$(starts)" = "$before" ] ||
+before=$(restarts)
+[ "$(use_memory 10000000)" = 10000000 ] && [ "$(restarts)" = "$before" ] ||
   fail "saves-files can't use the memory it may have, so this step proves nothing"
 ! result=$(use_memory 400000000 2>&1) || fail "saves-files used more memory than it may: $result"
 deadline=$((SECONDS + 120))
-until [ "$(starts)" = "$((before + 1))" ]; do
+until [ "$(restarts)" = "$((before + 1))" ]; do
   [ "$SECONDS" -lt "$deadline" ] || fail "saves-files was not stopped for using too much memory: $result"
   sleep 2
 done
@@ -413,6 +432,7 @@ echo "saves-files used $used ms of CPU in 10 seconds"
 # It may use half a core, so about 5000. Without a limit, it would be 30000.
 [ "$used" -gt 3000 ] && [ "$used" -lt 10000 ] ||
   fail "saves-files should use about 5000 ms of CPU in 10 seconds, but used $used"
+neighbour_answered "saves-files used up its memory and CPU"
 finish_step
 
 # --- Backups ---
@@ -616,14 +636,7 @@ start_step "Restore an app with a database"
 records --header "'Content-Type: application/json'" --post-data "'{\"title\": \"broken\"}'"
 [ "$(state_of)" = "broken, broken" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
 [[ $(restore list keeps-records) == *"$good"* ]] || fail "the good backup of keeps-records isn't listed"
-# Another app must keep answering all the time
-: >"$work/answers"
-while true; do
-  if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
-  sleep 1
-done &
-asking=$!
-background+=("$asking")
+ask_neighbour
 restore start keeps-records --backup "$good"
 [ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records was not restored: $(state_of)"
 ! result=$(restore start keeps-records 2>&1) || fail "a second restore could delete the old data of the first"
@@ -656,9 +669,7 @@ kept=$(kubectl get pv -l yggdrasil/old-files-of=keeps-records -o name)
 restore finish keeps-records
 kubectl -n storage wait "lvmvolume/${kept#persistentvolume/}" --for=delete --timeout=1m
 [ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records lost what was restored: $(state_of)"
-kill "$asking"
-! grep -q no "$work/answers" || fail "hello-again stopped answering while keeps-records was restored"
-grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+neighbour_answered "keeps-records was restored"
 # The restore let the nightly backup run again
 pause_schedules keeps-records
 finish_step

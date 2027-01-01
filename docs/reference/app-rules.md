@@ -16,7 +16,7 @@ You add one [app file](app-file.md) and choose from its options. You don't write
 
 ## Images
 
-| Image | Runs in the sandbox | Patch and minor updates |
+| Image | Must run in the sandbox | Patch and minor updates |
 | --- | --- | --- |
 | Well-known: published by the makers of a widely used open source app | No | Merge by themselves after 7 days |
 | Anything else, such as one you built | Yes | Merge by themselves after 7 days |
@@ -35,7 +35,7 @@ The sandbox is [gVisor](https://gvisor.dev/docs/), an extra wall between an app 
 
 What is different in the sandbox:
 
-- The sandbox itself uses some of the app's memory. If an app is stopped for using too much, give it a little more.
+- The sandbox itself uses some of the app's memory, about 45 MB when the app does nothing. If an app is stopped for using too much, give it a little more.
 - Reading and writing many small files is slower.
 - Access, internet names, limits and backups work the same as outside it.
 
