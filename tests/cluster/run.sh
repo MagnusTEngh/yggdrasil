@@ -837,6 +837,15 @@ as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.re
 [ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
 finish_step
 
+# Authentik opens a little later than its pod says
+until_logged_in() {
+  local deadline=$((SECONDS + 60))
+  until log_in "$1" "$2"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$1 could not log in after Authentik started again"
+    sleep 3
+  done
+}
+
 # As after a restore, when the database has an old rule. The worker is off, because it would
 # put the rule back too, but only after Authentik has opened.
 start_step "Put back an old rule about who may open an app"
@@ -846,31 +855,15 @@ kubectl -n login wait pod -l app.kubernetes.io/component=worker --for=delete --t
 rule=$(as_authentik_admin GET '/api/v3/policies/expression/?name=Access%20to%20hello-world' |
   jq --exit-status --raw-output '.results[] | select(.name == "Access to hello-world").pk')
 as_authentik_admin PATCH "/api/v3/policies/expression/$rule/" '{"expression": "return True"}' >/dev/null
-deadline=$((SECONDS + 150))
-until sees_app kari hello-world; do
-  [ "$SECONDS" -lt "$deadline" ] || fail "the changed rule did not open hello-world, so this step proves nothing"
-  sleep 5
-done
+opens_app kari hello-world || fail "the changed rule did not open hello-world, so this step proves nothing"
 kubectl -n login rollout restart deployment/authentik-server
 kubectl -n login rollout status deployment/authentik-server --timeout=5m
-# It remembers for a minute who may see what
-deadline=$((SECONDS + 150))
-while ! apps=$(homepage kari) || grep -qx hello-world <<<"$apps"; do
-  [ "$SECONDS" -lt "$deadline" ] || fail "Authentik opened with an old rule, and kari sees: $apps"
-  sleep 5
-done
+until_logged_in kari fake-password-of-kari
+! result=$(opens_app kari hello-world) || fail "Authentik opened with an old rule"
+[[ $result == *"Authentik says no"* ]] || fail "kari can't open hello-world for another reason: $result"
 kubectl -n login scale deployment/authentik-worker --replicas 1
 flux resume helmrelease authentik
 finish_step
-
-# Authentik opens a little later than its pod says
-until_logged_in() {
-  local deadline=$((SECONDS + 60))
-  until log_in "$1" "$2"; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "$1 could not log in after the restore"
-    sleep 3
-  done
-}
 
 start_step "Back up and restore the login"
 pause_schedules login
