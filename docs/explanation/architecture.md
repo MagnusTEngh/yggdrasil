@@ -1,5 +1,5 @@
 ---
-what: How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in, what each folder in both repos is for, and what an app's Flux job can reach
+what: How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in and what decides who opens an app, what each folder in both repos is for, and what an app's Flux job can reach
 when: you need to know how the parts of the project fit together, or where a file belongs
 ---
 
@@ -65,8 +65,9 @@ A missing value stops the Flux job that needs it, with a message that names the 
 A new folder in `apps/` is found by itself. Nothing else has to be edited.
 
 1. `find-apps.yaml` finds each folder and makes a namespace with the folder's name. In it, it puts a copy of the chart in `infrastructure/apps/chart/` together with the app file. This is one of Flux's [ArtifactGenerators](https://fluxcd.io/flux/components/source/artifactgenerators/).
-2. `run-apps.yaml` gives each namespace its address, a service account for Flux, one for backups and one for restore checks, and a Flux job, here a `HelmRelease`, which installs that chart.
+2. `run-apps.yaml` gives each namespace a service account for Flux, one for backups and one for restore checks, and a Flux job, here a `HelmRelease`, which installs that chart.
 3. The chart checks the app file and turns it into Kubernetes files. For an app with [nightly backups](../reference/backups.md) it also makes a job, `templates/backup.yaml`, which runs in the app's space with an account that can only stop and start the app, `templates/restore-check.yaml`, whose account has no rights, and `templates/restore.yaml`, which only the [restore script](../reference/restore-script.md) starts. A mistake in the file stops only that app. The check on pull requests uses the same chart, so both give the same messages.
+4. `infrastructure/login/open-apps.yaml` gives the app its address, and tells Authentik [who may open it](#what-decides-who-opens-an-app).
 
 A folder without an app file, or with a name the platform uses, stops updates for every app. The check refuses both before they are merged.
 
@@ -84,8 +85,9 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 | Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page, and `metrics.admin.<domain>` and `logs.admin.<domain>` for [measurements and logs](../reference/monitoring.md) |
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
-- **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `run-apps.yaml`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`.
+- **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `infrastructure/login/open-apps/`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`. **Such an app has no login in front**, unless the platform admin adds one.
 - **Only apps and the login open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space and the login has too. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
+- **The shared entrance has the same address in the cluster every time**, `10.96.0.100`. An app with its own login finds `login.<domain>` there, because it has to ask Authentik at the same name as people do.
 - **Admin tools may have no login of their own.** None of them has one now, so whoever can reach the admin entrance can read them, everyone's logs included.
 
 Nothing leads to the entrances from outside the cluster yet. Tailscale will.
@@ -110,16 +112,32 @@ People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, 
 - **Joining:** someone [joins](../how-to/join-yggdrasil.md) with an invitation, which the platform admin makes on Authentik's own page. The page that it opens decides the access group, so each group has one, such as `join-family.yaml`. There is none for `admin`. The page refuses an invitation that isn't for this group, can be used more than once or was made more than 48 hours ago. The invitation is used up when the person is saved, not when the link is opened.
 - **Passkeys:** `passkeys.yaml` lets everyone log in with only a passkey. An admin can't log in without one, even with the right password. Someone in `admin` who has none can only get in with a link that is made in the cluster, which also covers the very first login.
 - **Messages:** when someone joins, or an access group or a person is changed or removed by hand, the platform admin gets a message on Discord. It never names a person. Authentik doesn't say what was changed about a person, so another name for someone sends one too. Changes from Git send none, and neither do Authentik's own commands in the cluster. `group-messages.yaml` decides this, and `discord.yaml` opens the way there.
-- **Removing:** a person who is deactivated or deleted can't log in, and is logged out of Authentik at once. An app that they had open can stay open until its own session ends, which for Mealie takes up to 48 hours. To cut someone off at once, the platform admin also ends their Tailscale access.
+- **Removing:** a person who is deactivated or deleted can't log in, and is logged out of Authentik at once. An app that has Authentik's login page in front usually closes for them at once too. Authentik passes on one change at a time, so this can take some minutes after it started or after an app file changed. If Authentik restarts in those minutes, the app can stay open for up to a day. An app with its own login can stay open until its own session ends, which for Mealie takes up to 48 hours. To cut someone off at once, the platform admin also ends their Tailscale access.
 - **Members:** the platform admin can also put people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others.
-- **Homepage:** it shows only the apps that a person's groups may open. An app without a group is closed to everyone. It can take a minute before a change of someone's groups shows.
-- **Apps so far:** none. App files don't reach Authentik yet, so apps on the shared entrance still open without a login.
+- **Homepage:** it shows only the apps that a person's groups may open. An app without a group is closed to everyone. It can take a minute before a change of someone's groups shows, and a few minutes for a change of an app's groups. That is only the list: who can open an app doesn't wait for it.
 - **Settings:** a few of Authentik's settings are only in its database, such as the one that closes an app without a group. The step `settings` in `authentik.yaml` sets them every time Authentik starts, and reads the files above, so a change on its own page doesn't last.
 - **Pictures:** uploading them is off, because Authentik has no storage outside its database. An app's icon can be a link.
 - **Database:** it has [a Postgres of its own](../adr/0002-one-postgres-per-app-instance.md) in the same space. If that stops, nobody can log in.
 - **Backup:** every night at 01:15 UTC, while it stays up, because Postgres copies a database [as it is at one moment](https://www.postgresql.org/docs/current/app-pgdump.html). It uses the same store, scripts and weekly check as [the backups of apps](../reference/backups.md), and the platform admin puts one back with the same [restore script](../reference/restore-script.md), as `login`.
-- **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database and Discord.
+- **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database, the apps that have it in front, and Discord.
 - **First login:** the user `akadmin` may change everything in Authentik. Its password comes from the admin repo, because otherwise the first visitor could choose one. It isn't enough to log in, so the platform admin first makes a passkey.
+
+### What decides who opens an app
+
+`infrastructure/login/open-apps.yaml` puts all app files together in one chart, `open-apps/`. For each app it makes the name on the shared entrance and what Authentik must know, as one [blueprint](https://docs.goauthentik.io/customize/blueprints/) for all apps:
+
+| `login` in the app file | Where the app's name leads | Who checks the access groups |
+| --- | --- | --- |
+| Left out | To Authentik. It shows its login page, and passes on to the app what comes from people who may open it. This is Authentik's [proxy provider](https://docs.goauthentik.io/add-secure-apps/providers/proxy/), in its built-in outpost. | Authentik, for every page |
+| `built-in` | To the app, which sends people to Authentik and gets back who they are, with [OpenID Connect](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/). | Authentik, when someone logs in |
+
+- **Closed unless opened:** an app gets no name before this chart knows it, and until Authentik has read the blueprint, nobody can log in to it. If Authentik stops, the apps behind it can't be opened.
+- **One rule per app:** it lets in the platform admin and the people in the app's access groups. Every change replaces the whole rule, so a group that is taken out loses its access. A rule that someone adds on Authentik's own page can only close the app further. Don't change the rules from this chart there, because the next change of an app file puts them back.
+- **An app that gets its own login** opens only once it runs with it. Until then, its name leads nowhere, because the old app would let everyone in.
+- **How fast:** Authentik reads a change a minute or two after Flux. Someone who leaves an access group keeps an app that they had open for up to a day, because Authentik checks the groups again only then or when they log in again.
+- **The password of a built-in login** is made in the cluster the first time, in the secret `login` in the app's space. The job that makes it can't read the app's other secrets.
+- **A removed app** is removed from Authentik too. The chart finds it because its space stays when its app file is gone.
+- **Network:** the app's label `yggdrasil/login` decides whether Authentik can connect to the app, or the app to Authentik.
 
 ## What an app's Flux job can reach
 
@@ -136,7 +154,7 @@ This depends on `multitenant: true` in `cluster/flux-instance.yaml`, which turns
 Three files in `infrastructure/apps/` keep them apart. The first two apply to every namespace except the platform's own. They also cover a new namespace, and one for an app without an app file:
 
 - **`refuse-unsafe.yaml`** makes Kubernetes refuse what breaks the [Rules for Apps](../reference/app-rules.md#what-is-refused). It is a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), so nothing extra runs. The check on pull requests reads the same file. When a rule is added, an app that breaks it keeps running until it is changed or Kubernetes has to start it again.
-- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and only the entrances can connect to it. It can't use the entrances itself, because they lead to other apps. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The nightly backups, weekly restore checks and restores have rules of their own in `backup-access.yaml`, because their stores can be in the home network. `refuse-unsafe.yaml` refuses Kubernetes' own network rules and open ports on the machine.
+- **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and only the entrances, and Authentik if it is in front of the app, can connect to it. It can't use the entrances itself, because they lead to other apps. The exception is the way to Authentik for an app with its own login. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The nightly backups, weekly restore checks and restores have rules of their own in `backup-access.yaml`, because their stores can be in the home network. `refuse-unsafe.yaml` refuses Kubernetes' own network rules and open ports on the machine.
 - **`keep-databases-apart.yaml`** does the same for databases, which `keep-apart.yaml` leaves out because each of them has to reach the cluster's controls. That and the operator is all it opens. The chart lets in what has the label `yggdrasil/uses-database: "true"` in the same space: the app, its backup and a restore. It also refuses an app that uses the service account of a database.
 
 Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBindings `flux-internet` and `flux-database` before the same space gets an app written by hand. Delete an old database there too, because the new app could read its password. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.

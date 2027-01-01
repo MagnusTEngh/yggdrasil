@@ -109,8 +109,8 @@ spec:
       automountServiceAccountToken: false
       # What must be there before Authentik opens. The first line fills the database, which
       # the server would otherwise do itself. Then come settings that are only in the
-      # database and have no file. The last line reads the files that do exist, in this
-      # order because they need each other. The worker reads a file again when it changes.
+      # database and have no file. Then it reads the files that do exist, in this order
+      # because they need each other. The worker reads a file again when it changes.
       initContainers:
         - name: settings
           image: "{{ .Values.global.image.repository }}:{{ .Values.global.image.tag }}"
@@ -137,11 +137,22 @@ spec:
                 default/flow-default-authenticator-webauthn-setup.yaml \
                 $ours/access-groups.yaml $ours/passkeys.yaml $ours/join.yaml $ours/join-*.yaml \
                 $ours/group-messages.yaml
+              # After a restore, the database has old rules about who may open an app
+              apps=/blueprints/mounted/open-apps/open-apps.yaml
+              if [ -e $apps ]; then
+                # On a new cluster, the worker may have to read other files first. A problem
+                # with the apps must not keep Authentik itself closed.
+                ak apply_blueprint $apps || echo "The worker tries the apps again."
+              fi
           env: *env
           envFrom: *secrets
           volumeMounts:
             - name: blueprints
               mountPath: /blueprints/mounted/cm-access-groups
+            - &open-apps-mount
+              name: open-apps
+              mountPath: /blueprints/mounted/open-apps
+              readOnly: true
           resources: &resources
             requests:
               cpu: 50m
@@ -159,10 +170,20 @@ spec:
         - name: blueprints
           configMap:
             name: access-groups
+        # What open-apps.yaml writes about the apps. People can log in without it.
+        - &open-apps
+          name: open-apps
+          secret:
+            secretName: open-apps
+            optional: true
       resources: *resources
       containerSecurityContext: *container
     worker:
       automountServiceAccountToken: false
+      volumes:
+        - *open-apps
+      volumeMounts:
+        - *open-apps-mount
       resources:
         requests:
           cpu: 50m

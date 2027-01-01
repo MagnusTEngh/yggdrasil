@@ -1,0 +1,14 @@
+# Has its own Authentik login. The access cases play its part in it
+owner: other-github-name
+image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+outsideSandbox: Well-known image from the makers of podinfo
+port: 9898
+memory: 64Mi
+sharedMemory: true
+cpu: 0.25
+access: [family]
+login: built-in
+backup:
+  none: It saves nothing
+settings:
+  PODINFO_UI_MESSAGE: Log in at $(LOGIN_URL)

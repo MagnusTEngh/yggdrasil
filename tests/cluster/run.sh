@@ -257,7 +257,7 @@ finish_step
 start_step "Check the apps from app files"
 wait_for_job flux-system databases "$commit"
 wait_for_job flux-system postgres-versions "$commit"
-for app in hello-world hello-again saves-files whole-internet keeps-records outside-database; do
+for app in hello-world hello-again saves-files whole-internet keeps-records outside-database without-group; do
   wait_for_app "$app"
 done
 
@@ -336,7 +336,11 @@ finish_step
 start_step "Fill the storage of one app"
 in_app saves-files 'echo keep me >/data/note'
 # Twice the size of its storage, so this ends even if there is no limit
-! result=$(in_app saves-files 'dd if=/dev/zero of=/data/filler bs=1M count=600' 2>&1) ||
+# Waits for the disk after each part, because the app's memory also holds what the disk
+# doesn't have yet, and the app is stopped if that is too much.
+! result=$(in_app saves-files 'for part in $(seq 0 11); do
+    dd if=/dev/zero of=/data/filler bs=1M count=50 seek=$((part * 50)) conv=notrunc,fsync || exit
+  done' 2>&1) ||
   fail "saves-files could save more than its storage has room for"
 [[ $result == *"No space left on device"* ]] || fail "saves-files could not save for another reason: $result"
 in_app hello-again 'echo saved >/data/note && sync /data/note && grep -q saved /data/note' ||
@@ -695,8 +699,17 @@ finish_step
 
 # --- The entrances ---
 
-start_step "Open the apps by name"
+start_step "Open the entrances"
 wait_for_job flux-system cert-manager "$commit"
+# Only for the first run after the shared entrance got an address that stays the same: Cilium
+# made it with another one on main, and would do that again. Remove this once main has it.
+if [ "$(kubectl -n entrances get service cilium-gateway-shared -o jsonpath='{.spec.clusterIP}')" != 10.96.0.100 ]; then
+  kubectl -n kube-system scale deployment/cilium-operator --replicas 0
+  kubectl -n kube-system wait pod -l name=cilium-operator --for=delete --timeout=2m
+  kubectl -n entrances delete service cilium-gateway-shared
+  flux reconcile kustomization entrances
+  kubectl -n kube-system scale deployment/cilium-operator --replicas 1
+fi
 wait_for_job flux-system entrances "$commit"
 # For the health check below. They need a few minutes to show.
 kubectl apply -f "$here/problems.yaml"
@@ -738,8 +751,6 @@ expect_page() {
     sleep 3
   done
 }
-expect_page hello-world shared /env APP_URL=https://hello-world.example.com
-expect_page hello-again shared /env APP_URL=https://hello-again.example.com
 expect_page sample shared / "Hello from sample.example.com"
 expect_page flux.admin admin / "<title>Flux"
 finish_step
@@ -769,6 +780,8 @@ background+=($!)
 wait_for_job flux-system login "$commit"
 wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
+# Gets its password for Authentik from there
+wait_for_app own-login
 expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 finish_step
 
@@ -777,12 +790,15 @@ admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-re
 source "$here/people.sh"
 
 start_step "Show people their apps"
-# access-cases.sh looks at what these people see
-add_to_homepage for-family family
-add_to_homepage for-friends friends
-add_to_homepage without-group
+# Authentik reads the list of apps after it has started
+deadline=$((SECONDS + 240))
+until opens_app akadmin without-group; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "the platform admin can't open without-group"
+  sleep 5
+done
 log_in kari fake-password-of-kari || fail "kari could not log in"
-[ "$(homepage kari)" = for-family ] || fail "the homepage of kari should show only for-family, but shows: $(homepage kari)"
+[ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
+homepage_of_kari=$(homepage kari)
 finish_step
 
 start_step "Let Git change the access groups"
@@ -812,10 +828,29 @@ finish_step
 until_logged_in() {
   local deadline=$((SECONDS + 60))
   until log_in "$1" "$2"; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "$1 could not log in after the restore"
+    [ "$SECONDS" -lt "$deadline" ] || fail "$1 could not log in after Authentik started again"
     sleep 3
   done
 }
+
+# As after a restore, when the database has an old rule. The worker is off, because it would
+# put the rule back too, but only after Authentik has opened.
+start_step "Put back an old rule about who may open an app"
+flux suspend helmrelease authentik
+kubectl -n login scale deployment/authentik-worker --replicas 0
+kubectl -n login wait pod -l app.kubernetes.io/component=worker --for=delete --timeout=2m
+rule=$(as_authentik_admin GET '/api/v3/policies/expression/?name=Access%20to%20hello-world' |
+  jq --exit-status --raw-output '.results[] | select(.name == "Access to hello-world").pk')
+as_authentik_admin PATCH "/api/v3/policies/expression/$rule/" '{"expression": "return True"}' >/dev/null
+opens_app kari hello-world || fail "the changed rule did not open hello-world, so this step proves nothing"
+kubectl -n login rollout restart deployment/authentik-server
+kubectl -n login rollout status deployment/authentik-server --timeout=5m
+until_logged_in kari fake-password-of-kari
+! result=$(opens_app kari hello-world) || fail "Authentik opened with an old rule"
+[[ $result == *"Authentik says no"* ]] || fail "kari can't open hello-world for another reason: $result"
+kubectl -n login scale deployment/authentik-worker --replicas 1
+flux resume helmrelease authentik
+finish_step
 
 start_step "Back up and restore the login"
 pause_schedules login
@@ -854,7 +889,7 @@ retry 60 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready
 until_logged_in akadmin "$admin_password"
 restore start login --backup "$good"
 until_logged_in kari fake-password-of-kari
-[ "$(homepage kari)" = for-family ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
+[ "$(homepage kari)" = "$homepage_of_kari" ] || fail "the homepage of kari is different after the restore: $(homepage kari)"
 restore finish login
 log_in akadmin "$admin_password" ||
   fail "akadmin could not log in after the restore"
@@ -970,6 +1005,77 @@ as_agent --namespace storage logs daemonset/openebs-lvm-lvm-localpv-node --all-c
   fail "a debugging agent can't read the logs of the storage driver"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
+finish_step
+
+start_step "Close the apps for someone who is removed"
+for person in eva liv; do
+  join "$person" family "$(invite family)" "fake-password-of-$person" || fail "$person could not join"
+  log_in "$person" "fake-password-of-$person" || fail "$person could not log in"
+  opens_app "$person" hello-again || fail "$person can't open hello-again"
+done
+as_authentik_admin DELETE "/api/v3/core/users/$(person_id eva)/"
+as_authentik_admin PATCH "/api/v3/core/users/$(person_id liv)/" '{"is_active": false}' >/dev/null
+# Authentik tells the part in front of the apps what changed, one thing at a time. After it
+# started, or after a change of the apps, it is busy with that for some minutes.
+deadline=$((SECONDS + 900))
+for person in eva liv; do
+  while result=$(opens_app "$person" hello-again); do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$person can still open hello-again after being removed"
+    sleep 5
+  done
+  [[ $result == *"Authentik asks to log in"* ]] || fail "$person can't open hello-again for another reason: $result"
+done
+finish_step
+
+start_step "Change who may open an app"
+export GIT_INDEX_FILE=$work/index GIT_DIR=$public_repo
+git read-tree "$commit"
+# Replaces an app file: change_app <name> <sed command>
+change_app() {
+  local file=tests/cluster/apps/$1/app.yaml
+  git update-index --cacheinfo "100644,$(git show "$commit:$file" | sed "$2" | git hash-object -w --stdin),$file"
+}
+change_app hello-again 's/^access: .*/access: [friends]/'
+change_app own-login '/^login:/d; /^settings:/,$d'
+change_app hello-world 's/^access: .*/&\nlogin: built-in/'
+git rm -r -q --cached tests/cluster/apps/without-group
+changed_commit=$(git "${as_test[@]}" commit-tree "$(git write-tree)" -p "$commit" -m "Change who may open an app")
+git update-ref refs/heads/being-tested "$changed_commit"
+unset GIT_INDEX_FILE GIT_DIR
+# The name of hello-world leads past Authentik afterwards, so the app must not open before
+# it has its own login. Looks all the time, because that could be short.
+while true; do
+  page=$(opens platform hello-world shared /env 2>&1) || true
+  [[ $page != *APP_URL=* ]] || [[ $page == *LOGIN_ID=hello-world* ]] || echo "opened to everyone: $page"
+  sleep 0.5
+done >"$work/hello-world-opened" &
+looking=$!
+background+=("$looking")
+switch_commit "$commit" "$changed_commit"
+deadline=$((SECONDS + 300))
+until opens platform hello-world shared /env | grep -F LOGIN_ID=hello-world; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "hello-world did not get its own login"
+  sleep 3
+done
+kill "$looking"
+[ ! -s "$work/hello-world-opened" ] || fail "hello-world had no login for a while: $(cat "$work/hello-world-opened")"
+until opens_app ola hello-again; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "ola can't open hello-again, which is now for friends"
+  sleep 5
+done
+until opens_app akadmin own-login; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "own-login did not get Authentik's page in front"
+  sleep 5
+done
+# Someone who had the app open keeps it for up to a day, unless they log in again
+log_in kari fake-password-of-kari || fail "kari could not log in"
+! result=$(opens_app kari hello-again) || fail "kari can still open hello-again, which is no longer for family"
+[[ $result == *"Authentik says no"* ]] || fail "kari can't open hello-again for another reason: $result"
+result=$(homepage akadmin)
+[[ $result == *hello-again* && $result != *without-group* ]] ||
+  fail "without-group should be gone from the homepage of akadmin, who sees: $result"
+! result=$(opens platform without-group shared 2>&1) || fail "without-group still opens after its folder was removed"
+[[ $result == *"error: 404"* ]] || fail "without-group doesn't open for another reason: $result"
 finish_step
 
 start_step "Check the agents' record"

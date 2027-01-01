@@ -3,6 +3,7 @@
 {{- fail (printf "the app file has problems:\n%s" .) }}
 {{- end }}
 {{- $name := .Release.Namespace }}
+{{- $builtIn := eq (toString $file.login) "built-in" }}
 {{- $user := $file.user | default 10001 | int64 }}
 apiVersion: apps/v1
 kind: Deployment
@@ -19,6 +20,8 @@ spec:
     metadata:
       labels:
         app: {{ $name | quote }}
+        # login.yaml, infrastructure/login/open-apps.yaml and the Service below know it by this
+        yggdrasil/login: {{ if $builtIn }}built-in{{ else }}in-front{{ end }}
         {{- if kindIs "map" $file.database }}
         # database.yaml lets it in
         yggdrasil/uses-database: "true"
@@ -26,6 +29,13 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- if and $builtIn (not .Values.copyOf) }}
+      # The app asks Authentik at the same name as people do. In the cluster, that name leads
+      # to the address of the shared entrance in infrastructure/entrances/entrances.yaml.
+      hostAliases:
+        - ip: 10.96.0.100
+          hostnames: [login.{{ .Values.domain }}]
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: {{ $user }}
@@ -72,6 +82,22 @@ spec:
                   # The operator makes it
                   name: database-app
                   key: password
+            {{- end }}
+            {{- if $builtIn }}
+            - name: LOGIN_URL
+              value: https://login.{{ .Values.domain }}/application/o/{{ $name }}/.well-known/openid-configuration
+            - name: LOGIN_ID
+              value: {{ $name | quote }}
+            - name: LOGIN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  # infrastructure/login/open-apps/ makes it
+                  name: login
+                  key: LOGIN_SECRET
+                  {{- if .Values.copyOf }}
+                  # A temporary copy has none, and nobody can log in to it with Authentik
+                  optional: true
+                  {{- end }}
             {{- end }}
             {{- range $file.secrets }}
             - name: {{ . | quote }}
@@ -141,3 +167,20 @@ spec:
     - name: http
       port: 80
       targetPort: http
+{{- if $builtIn }}
+---
+# The app's name leads here. While an app is changed to its own login, or if that fails, the
+# old app without a login still runs, and must not open.
+apiVersion: v1
+kind: Service
+metadata:
+  name: built-in-login
+spec:
+  selector:
+    app: {{ $name | quote }}
+    yggdrasil/login: built-in
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}

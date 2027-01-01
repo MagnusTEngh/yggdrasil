@@ -29,6 +29,8 @@ spec:
           to: "@artifact/chart/app.yaml"
         - from: "@yggdrasil/infrastructure/postgres-versions/versions.yaml"
           to: "@artifact/chart/postgres-versions.yaml"
+        - from: "@yggdrasil/infrastructure/login/access-groups.yaml"
+          to: "@artifact/chart/access-groups.yaml"
   managedNamespaces:
     # scripts/app-files.py refuses these names too. The admin tools have the names
     # under admin, so an app there would not open.

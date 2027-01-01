@@ -1,0 +1,153 @@
+# Ties every app file to Authentik: who may open the app, and its name on the shared
+# entrance. It is one chart for all apps, because Authentik must get the complete list
+# of apps with its login page in front.
+# https://fluxcd.io/flux/components/source/artifactgenerators/
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: open-apps
+  namespace: flux-system
+spec:
+  # From infrastructure/apps/find-apps.yaml
+  serviceAccountName: find-apps
+  sources:
+    - alias: yggdrasil
+      kind: GitRepository
+      name: yggdrasil
+  artifacts:
+    - name: open-apps
+      namespace: login
+      originRevision: "@yggdrasil"
+      copy:
+        - from: "@yggdrasil/infrastructure/login/open-apps/**"
+          to: "@artifact/chart/"
+        # Only the test cluster sets another folder
+        - from: "@yggdrasil/${apps_folder:=apps}/**"
+          to: "@artifact/chart/apps/"
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: open-apps
+  namespace: login
+spec:
+  serviceAccountName: open-apps
+  chartRef:
+    kind: ExternalArtifact
+    name: open-apps
+  interval: 10m
+  timeout: 3m
+  driftDetection:
+    mode: enabled
+  # It may not look at the secrets in an app's space, which waiting would need
+  install:
+    disableWait: true
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    disableWait: true
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    domain: ${domain}
+---
+# In the spaces of apps, it gets the role app-login from infrastructure/apps/
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: open-apps
+  namespace: login
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: open-apps
+  namespace: login
+rules:
+  # Helm also keeps its own records in secrets
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: open-apps
+  namespace: login
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: open-apps
+subjects:
+  - kind: ServiceAccount
+    name: open-apps
+    namespace: login
+---
+# To see which apps were removed, because their spaces stay
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: open-apps
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: open-apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: open-apps
+subjects:
+  - kind: ServiceAccount
+    name: open-apps
+    namespace: login
+---
+# Lets Authentik pass on to an app what comes from someone who may open it. The app lets
+# it in through infrastructure/apps/chart/templates/login.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: open-apps
+  namespace: login
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: server
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            yggdrasil/login: in-front
+          matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: Exists
+---
+# Lets an app with its own login ask Authentik who someone is
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: asked-by-apps
+  namespace: login
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: server
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            yggdrasil/login: built-in
+          matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: Exists
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP

@@ -1,0 +1,37 @@
+{{- $file := .Files.Get "app.yaml" | fromYaml }}
+{{- /* app.yaml reports the problems. A temporary copy is opened without the login. */}}
+{{- if and (not (include "problems" .)) (not .Values.copyOf) }}
+# infrastructure/login/open-apps.yaml has the other end of this
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: login
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ .Release.Namespace | quote }}
+  {{- if eq (toString $file.login) "built-in" }}
+  # Lets the app ask Authentik who someone is. The rest of the shared entrance stays
+  # closed, except for the login pages of other apps.
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: login
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP
+  {{- else }}
+  # Lets Authentik pass on what comes from someone who may open the app
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: login
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: {{ $file.port | quote }}
+              protocol: TCP
+  {{- end }}
+{{- end }}

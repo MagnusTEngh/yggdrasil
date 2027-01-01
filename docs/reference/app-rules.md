@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access), storage, databases and the nightly [backup](backups.md) with its weekly check. The sandbox isn't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access), [access groups](#who-can-open-an-app), storage, databases and the nightly [backup](backups.md) with its weekly check. The sandbox isn't built yet. [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -52,6 +52,12 @@ Each app states its own limits, database included. There is no fixed maximum: th
 
 An app with shared memory reserves less than its limit. It fits more easily, but it is among the first to be stopped if the machine runs out.
 
+## Who can open an app
+
+- Only people in the access groups in the app file, and the platform admin. [Choose Who Opens Your App](../how-to/choose-who-opens-your-app.md) shows how to write them.
+- Only the platform admin puts people in a group. An app owner can't.
+- An app without its own Authentik login gets Authentik's login page in front.
+
 ## Internet access
 
 An app reaches nothing on the internet unless the app file lists it by name, such as `api.example.com`. "The whole internet" is possible with a written reason. [App File](app-file.md#internet) shows how to write both.
@@ -60,7 +66,7 @@ An app doesn't use Tailscale's own names or logins, only its address on our doma
 
 These are always closed, and no option opens them:
 
-- other apps, also through the shared entrance
+- other apps, also through the shared entrance. An app with `login: built-in` can reach Authentik there, and so the login pages of other apps, but not the apps
 - the cluster's controls and the machine
 - the home network and Tailscale
 - DNS servers other than the cluster's own, on the usual ports 53 and 853
@@ -81,7 +87,7 @@ The checks on the pull request, and the cluster itself, refuse an app that break
 
 An app written by hand can only install a [short list of kinds](../explanation/architecture.md#what-an-apps-flux-job-can-reach), such as a Deployment, a Service and a volume. Only the cluster refuses other kinds.
 
-An app file is also refused, by both, without an app owner, a backup choice or access groups. For an app written by hand, the platform admin looks at those.
+An app file is also refused, by both, without an app owner, a backup choice or a list of access groups. For an app written by hand, the platform admin looks at those.
 
 The cluster leaves only the platform parts alone that need more than an app may have. They are listed by name in `infrastructure/apps/refuse-unsafe.yaml`.
 
