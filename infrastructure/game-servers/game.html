@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+{{- /* The start page of a game. Every time it loads, Sablier starts the game or gives it
+another hour. So it only loads again by itself while the game starts, or a page that is
+left open would keep the game running, or start it when another one stops.
+https://sablierapp.dev/features/themes/ */}}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .DisplayName }}</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1.1rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 20vh auto 0; padding: 0 1.5rem; }
+    h1 { font-size: 1.7rem; line-height: 1.2; }
+  </style>
+</head>
+<body>
+{{- range .InstanceStates }}
+{{- if eq .Status "ready" }}
+  <h1>{{ $.DisplayName }} is running</h1>
+  <p>You can join now. You don't need this page while you play.</p>
+  <p>The game stops by itself when nobody has played for {{ $.SessionDuration }}. To start it again, open this page again.</p>
+  <script>sessionStorage.clear();</script>
+{{- else if eq .Status "starting" }}
+  <h1>{{ $.DisplayName }} is starting</h1>
+  <p id="wait">This page tells you when you can join.</p>
+  <script>
+    // Gives up after half an hour, also if the computer slept meanwhile
+    const since = Number(sessionStorage.since ||= Date.now());
+    setTimeout(() => {
+      if (Date.now() - since < 30 * 60 * 1000) return location.reload();
+      sessionStorage.clear();
+      document.getElementById("wait").textContent =
+        "This takes longer than it should. Reload the page to try again, or tell the platform admin.";
+    }, {{ $.RefreshFrequency }} * 1000);
+  </script>
+{{- else if eq .Status "not-ready" }}
+  <h1>{{ $.DisplayName }} can't start now</h1>
+  <p>Another game is running, and there is only room for one at a time.</p>
+  <p>That one stops by itself when nobody has played it for {{ $.SessionDuration }}. Open this page again after that.</p>
+{{- else }}
+  <h1>{{ $.DisplayName }} didn't start</h1>
+  <p>Reload the page to try again. If that doesn't help, tell the platform admin.</p>
+{{- end }}
+{{- end }}
+</body>
+</html>

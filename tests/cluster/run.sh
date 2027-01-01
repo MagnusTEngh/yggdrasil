@@ -797,9 +797,13 @@ until opens_app akadmin without-group; do
   sleep 5
 done
 log_in kari fake-password-of-kari || fail "kari could not log in"
-[ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
+[ "$(homepage ola | sort | xargs)" = "hello-world other-game small-game" ] ||
+  fail "the homepage of ola should show only hello-world and the two games, but shows: $(homepage ola)"
 homepage_of_kari=$(homepage kari)
 finish_step
+
+# shellcheck source=tests/cluster/game-servers.sh
+source "$here/game-servers.sh"
 
 start_step "Let Git change the access groups"
 blueprint() {

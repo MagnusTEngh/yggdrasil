@@ -1,0 +1,131 @@
+# Starts a game server when someone opens its start page, and stops it when nobody has
+# played for an hour: https://sablierapp.dev/
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  # infrastructure/apps/keep-apart.yaml knows it by this name
+  name: sablier
+  namespace: game-servers
+---
+# It looks for game servers in every namespace, and can't be told to look only in some:
+# https://sablierapp.dev/providers/kubernetes/
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: find-game-servers
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, watch]
+  # It finds nothing at all if it may not look at these
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: find-game-servers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: find-game-servers
+subjects:
+  - kind: ServiceAccount
+    name: sablier
+    namespace: game-servers
+---
+# Gives nothing by itself. A RoleBinding in the space of a game lets Sablier start and
+# stop that game, and change nothing else about it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: start-game-server
+rules:
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [app]
+    verbs: [patch]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sablier
+  namespace: game-servers
+spec:
+  # Two at once would not know of each other's games
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sablier
+  template:
+    metadata:
+      labels:
+        app: sablier
+    spec:
+      serviceAccountName: sablier
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sablier
+          image: docker.io/sablierapp/sablier:1.22.2@sha256:407cb046b6b155bbc0f9b007ef36e5d77569e319478e8eb7561f607f29455f53
+          # https://sablierapp.dev/reference/cli/
+          args:
+            - start
+            - --provider.name=kubernetes
+            # It forgets everything when it restarts. Then it must leave a running game
+            # alone, and give it a full hour again.
+            - --provider.auto-stop-on-startup=false
+            - --provider.auto-warm-externally-started=true
+            - --provider.reject-unlabeled-requests=true
+            # Only the test cluster sets another time
+            - --sessions.default-duration=${game_idle_time:=1h}
+          ports:
+            - name: http
+              containerPort: 10000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            # It looks for running games every 30 seconds. Before the first time, it would
+            # start a second game beside one that runs.
+            initialDelaySeconds: 40
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+              ephemeral-storage: 100Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: themes
+              mountPath: /etc/sablier/themes
+      volumes:
+        - name: themes
+          configMap:
+            name: themes
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sablier
+  namespace: game-servers
+spec:
+  selector:
+    app: sablier
+  ports:
+    - name: http
+      port: 10000
+      targetPort: http

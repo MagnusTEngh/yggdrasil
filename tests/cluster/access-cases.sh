@@ -12,8 +12,8 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
-# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, and people.sh makes
-# the people they use.
+# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, starts_game is in
+# game-servers.sh, and people.sh makes the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -669,3 +669,32 @@ access_case "a name that isn't Discord's for the login" 'name resolution|not kno
 access_case "Discord for the part of the login that people reach" 'name resolution|not known|No address' \
   allowed login_connects worker discord.com 443 \
   refused login_connects server discord.com 443
+
+# --- Game servers ---
+
+access_case "starting a game server for someone in another access group" 'Authentik says no$' \
+  allowed starts_game ola small-game \
+  refused starts_game kari small-game
+
+# small-game runs now, and may ask to stay up
+access_case "what starts game servers for anything but a game and the start page" 'timed out' \
+  allowed connects small-game sablier.game-servers 10000 \
+  refused connects platform sablier.game-servers 10000
+
+# It believes what Authentik says about who opens it
+access_case "the start page past the login" 'timed out' \
+  allowed login_connects server start-page.game-servers 80 \
+  refused connects platform start-page.game-servers 80
+
+# Asks Kubernetes whether what starts game servers may do something
+sablier_may() {
+  kubectl auth can-i "$@" --as system:serviceaccount:game-servers:sablier
+}
+
+access_case "stopping an app for what starts game servers" '^no($| )' \
+  allowed sablier_may patch deployments/app --subresource scale --namespace small-game \
+  refused sablier_may patch deployments/app --subresource scale --namespace hello-world
+
+access_case "changing more than whether a game runs for what starts game servers" '^no($| )' \
+  allowed sablier_may patch deployments/app --subresource scale --namespace small-game \
+  refused sablier_may patch deployments/app --namespace small-game

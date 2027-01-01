@@ -12,7 +12,7 @@ An app file describes one web app. Save it as `apps/<name>/app.yaml`. The folder
 
 You write only what differs from the defaults, and the defaults are the safe choices. A misspelled or unknown option fails the checks. The [summary](summary.md) of your pull request lists the defaults your app gets.
 
-Game servers don't use this file yet. The platform admin sets them up.
+Game servers don't use this file yet. The platform admin [sets them up](../how-to/add-a-game-server.md).
 
 ## Smallest example
 

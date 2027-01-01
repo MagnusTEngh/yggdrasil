@@ -6,7 +6,8 @@ Usage: nix develop -c scripts/app-files.py
 The rules for what is in a file are in infrastructure/apps/chart, so that the
 cluster refuses the same things. This adds what only a check can see: the
 folder's name, lines that YAML would silently drop, and the fingerprint that is
-missing from an image. It also checks that the example in the docs is the app that runs on the test cluster.
+missing from an image. It also checks that the example in the docs is the app that runs on the test cluster,
+and the lists of games that have a start page.
 """
 
 import re
@@ -26,6 +27,11 @@ ACCESS_GROUPS = PLATFORM_PARTS / "login" / "access-groups.yaml"
 # The test cluster's apps follow the same rules
 TEST_APPS = REPO / "tests" / "cluster" / "apps"
 APP_FOLDERS = [REPO / "apps", TEST_APPS]
+# The games that have a start page, each beside the apps whose names they can't have
+START_PAGES = {
+    PLATFORM_PARTS / "game-servers" / "start-pages.yaml": REPO / "apps",
+    REPO / "tests" / "cluster" / "game-servers" / "start-pages.yaml": TEST_APPS,
+}
 DOCS_PAGE = REPO / "docs" / "reference" / "app-file.md"
 DOCS_EXAMPLE = TEST_APPS / "hello-world" / "app.yaml"
 
@@ -110,12 +116,39 @@ def check(folder: Path) -> list[str]:
     return problems
 
 
+def start_page_problems(path: Path, apps: Path) -> list[str]:
+    """What infrastructure/login/open-apps/ would leave out without a word."""
+    if problems := yaml_problems(path):
+        return problems
+    groups = {
+        entry["identifiers"]["name"]
+        for entry in yaml.safe_load(ACCESS_GROUPS.read_text())["entries"]
+        if entry["model"] == "authentik_core.group"
+    }
+    problems = []
+    for game, access in yaml.safe_load(path.read_text()).items():
+        problems += [f"{game}: {problem}" for problem in name_problems(game)]
+        if (apps / game).is_dir():
+            problems.append(f"{game}: An app has this name already. Choose another one.")
+        if not isinstance(access, list):
+            problems.append(f"{game}: Write its access groups as a list, such as [friends].")
+        elif unknown := [str(group) for group in access if group not in groups]:
+            problems.append(f"{game}: There is no access group named {', '.join(unknown)}.")
+    return problems
+
+
 def main() -> int:
     failed = False
     for folder in sorted(app for apps in APP_FOLDERS for app in apps.glob("*/")):
         if problems := check(folder):
             failed = True
             print(f"{folder.relative_to(REPO)}/app.yaml")
+            for problem in problems:
+                print(f"  - {problem}")
+    for path, apps in START_PAGES.items():
+        if problems := start_page_problems(path, apps):
+            failed = True
+            print(path.relative_to(REPO))
             for problem in problems:
                 print(f"  - {problem}")
     if f"```yaml\n{DOCS_EXAMPLE.read_text()}```" not in DOCS_PAGE.read_text():

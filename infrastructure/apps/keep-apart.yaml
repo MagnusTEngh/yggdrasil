@@ -20,10 +20,11 @@ spec:
       - key: k8s:io.kubernetes.pod.namespace
         operator: Exists
       # These have rules of their own: the nightly backups and weekly restore
-      # checks in backup-access.yaml, and databases in keep-databases-apart.yaml
+      # checks in backup-access.yaml, databases in keep-databases-apart.yaml, and what
+      # starts game servers in infrastructure/game-servers/network.yaml
       - key: k8s:io.cilium.k8s.policy.serviceaccount
         operator: NotIn
-        values: [backup, restore-check, database]
+        values: [backup, restore-check, database, sablier]
   # Only the entrances get in, which Cilium calls "ingress", and Authentik if it is in
   # front of the app, through chart/templates/login.yaml. Kubernetes itself always can, to
   # see whether an app is ready.
