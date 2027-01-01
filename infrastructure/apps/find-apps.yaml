@@ -35,7 +35,7 @@ spec:
     # scripts/app-files.py refuses these names too. The admin tools have the names
     # under admin, so an app there would not open.
     allowedNames:
-      - "!ns.matches('^(default$|admin$|cert-manager$|databases$|entrances$|login$|monitoring$|storage$|kube-|flux-|cilium-)')"
+      - "!ns.matches('^(default$|admin$|cert-manager$|databases$|entrances$|game-servers$|login$|monitoring$|storage$|kube-|flux-|cilium-)')"
     # A folder removed by mistake must not take the app's data with it
     prune: false
     metadata:

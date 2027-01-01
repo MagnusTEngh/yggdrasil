@@ -113,6 +113,8 @@ flate build all --path "$admin_repo/cluster" \
   --source-root "flux-system/flux-system=$admin_repo" \
   --source-root "flux-system/yggdrasil=$repo" \
   --source-root "sample/yggdrasil=$repo" \
+  --source-root "small-game/yggdrasil=$repo" \
+  --source-root "other-game/yggdrasil=$repo" \
   --strict-substitutions --skip-kinds= --kube-version "$kubernetes_version" \
   --no-progress >"$output/rendered.yaml" ||
   fail "could not render everything, see above."

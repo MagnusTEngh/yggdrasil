@@ -12,8 +12,8 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
-# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, and people.sh makes
-# the people they use.
+# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, starts_game is in
+# game-servers.sh, and people.sh makes the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -164,9 +164,9 @@ database_connects() {
   return "$status"
 }
 
-# Makes a pod in a space, with a label. It succeeds if the pod can reach the
-# database of keeps-records.
-pod_reaches_database() {
+# Makes a pod in a space, with a label. It succeeds if the pod can connect to an
+# address and a port.
+pod_connects() {
   local namespace=$1 name=$2 label=$3
   kubectl -n "$namespace" apply -f - <<YAML >/dev/null || return
 apiVersion: v1
@@ -194,7 +194,12 @@ spec:
           drop: [ALL]
 YAML
   kubectl -n "$namespace" wait "pod/$name" --for=condition=Ready --timeout=2m >/dev/null &&
-    kubectl -n "$namespace" exec "$name" -- nc -zv -w 5 database-rw.keeps-records 5432
+    kubectl -n "$namespace" exec "$name" -- nc -zv -w 5 "$4" "$5"
+}
+
+# The same for the database of keeps-records
+pod_reaches_database() {
+  pod_connects "$@" database-rw.keeps-records 5432
 }
 
 # Asks to start a Deployment with a service account, as the Flux job of an app
@@ -673,3 +678,40 @@ access_case "a name that isn't Discord's for the login" 'name resolution|not kno
 access_case "Discord for the part of the login that people reach" 'name resolution|not known|No address' \
   allowed login_connects worker discord.com 443 \
   refused login_connects server discord.com 443
+
+# --- Game servers ---
+
+access_case "starting a game server for someone in another access group" 'Authentik says no$' \
+  allowed starts_game ola small-game \
+  refused starts_game kari small-game
+
+access_case "starting a game server without logging in" 'Authentik asks to log in$' \
+  allowed starts_game ola small-game \
+  refused starts_game nobody small-game
+
+# small-game runs now, and may ask to stay up
+access_case "what starts game servers for anything but a game and the start page" 'timed out' \
+  allowed connects small-game sablier.game-servers 10000 \
+  refused connects platform sablier.game-servers 10000
+
+access_case "what starts game servers for the same label in another space" 'timed out' \
+  allowed pod_connects small-game like-a-game 'yggdrasil/asks-sablier: "true"' sablier.game-servers 10000 \
+  refused pod_connects sample like-a-game 'yggdrasil/asks-sablier: "true"' sablier.game-servers 10000
+
+# It believes what Authentik says about who opens it
+access_case "the start page past the login" 'timed out' \
+  allowed login_connects server start-page.game-servers 80 \
+  refused connects platform start-page.game-servers 80
+
+# Asks Kubernetes whether what starts game servers may do something
+sablier_may() {
+  kubectl auth can-i "$@" --as system:serviceaccount:game-servers:sablier
+}
+
+access_case "stopping an app for what starts game servers" '^no($| )' \
+  allowed sablier_may patch deployments/app --subresource scale --namespace small-game \
+  refused sablier_may patch deployments/app --subresource scale --namespace hello-world
+
+access_case "changing more than whether a game runs for what starts game servers" '^no($| )' \
+  allowed sablier_may patch deployments/app --subresource scale --namespace small-game \
+  refused sablier_may patch deployments/app --namespace small-game

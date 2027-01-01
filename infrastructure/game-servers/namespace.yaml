@@ -1,0 +1,9 @@
+# What starts and stops game servers. The games themselves have spaces of their own.
+# The rules for apps in infrastructure/apps/ hold here too, except that Sablier may reach
+# Kubernetes.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: game-servers
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

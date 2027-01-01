@@ -1,6 +1,6 @@
 # Ties every app file to Authentik: who may open the app, and its name on the shared
 # entrance. It is one chart for all apps, because Authentik must get the complete list
-# of apps with its login page in front.
+# of apps with its login page in front. So the start pages of game servers are in it too.
 # https://fluxcd.io/flux/components/source/artifactgenerators/
 apiVersion: source.extensions.fluxcd.io/v1beta1
 kind: ArtifactGenerator
@@ -24,6 +24,9 @@ spec:
         # Only the test cluster sets another folder
         - from: "@yggdrasil/${apps_folder:=apps}/**"
           to: "@artifact/chart/apps/"
+        # The same for the games that have a start page
+        - from: "@yggdrasil/${start_pages:=infrastructure/game-servers/start-pages.yaml}"
+          to: "@artifact/chart/start-pages.yaml"
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

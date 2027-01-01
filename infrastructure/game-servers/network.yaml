@@ -1,0 +1,67 @@
+# Lets a start page, and the script beside a game that says when someone plays, ask Sablier
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: ask-sablier
+spec:
+  endpointSelector:
+    matchLabels:
+      yggdrasil/asks-sablier: "true"
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: game-servers
+            app: sablier
+      toPorts:
+        - ports:
+            - port: "10000"
+              protocol: TCP
+---
+# Only the start page and games get in. An app that gives itself the label above doesn't.
+# Sablier reaches only Kubernetes. infrastructure/apps/keep-apart.yaml leaves it out, because
+# that closes the way to Kubernetes.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sablier
+  namespace: game-servers
+spec:
+  endpointSelector:
+    matchLabels:
+      app: sablier
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: game-servers
+            app: start-page
+        - matchLabels:
+            # Only the platform admin can label a space
+            k8s:io.cilium.k8s.namespace.labels.yggdrasil/game-server: "true"
+            yggdrasil/asks-sablier: "true"
+      toPorts:
+        - ports:
+            - port: "10000"
+              protocol: TCP
+  egress:
+    - toEntities: [kube-apiserver]
+---
+# Lets Authentik pass on what comes from someone who may start a game. The other end is
+# in infrastructure/login/open-apps.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: start-page
+  namespace: game-servers
+spec:
+  endpointSelector:
+    matchLabels:
+      app: start-page
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: login
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

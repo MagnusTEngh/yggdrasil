@@ -1,0 +1,79 @@
+# Stops the game as the nightly backup of an app does, with the same script, but copies
+# nothing. ../../run.sh starts it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  schedule: "0 0 * * *"
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: backup
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: start-app
+              image: &image ghcr.io/fluxcd/flux-cli:v2.10.2@sha256:93ea80c999baa0638323fda24a74780ec74ae28c2866f8a1c8dfb39d0466122f
+              command: [sh, /script/stop-app.sh, start]
+              workingDir: /backup
+              env: &settings
+                - name: APP
+                  value: ${game}
+                - name: HOME
+                  value: /backup/work
+              resources: &resources
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 500m
+                  memory: 128Mi
+                  ephemeral-storage: 100Mi
+              securityContext: &no-privileges
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts: &volumes
+                - name: work
+                  mountPath: /backup/work
+                - name: script
+                  mountPath: /script
+            - name: stop-app
+              image: *image
+              command: [sh, /script/stop-app.sh, keep-stopped]
+              restartPolicy: Always
+              startupProbe:
+                exec:
+                  command: [test, -e, /backup/work/stopped]
+                periodSeconds: 2
+                failureThreshold: 60
+              workingDir: /backup
+              env: *settings
+              resources: *resources
+              securityContext: *no-privileges
+              volumeMounts: *volumes
+          containers:
+            - name: copy
+              image: *image
+              # Long enough to see that the game is stopped
+              command: [sh, -c, sleep 5 && touch /backup/work/copied]
+              resources: *resources
+              securityContext: *no-privileges
+              volumeMounts: *volumes
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 10Mi
+            - name: script
+              configMap:
+                name: backup

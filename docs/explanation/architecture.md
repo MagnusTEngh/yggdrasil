@@ -1,5 +1,5 @@
 ---
-what: How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in and what decides who opens an app, what each folder in both repos is for, and what an app's Flux job can reach
+what: How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in and what decides who opens an app, how a game server starts and stops, what each folder in both repos is for, and what an app's Flux job can reach
 when: you need to know how the parts of the project fit together, or where a file belongs
 ---
 
@@ -23,7 +23,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | Folder | What belongs there |
 | --- | --- |
 | `apps/` (planned) | One folder per app instance, with only its [app file](../reference/app-file.md) |
-| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md), sends [urgent alerts](../reference/monitoring.md#urgent-alerts) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
+| `infrastructure/` | One folder per platform part, such as network, storage and login. So far `apps/`, which runs the app files, `cert-manager/`, which gets certificates, `debugging-agents/`, which says what [debugging agents](debugging-agents.md) may read, `databases/`, which runs [a Postgres for each app](../adr/0002-one-postgres-per-app-instance.md) that asks for one, `entrances/`, `game-servers/`, which [starts and stops game servers](#how-a-game-server-starts-and-stops), `login/`, where [people log in](#how-people-log-in), `monitoring/`, which collects [measurements and logs](../reference/monitoring.md), sends [urgent alerts](../reference/monitoring.md#urgent-alerts) and looks for problems every morning, `postgres-versions/`, which lists the Postgres versions to choose from, and `storage/`, which gives apps [volumes of a fixed size](../adr/0004-fixed-size-volumes-with-lvm.md) |
 | `nodes/` | One [machine file](../reference/machine-file.md) per machine, plus shared Talos settings |
 | `tests/` | The test cluster, with fake values |
 | `docs/` | Documentation for everyone |
@@ -56,7 +56,7 @@ The platform admin installs the Flux Operator, and makes two secrets by hand: th
 5. **`app-secrets`** decrypts each app's secrets into that app's space.
 6. Each app's own Flux job installs the app. An app that starts before its secrets or storage arrive waits for them.
 
-Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. Then **`login`** installs Authentik, and **`login-secrets`** decrypts its secrets. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either. **`monitoring-secrets`** then decrypts the addresses it sends to.
+Meanwhile, **`storage`** and **`databases`** install the folders with those names in `infrastructure/`, and **`postgres-versions`** follows `databases`. Then **`login`** installs Authentik, and **`login-secrets`** decrypts its secrets. The others don't wait for them, so a problem there doesn't stop their updates. **`monitoring`** installs `infrastructure/monitoring/` once steps 1 and 3 are done, and nothing waits for it either. **`monitoring-secrets`** then decrypts the addresses it sends to. **`game-servers`** installs `infrastructure/game-servers/` after `apps`, because the rules that `apps` installs must leave it alone first. Each game server has a job of its own after that.
 
 A missing value stops the Flux job that needs it, with a message that names the value. It is never left empty.
 
@@ -73,7 +73,7 @@ A folder without an app file, or with a name the platform uses, stops updates fo
 
 When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage and database are marked to stay as well, and are used again if the folder comes back.
 
-An app that isn't described by an app file, such as a game server, has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that yet.
+An app that isn't described by an app file, such as a [game server](../how-to/add-a-game-server.md), has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that yet.
 
 ## How an app gets its address
 
@@ -81,12 +81,12 @@ An app that isn't described by an app file, such as a game server, has its Kuber
 
 | Entrance | Names | What opens there |
 | --- | --- | --- |
-| Shared entrance | `<app>.<domain>` | Every app, under the name of its folder, and [the login](#how-people-log-in) at `login.<domain>` |
+| Shared entrance | `<app>.<domain>` | Every app, under the name of its folder, the [start page](#how-a-game-server-starts-and-stops) of each game server, and [the login](#how-people-log-in) at `login.<domain>` |
 | Admin entrance | `<tool>.admin.<domain>` | The platform admin's tools, so far `flux.admin.<domain>`, Flux's own web page, and `metrics.admin.<domain>`, `logs.admin.<domain>` and `alerts.admin.<domain>` for [measurements, logs and alerts](../reference/monitoring.md) |
 
 - **A new app needs no DNS or certificate work.** One DNS record will cover each entrance, and one wildcard certificate covers all names on both. cert-manager gets it from the issuer in the admin repo.
 - **An app can't take another app's name.** The platform makes the `HTTPRoute` that ties a name to an app, in `infrastructure/login/open-apps/`, and the app's own Flux job has no right to. For an app without an app file, it stands beside the app's space, as in `tests/cluster/sample/space/`. **Such an app has no login in front**, unless the platform admin adds one.
-- **Only apps and the login open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space and the login has too. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
+- **Only apps, start pages and the login open on the shared entrance.** It accepts only namespaces with the label `yggdrasil/entrance: shared`, which the platform gives to each app's space and the login has too. The admin entrance accepts only the namespaces listed in `entrances.yaml`, so add a new admin tool's namespace there.
 - **The shared entrance has the same address in the cluster every time**, `10.96.0.100`. An app with its own login finds `login.<domain>` there, because it has to ask Authentik at the same name as people do.
 - **Admin tools may have no login of their own.** None of them has one now, so whoever can reach the admin entrance can read them, everyone's logs included.
 
@@ -139,6 +139,24 @@ People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, 
 - **A removed app** is removed from Authentik too. The chart finds it because its space stays when its app file is gone.
 - **Network:** the app's label `yggdrasil/login` decides whether Authentik can connect to the app, or the app to Authentik.
 
+## How a game server starts and stops
+
+Players start a game on its start page, `<name>.<domain>`. It stops by itself when nobody has played for an hour. Only one game runs at a time. [Sablier](https://sablierapp.dev/) does this, in `infrastructure/game-servers/`. It starts a game by asking Kubernetes for one copy of it, and stops it by asking for none.
+
+- **Who may start it:** `start-pages.yaml` lists the access groups of each game. `infrastructure/login/open-apps.yaml` treats a start page like an app with Authentik in front, and Authentik checks the groups.
+- **The start page** is one small web server for all games. It takes the game's name from the address that Authentik checked, and passes on nothing else, so nobody can ask for another game or a longer time.
+- **Each time the page opens**, the game starts or gets another hour. It loads again by itself only while the game starts, so a page that is left open doesn't keep the game running.
+- **While someone plays**, a small script beside the game asks Sablier to wait. Sablier can't see players itself.
+- **One at a time:** each game names all the others. While one runs, the page of another says that it can't start and why.
+- **If Sablier restarts**, a game that runs keeps running and gets another hour. Sablier answers only once it has found out which games run. Until then, the start page asks people to try again in a minute. It doesn't see a game that was still starting.
+- **Flux and the backup** leave a stopped game stopped. Git doesn't say how many copies run, and the backup starts only what it stopped itself.
+- **During a backup** of a running game, its start page can start it again too early. Don't open it then. Another game can start meanwhile too, because this one is stopped.
+- **If two games run after all**, because of the backup or a restart of Sablier, Sablier stops both and then starts one again.
+- **What it can change:** it sees the names and settings of all apps, because it has no narrower way to find games. It can only start and stop, and only in a space that gives it the role `start-game-server`.
+- **Who can reach it:** only the start page, and pods with the label `yggdrasil/asks-sablier: "true"` in the space of a game. Any of those can ask for any game.
+
+[Add a Game Server](../how-to/add-a-game-server.md) says what a game's files need.
+
 ## What an app's Flux job can reach
 
 Each app has its own namespace, with its own Flux job and its own copy of what it installs. The job:
@@ -161,7 +179,7 @@ Only the Flux job of an app with an app file may make Cilium's rules, because th
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
 
-The first two files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `databases`, `storage`, `cert-manager`, `entrances` and `monitoring`. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
+The first two files name the platform parts that they leave alone, now `kube-system`, `flux-system`, `databases`, `storage`, `cert-manager`, `entrances` and `monitoring`. `keep-apart.yaml` also leaves out every pod with the service account `sablier`, which has to reach the cluster's controls. An app can't make a service account, so only `game-servers` has one with that name. Add a platform part only if it can't work otherwise, and everywhere the names are listed. No app may have that name, so `find-apps.yaml` and `scripts/app-files.py` must refuse it too.
 
 ## Technology Stack
 
@@ -173,6 +191,7 @@ The first two files name the platform parts that they leave alone, now `kube-sys
 | Storage | OpenEBS LVM | Gives each app volumes of a fixed size |
 | Login and homepage | Authentik | Knows who people are and which apps they may open |
 | Databases | CloudNativePG | Runs a Postgres for each app that needs one |
+| Game servers | Sablier | Starts a game from a web page, and stops it when nobody plays |
 | Measurements and logs | VictoriaMetrics, VictoriaLogs | Shows the platform admin what the machine and each app do |
 | Urgent alerts | vmalert, Alertmanager | Tells the platform admin on Discord what can't wait |
 | GitOps | Flux, installed by the Flux Operator | Makes the cluster match Git |
