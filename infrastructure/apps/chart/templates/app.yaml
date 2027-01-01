@@ -5,6 +5,8 @@
 {{- $name := .Release.Namespace }}
 {{- $builtIn := eq (toString $file.login) "built-in" }}
 {{- $user := $file.user | default 10001 | int64 }}
+{{- /* The sandbox keeps /tmp in the app's memory, unless something is mounted there */}}
+{{- $tmp := not (or $file.outsideSandbox (hasKey ($file.storage | default dict) "/tmp")) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -128,16 +130,27 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-          {{- with $file.storage }}
+          {{- if or $tmp $file.storage }}
           volumeMounts:
-            {{- range $folder, $_ := . }}
+            {{- if $tmp }}
+            - name: temporary--files
+              mountPath: /tmp
+            {{- end }}
+            {{- range $folder, $_ := $file.storage }}
             - name: {{ include "volume name" $folder | quote }}
               mountPath: {{ $folder | quote }}
             {{- end }}
           {{- end }}
-      {{- with $file.storage }}
+      {{- if or $tmp $file.storage }}
       volumes:
-        {{- range $folder, $_ := . }}
+        {{- if $tmp }}
+        # No folder in an app file can get a name with --
+        - name: temporary--files
+          emptyDir:
+            # Counts together with the other files outside the app's storage
+            sizeLimit: 1Gi
+        {{- end }}
+        {{- range $folder, $_ := $file.storage }}
         - name: {{ include "volume name" $folder | quote }}
           persistentVolumeClaim:
             claimName: {{ include "volume name" $folder | quote }}
