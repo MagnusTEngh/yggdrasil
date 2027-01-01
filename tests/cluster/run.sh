@@ -810,6 +810,8 @@ for person in eva liv; do
   done
   [[ $result == *"Authentik asks to log in"* ]] || fail "$person can't open hello-again for another reason: $result"
 done
+# Was still in family
+as_authentik_admin DELETE "/api/v3/core/users/$(person_id liv)/"
 finish_step
 
 start_step "Let Git change the access groups"
