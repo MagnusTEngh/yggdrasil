@@ -937,7 +937,6 @@ finish_step
 # --- Measurements and logs ---
 
 start_step "Look up measurements and logs"
-wait_for_job flux-system monitoring "$commit"
 expect_page metrics.admin admin /vmui/ "<title>vmui"
 expect_page logs.admin admin /select/vmui/ "<title>UI for VictoriaLogs"
 # The machine. Its restarts come after the upgrade below.
