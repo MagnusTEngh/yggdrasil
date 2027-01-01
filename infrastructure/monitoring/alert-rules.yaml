@@ -3,7 +3,7 @@
 # them, and docs/reference/monitoring.md explains them. A new or changed one also
 # needs a line in the admin repo's guide, which says what to do.
 #
-# AccessGroupChanged isn't here, because Authentik sends it: login/group-alerts.yaml
+# A changed access group isn't here, because Authentik sends that: login/group-messages.yaml
 #
 # How a rule works: https://docs.victoriametrics.com/victoriametrics/vmalert/#alerting-rules
 # How the queries work: https://docs.victoriametrics.com/victoriametrics/metricsql/

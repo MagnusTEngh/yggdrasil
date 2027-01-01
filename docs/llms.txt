@@ -11,6 +11,7 @@
 - [how-to/contributing.md](how-to/contributing.md): Contribution steps, included from the root CONTRIBUTING.md. Read when you are about to start a change or open a pull request.
 - [how-to/customize-appearance.md](how-to/customize-appearance.md): How to add custom styles, scripts and colours to the docs site. Read when you change how the docs site looks.
 - [how-to/development.md](how-to/development.md): The tools, the checks, the test cluster, and the lint and docs build commands. Read when you need to run, test or build something in this project, or a test cluster run failed.
+- [how-to/join-yggdrasil.md](how-to/join-yggdrasil.md): How to join with an invitation, log in, and what to do when a name doesn't open or you can't log in. Read when you got an invitation, use a new device, or an address of Yggdrasil doesn't open.
 - [how-to/recover-yggdrasil.md](how-to/recover-yggdrasil.md): How to rebuild Yggdrasil or get people's data out after a total loss. Read when the cluster or its disk is gone, or the platform admin is unavailable for a long time.
 - [how-to/remove-an-app.md](how-to/remove-an-app.md): How to remove an app instance, its files, database and backups, and why the data is deleted by hand. Read when an app instance is no longer wanted, or files, a database or a backup were left behind by a removed app.
 - [how-to/send-an-app-secret.md](how-to/send-an-app-secret.md): How an app owner gives the platform admin a secret that their app needs. Read when your app needs a password or key from an outside service.

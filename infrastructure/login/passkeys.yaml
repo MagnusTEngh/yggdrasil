@@ -1,0 +1,83 @@
+# Lets people log in with a passkey, and the admin only with one. Authentik reads this
+# file again when it changes.
+# https://docs.goauthentik.io/add-secure-apps/flows-stages/stages/authenticator_validate/
+version: 1
+metadata:
+  name: Passkeys
+entries:
+  # Making a passkey. A person can log in with nothing else, so it must know who they
+  # are, and ask for a finger or a code.
+  - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+    identifiers:
+      name: default-authenticator-webauthn-setup
+    attrs:
+      resident_key_requirement: required
+      user_verification: required
+
+  # Logging in with only a passkey
+  - model: authentik_flows.flow
+    id: log-in
+    identifiers:
+      slug: log-in-with-passkey
+    attrs:
+      name: Log in with a passkey
+      title: Log in with a passkey
+      designation: authentication
+      authentication: require_unauthenticated
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: passkey
+    identifiers:
+      name: passkey
+    attrs:
+      device_classes: [webauthn]
+      webauthn_user_verification: required
+      # Someone without a passkey doesn't get past it
+      not_configured_action: deny
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf log-in
+      stage: !KeyOf passkey
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf log-in
+      stage: !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
+      order: 100
+  - model: authentik_stages_identification.identificationstage
+    identifiers:
+      name: default-authentication-identification
+    attrs:
+      # Authentik refuses a change without this
+      user_fields: [email, username]
+      # The link on the login page
+      passwordless_flow: !KeyOf log-in
+
+  # After the password, an admin needs a passkey too
+  - model: authentik_flows.flowstagebinding
+    id: admin-passkey
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf passkey
+      order: 40
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies_expression.expressionpolicy
+    id: admin-without-passkey
+    identifiers:
+      name: admin-without-passkey
+    attrs:
+      expression: |
+        # The page before this one may have asked for the passkey already
+        used = context.get("auth_method_args", {}).get("mfa_devices", [])
+        return request.user.is_superuser and not any(
+            type(device).__name__ == "WebAuthnDevice" for device in used
+        )
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf admin-passkey
+      policy: !KeyOf admin-without-passkey
+      order: 0
+    attrs:
+      # If the policy itself breaks, everyone needs a passkey
+      failure_result: true

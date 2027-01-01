@@ -45,13 +45,13 @@ These can't wait for the morning. The platform admin gets a message on Discord a
 | A backup failed | Both tries failed, for an app or the login |
 | A backup is too old | The newest one is older than 26 hours, or there is still none 26 hours after backups were turned on |
 | A [restore check](backups.md#checks) failed | Both tries failed |
-| An access group changed | Someone changed a group, who is in it, or a person's roles in Authentik, or deleted a person there. The message doesn't name people. A change in Git sends nothing, because it was already approved |
+| An access group changed | Someone joined, or changed or removed an access group or a person by hand. Authentik sends this message itself, and [never names a person](../explanation/architecture.md#how-people-log-in) |
 
-When it is over, another message says **Solved**, except for an access group. What is still wrong after a day is sent again.
+When it is over, another message says **Solved**, and what is still wrong after a day is sent again. A changed access group gets one message.
 
 One more alert, `AlwaysFiring`, fires all the time and is sent nowhere yet. It will become a [sign of life](glossary.md) to a machine outside the cluster, which notices when the cluster or its alerts are broken.
 
-The rules are in [`alert-rules.yaml`](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/monitoring/alert-rules.yaml), and the one for access groups in [`group-alerts.yaml`](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/login/group-alerts.yaml).
+The rules are in [`alert-rules.yaml`](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/monitoring/alert-rules.yaml), and the one for access groups in [`group-messages.yaml`](https://github.com/MagnusTEngh/yggdrasil/blob/main/infrastructure/login/group-messages.yaml).
 
 ## The daily health check
 

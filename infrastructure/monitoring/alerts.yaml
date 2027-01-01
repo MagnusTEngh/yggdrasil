@@ -90,30 +90,18 @@ spec:
             # https://github.com/MagnusTEngh/yggdrasil/issues/37
             - matchers: [alertname = "AlwaysFiring"]
               receiver: sign-of-life
-            # Something that happened, so it is never solved. login/group-alerts.yaml
-            # sends it, and each change gets a message of its own.
-            - matchers: [alertname = "AccessGroupChanged"]
-              receiver: discord-once
-              group_by: [request]
-              group_wait: 5s
         receivers:
           - name: sign-of-life
           - name: discord
             discord_configs:
-              - webhook_url_file: &address /discord/DISCORD_URL
-                title: &title '{{ if .Alerts.Firing }}Urgent{{ else }}Solved{{ end }}'
-                message: &message |-
+              - webhook_url_file: /discord/DISCORD_URL
+                title: '{{ if .Alerts.Firing }}Urgent{{ else }}Solved{{ end }}'
+                message: |-
                   {{ range .Alerts.Firing }}- {{ .Annotations.summary }}
                   {{ end }}{{ if and .Alerts.Firing .Alerts.Resolved }}
                   Solved:
                   {{ end }}{{ range .Alerts.Resolved }}- {{ .Annotations.summary }}
                   {{ end }}
-          - name: discord-once
-            discord_configs:
-              - webhook_url_file: *address
-                title: *title
-                message: *message
-                send_resolved: false
       extraVolumes:
         - name: discord
           secret:

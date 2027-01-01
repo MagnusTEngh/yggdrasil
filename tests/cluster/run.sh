@@ -16,14 +16,15 @@ FLUX_OPERATOR_VERSION=0.65.0
 HOST=10.5.0.1
 ADMIN_REPO_PORT=2222
 PUBLIC_REPO_PORT=8080
-# Also in admin-repo/monitoring/health-check.yaml
+# Also in admin-repo/monitoring/health-check.yaml and admin-repo/login/
 MESSAGE_PORT=8002
 # These are also in admin-repo/apps/*/backup.yaml
 STORE_PORT=9000
 SECOND_STORE_PORT=8000
 PING_PORT=8001
-# On that machine too, for a database outside the cluster. An address on the internet,
-# because the home network is closed to apps. This one is reserved for examples.
+# On that machine too, for a database outside the cluster and messages from the login. An
+# address on the internet, because the home network is closed to apps. This one is
+# reserved for examples.
 OUTSIDE=203.0.113.1
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -794,33 +795,30 @@ check_not_killed() {
   [[ $stopped != *OOMKilled* ]] || fail "a part of $1 ran out of memory"
 }
 
+# Runs a command of Authentik's own, as the platform admin can
+in_authentik() {
+  kubectl -n login exec deployment/authentik-worker -c worker -- ak "$@"
+}
+
 start_step "Start the login"
+# Plays Discord, for the messages about access groups
+"$here/outside.py" "$OUTSIDE" "$MESSAGE_PORT" "$output/discord.log" &
+background+=($!)
 wait_for_job flux-system login "$commit"
 wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
+expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 finish_step
 
-start_step "Log in"
 admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-repo/login/secrets.yaml")
-expect_page login shared /if/flow/default-authentication-flow/ "<title>"
-! result=$(log_in akadmin wrong-password) || fail "akadmin could log in with a wrong password"
-[[ $result == *"Invalid password"* ]] || fail "akadmin could not log in for another reason: $result"
-log_in akadmin "$admin_password" ||
-  fail "akadmin could not log in with the password from the admin repo"
-for group in admin family friends; do
-  # Authentik reads the list of groups after it has started
-  deadline=$((SECONDS + 120))
-  until group_id "$group" >/dev/null 2>&1; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "the access group $group does not exist"
-    sleep 3
-  done
-done
+# shellcheck source=tests/cluster/people.sh
+source "$here/people.sh"
+
+start_step "Show people their apps"
 # access-cases.sh looks at what these people see
 add_to_homepage for-family family
 add_to_homepage for-friends friends
 add_to_homepage without-group
-kari=$(add_person kari fake-password-of-kari)
-as_authentik_admin POST "/api/v3/core/groups/$(group_id family)/add_user/" "{\"pk\": $kari}"
 log_in kari fake-password-of-kari || fail "kari could not log in"
 [ "$(homepage kari)" = for-family ] || fail "the homepage of kari should show only for-family, but shows: $(homepage kari)"
 finish_step
@@ -848,21 +846,10 @@ as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.re
 [ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
 finish_step
 
-start_step "Hear of a changed access group"
-wait_for_job flux-system monitoring "$commit"
-# From adding kari, and from the change above
-expect_message Urgent "The access group \`family\` changed"
-expect_message Urgent "The access group \`admin\` changed"
-# On kari's own page, and back again
-for groups in "$(group_id family)\", \"$(group_id friends)" "$(group_id family)"; do
-  as_authentik_admin PATCH "/api/v3/core/users/$kari/" "{\"groups\": [\"$groups\"]}" >/dev/null
-done
-expect_message Urgent "Someone's access groups or roles changed"
-finish_step
-
 # The rules, but with seconds instead of minutes, and a disk that is "almost full" a
 # little above what is used now. tests/alerts/ tests the real numbers.
 start_step "Shorten the alerts"
+wait_for_job flux-system monitoring "$commit"
 disk_full='100 * (1 - node_filesystem_avail_bytes{mountpoint="/var"} / node_filesystem_size_bytes{mountpoint="/var"})'
 expect_measured "$disk_full"
 disk_limit=$(($(measured "$disk_full") + 6))
@@ -905,7 +892,6 @@ finish_job login good Complete
 # What went wrong since the backup
 as_authentik_admin DELETE "/api/v3/core/users/$kari/"
 ! log_in kari fake-password-of-kari || fail "kari can still log in, so the restore proves nothing"
-expect_message Urgent "Someone was deleted, also from their access groups"
 # The restore replaces these pods, so this is the last chance to see it
 check_not_killed login
 [[ $(restore list login) == *login* ]] || fail "the restore script doesn't show the backup of the login"
@@ -1096,7 +1082,7 @@ start_step "Look at all urgent messages"
 expect_message Solved "The shared entrance has been down for 10 minutes. Nobody can open an app"
 # Everything that was caused on purpose. Nothing else may be sent.
 others=$(sed -n 's/^alert [^ ]* //p' "$output/outside.log" | jq -r . | sed -E 's/^(Urgent|Solved): //' |
-  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours|- The access group \`(family|admin)\` changed|- Someone's access groups or roles changed|- Someone was deleted, also from their access groups" || true)
+  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours" || true)
 [ -z "$others" ] || fail "nobody caused these urgent messages: $others"
 finish_step
 

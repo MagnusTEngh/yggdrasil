@@ -1,0 +1,152 @@
+# The steps of joining with an invitation, which the platform admin makes on Authentik's
+# own page. join-family.yaml and the others put them in order, one file for each access
+# group, because the page decides the group. There is none for admin on purpose.
+# https://docs.goauthentik.io/users-sources/user/invitations/
+version: 1
+metadata:
+  name: Steps of joining
+entries:
+  # --- Step 1: refuse a bad invitation before someone fills in anything ---
+
+  - model: authentik_stages_deny.denystage
+    identifiers:
+      name: join-refuse
+    attrs:
+      deny_message: This invitation doesn't work, or no longer. Ask the person who sent it for a new one.
+  - model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: join-bad-invitation
+    attrs:
+      expression: |
+        from datetime import timedelta
+        from uuid import UUID
+
+        from django.utils.timezone import now
+
+        from authentik.events.models import Event
+        from authentik.stages.invitation.models import Invitation
+
+        # What the link ends with
+        link = http_request.session.get("authentik/flows/get", {})
+        try:
+            invitation = Invitation.objects.filter(pk=UUID(link.get("itoken", ""))).first()
+        except ValueError:
+            return True
+        if not invitation:
+            return True
+        # An invitation doesn't know when it was made, but Authentik's log does
+        young = Event.objects.filter(
+            action="model_created",
+            context__model__pk=invitation.pk.hex,
+            created__gt=now() - timedelta(hours=48),
+        ).exists()
+        # Authentik itself allows an invitation for longer, or for every group
+        return not (
+            young
+            and invitation.single_use
+            and invitation.flow
+            and invitation.flow.pk.hex == context["flow_plan"].flow_pk
+        )
+
+  # --- Step 2: who they are, and how they want to log in ---
+
+  - model: authentik_stages_prompt.prompt
+    id: name
+    identifiers:
+      name: join-name
+    attrs:
+      field_key: name
+      label: Name
+      type: text
+      placeholder: What others call you
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: username
+    identifiers:
+      name: join-username
+    attrs:
+      field_key: username
+      label: Username
+      type: username
+      placeholder: For logging in
+      order: 1
+  - model: authentik_stages_prompt.prompt
+    id: email
+    identifiers:
+      name: join-email
+    attrs:
+      field_key: email
+      label: Email
+      type: email
+      placeholder: Some apps ask for it
+      order: 2
+  - model: authentik_stages_prompt.prompt
+    id: log-in-with
+    identifiers:
+      name: join-log-in-with
+    attrs:
+      field_key: log_in_with
+      label: How do you want to log in?
+      type: radio-button-group
+      placeholder_expression: true
+      placeholder: |
+        return [
+            {"value": "passkey", "label": "With a passkey: your finger, face or the code of your device"},
+            {"value": "password", "label": "With a password"},
+        ]
+      order: 3
+  - model: authentik_policies_expression.expressionpolicy
+    id: nobody-else
+    identifiers:
+      name: join-nobody-else
+    attrs:
+      expression: |
+        from django.db.models import Q
+
+        from authentik.core.models import User
+
+        # The login page accepts both, in capitals or not, and some apps know people by
+        # their email address
+        names = [context["prompt_data"]["username"], context["prompt_data"]["email"]]
+        for name in names:
+            if User.objects.filter(Q(username__iexact=name) | Q(email__iexact=name)).exists():
+                ak_message(f"{name} is already in use.")
+                return False
+        return True
+  - model: authentik_stages_prompt.promptstage
+    identifiers:
+      name: join-person
+    attrs:
+      fields: [!KeyOf name, !KeyOf username, !KeyOf email, !KeyOf log-in-with]
+      validation_policies: [!KeyOf nobody-else]
+
+  # --- Step 3: the password, if they chose one ---
+
+  - model: authentik_stages_prompt.promptstage
+    identifiers:
+      name: join-password
+    attrs:
+      fields:
+        - !Find [authentik_stages_prompt.prompt, [name, default-password-change-field-password]]
+        - !Find [authentik_stages_prompt.prompt, [name, default-password-change-field-password-repeat]]
+      validation_policies:
+        - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
+
+  - model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: join-chose-password
+    attrs:
+      expression: return context["prompt_data"]["log_in_with"] == "password"
+  - model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: join-chose-passkey
+    attrs:
+      expression: return context["prompt_data"]["log_in_with"] == "passkey"
+
+  # --- Step 4: only now is the invitation used up ---
+
+  - model: authentik_stages_invitation.invitationstage
+    identifiers:
+      name: join-use-invitation
+    attrs:
+      continue_flow_without_invitation: false
