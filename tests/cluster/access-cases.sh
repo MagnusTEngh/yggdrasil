@@ -643,7 +643,8 @@ access_case "the homepage for someone who isn't logged in" 'error: 403' \
   allowed sees_app kari hello-again \
   refused sees_app nobody hello-again
 
-access_case "Authentik's settings for someone who isn't an admin" 'error: 403' \
+# Not curl's error, because Authentik's answer can end up in the middle of it
+access_case "Authentik's settings for someone who isn't an admin" 'You do not have permission' \
   allowed ask_authentik akadmin GET /api/v3/admin/settings/ \
   refused ask_authentik kari GET /api/v3/admin/settings/
 
