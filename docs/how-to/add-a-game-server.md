@@ -10,13 +10,13 @@ A game server has no app file, so its Kubernetes files are written by hand. The 
 !!! warning "Only tried on the test cluster so far"
     There it is a small stand-in for a game, in `tests/cluster/game-servers/`. Copy from it.
 
-Choose one name for the game, such as `valheim`. Its space, its start page's address and its group all use it. No app may have the same name.
+Choose one name for the game, such as `valheim`. Its space, its start page's address and its group in Sablier all use it. No app may have the same name.
 
 ## Make its space
 
 Start from `tests/cluster/game-servers/space/space.yaml`. Besides what every app written by hand needs, the space has:
 
-- the label `yggdrasil/game-server: "true"`
+- the label `yggdrasil/game-server: "true"`, without which Sablier doesn't hear when someone plays
 - a RoleBinding that gives `start-game-server` to the service account `sablier` in `game-servers`
 - a network rule that lets players in on the game's port
 
@@ -37,6 +37,8 @@ Start from `tests/cluster/game-servers/game/game.yaml`.
 4. Give the game a readiness check that fails until players can join. The start page waits for it, and it must not look like a player.
 5. Add a second container that looks for players and asks Sablier to wait, at least every few minutes while someone plays. **It must stop asking when it is told to stop**, or it starts the game again in the middle of a backup.
 6. Give the pods the label `yggdrasil/asks-sablier: "true"`, so that they can connect to Sablier.
+7. Give each volume the annotation `kustomize.toolkit.fluxcd.io/prune: disabled`. **Without it, what the game saved is deleted together with its files.**
+8. Only the backup may use the service account `backup`, because it reaches more of the network than a game may.
 
 ## Open its start page
 
@@ -63,4 +65,5 @@ Merge it when nobody plays, because a new game starts once by itself and then st
 ## Remove a game server
 
 1. Take its line out of `start-pages.yaml`, and its name out of the other games' `sablierapp.dev/anti-affinity`.
-2. Delete its Kubernetes files. The space stays, with what the game saved. [Remove an App](remove-an-app.md#delete-the-files-and-database) deletes that.
+2. Check that its volumes have the annotation from step 7 above.
+3. Delete its Kubernetes files. The space stays, with its volumes. [Remove an App](remove-an-app.md#delete-the-files-and-database) deletes that.

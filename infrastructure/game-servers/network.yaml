@@ -17,7 +17,7 @@ spec:
             - port: "10000"
               protocol: TCP
 ---
-# Nothing else gets in, and Sablier reaches only Kubernetes. infrastructure/apps/keep-apart.yaml
+# Nothing else gets in, and no app that gives itself that label. Sablier reaches only Kubernetes. infrastructure/apps/keep-apart.yaml
 # leaves it out, because that closes the way to Kubernetes.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -31,10 +31,12 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: game-servers
+            app: start-page
+        - matchLabels:
+            # Only the platform admin can label a space
+            k8s:io.cilium.k8s.namespace.labels.yggdrasil/game-server: "true"
             yggdrasil/asks-sablier: "true"
-          matchExpressions:
-            - key: k8s:io.kubernetes.pod.namespace
-              operator: Exists
       toPorts:
         - ports:
             - port: "10000"

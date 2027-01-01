@@ -164,9 +164,9 @@ database_connects() {
   return "$status"
 }
 
-# Makes a pod in a space, with a label. It succeeds if the pod can reach the
-# database of keeps-records.
-pod_reaches_database() {
+# Makes a pod in a space, with a label. It succeeds if the pod can connect to an
+# address and a port.
+pod_connects() {
   local namespace=$1 name=$2 label=$3
   kubectl -n "$namespace" apply -f - <<YAML >/dev/null || return
 apiVersion: v1
@@ -194,7 +194,12 @@ spec:
           drop: [ALL]
 YAML
   kubectl -n "$namespace" wait "pod/$name" --for=condition=Ready --timeout=2m >/dev/null &&
-    kubectl -n "$namespace" exec "$name" -- nc -zv -w 5 database-rw.keeps-records 5432
+    kubectl -n "$namespace" exec "$name" -- nc -zv -w 5 "$4" "$5"
+}
+
+# The same for the database of keeps-records
+pod_reaches_database() {
+  pod_connects "$@" database-rw.keeps-records 5432
 }
 
 # Asks to start a Deployment with a service account, as the Flux job of an app
@@ -676,10 +681,18 @@ access_case "starting a game server for someone in another access group" 'Authen
   allowed starts_game ola small-game \
   refused starts_game kari small-game
 
+access_case "starting a game server without logging in" 'Authentik asks to log in$' \
+  allowed starts_game ola small-game \
+  refused starts_game nobody small-game
+
 # small-game runs now, and may ask to stay up
 access_case "what starts game servers for anything but a game and the start page" 'timed out' \
   allowed connects small-game sablier.game-servers 10000 \
   refused connects platform sablier.game-servers 10000
+
+access_case "what starts game servers for the same label in another space" 'timed out' \
+  allowed pod_connects small-game like-a-game 'yggdrasil/asks-sablier: "true"' sablier.game-servers 10000 \
+  refused pod_connects sample like-a-game 'yggdrasil/asks-sablier: "true"' sablier.game-servers 10000
 
 # It believes what Authentik says about who opens it
 access_case "the start page past the login" 'timed out' \

@@ -6,7 +6,8 @@ metadata:
   name: ${game}
   labels:
     pod-security.kubernetes.io/enforce: restricted
-    # Lets infrastructure/login/open-apps/ see that it was a game, once its start page is gone
+    # Lets the game ask Sablier to wait, and infrastructure/login/open-apps/ see that it was a
+    # game, once its start page is gone
     yggdrasil/game-server: "true"
   annotations:
     # What a game saves must stay

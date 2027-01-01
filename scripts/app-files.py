@@ -117,7 +117,7 @@ def check(folder: Path) -> list[str]:
 
 
 def start_page_problems(path: Path, apps: Path) -> list[str]:
-    """What infrastructure/login/open-apps/ would leave out without a word."""
+    """Mistakes that would leave a game without a start page, or with one that is closed to everyone."""
     if problems := yaml_problems(path):
         return problems
     groups = {
@@ -127,7 +127,7 @@ def start_page_problems(path: Path, apps: Path) -> list[str]:
     }
     problems = []
     for game, access in yaml.safe_load(path.read_text()).items():
-        problems += [f"{game}: {problem}" for problem in name_problems(game)]
+        problems += [f"{game}: {problem}".replace("The folder name", "The name") for problem in name_problems(game)]
         if (apps / game).is_dir():
             problems.append(f"{game}: An app has this name already. Choose another one.")
         if not isinstance(access, list):

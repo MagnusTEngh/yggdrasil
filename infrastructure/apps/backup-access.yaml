@@ -17,7 +17,8 @@ rules:
 # that is told about each success, and Kubernetes to stop and start the app. The first
 # two can be in the home network. The service account in run-apps.yaml decides what
 # counts as a backup, and login/backup.yaml has it too. An app can't use it, because
-# the chart gives apps another one, and an app written by hand has none with this name.
+# the chart gives apps another one. An app written by hand has this one only if the platform
+# admin makes it, as for a game server, and then only its backup may use it.
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
 metadata:

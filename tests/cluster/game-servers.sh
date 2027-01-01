@@ -44,6 +44,14 @@ wait_for_sablier() {
   kubectl -n game-servers rollout status deployment/sablier --timeout=3m
 }
 
+# Connects a player to small-game, from the platform's pod
+join_small_game() {
+  # shellcheck disable=SC2016 # The pod fills these in
+  run_in platform sh -c 'sleep 900 2>/dev/null | nc app.small-game 7777 >/dev/null 2>&1 & echo $! >/tmp/player'
+  retry 30 kubectl -n small-game exec deployment/app -c game -- \
+    grep -qsE ':1E61 [0-9A-F]+:[0-9A-F]+ 01 ' /proc/net/tcp /proc/net/tcp6
+}
+
 start_step "Start a game server"
 wait_for_job flux-system game-servers "$commit"
 for game in small-game other-game; do
@@ -66,13 +74,26 @@ done
 starts_game ola small-game || fail "ola could not start small-game"
 flux -n small-game reconcile kustomization game
 expect_copies small-game 1 "Flux stopped small-game, which just started"
+result=$(ask_authentik ola GET https://small-game.example.com/)
+[[ $result == *"small-game is running"* && $result != *reload* ]] ||
+  fail "the page of a running game must not load again by itself, or it keeps the game running: $result"
+finish_step
+
+start_step "Back up a game server"
+# The script beside the game must not start it again when it stops with a player
+join_small_game
+start_backup small-game running
+expect_stop small-game 2m
+sleep 3
+expect_copies small-game 0 "small-game started again during its backup"
+finish_job small-game running Complete
+kubectl -n small-game rollout status deployment/app --timeout=1m
+expect_copies small-game 1 "the backup did not start small-game again"
 finish_step
 
 start_step "Play on a game server"
 pod=$(kubectl -n small-game get pod -l app=small-game -o name)
-# shellcheck disable=SC2016 # The pod fills these in
-run_in platform sh -c 'sleep 900 2>/dev/null | nc app.small-game 7777 >/dev/null 2>&1 & echo $! >/tmp/player'
-retry 30 kubectl -n small-game exec deployment/app -c game -- grep -qsE ':1E61 [0-9A-F]+:[0-9A-F]+ 01 ' /proc/net/tcp /proc/net/tcp6
+join_small_game
 # It forgets here what runs, and must find out again
 kubectl -n game-servers rollout restart deployment/sablier
 wait_for_sablier
@@ -92,9 +113,6 @@ expect_copies other-game 0 "other-game started while small-game was running"
 finish_step
 
 start_step "Stop a game server"
-result=$(ask_authentik ola GET https://small-game.example.com/)
-[[ $result == *"small-game is running"* && $result != *reload* ]] ||
-  fail "the page of a running game must not load again by itself, or it keeps the game running: $result"
 # The nc of the player, which ends the pipe too
 run_in platform sh -c 'kill "$(cat /tmp/player)"'
 left=$SECONDS
