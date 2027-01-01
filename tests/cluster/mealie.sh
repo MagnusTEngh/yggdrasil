@@ -41,23 +41,34 @@ in_mealies_database() {
   kubectl -n mealie exec database-1 -c postgres -- psql "$@"
 }
 
-recipes() {
-  ask_mealie kari GET /recipes | jq --raw-output '.items[].name'
+# Fails if Mealie doesn't have exactly these recipes: expect_recipes <names, or ""> <what is wrong then>
+expect_recipes() {
+  local found
+  found=$(ask_mealie kari GET /recipes | jq --exit-status --raw-output '[.items[].name] | join(", ")') ||
+    fail "Mealie did not list its recipes: $found"
+  [ "$found" = "$1" ] || fail "$2: $found"
+}
+
+# Fails if Mealie doesn't know kari as it should: expect_kari <"" or ", an admin">
+expect_kari() {
+  local result
+  result=$(logs_in_at_mealie kari) || fail "kari could not log in to Mealie: $result"
+  [ "$result" = "Mealie knows kari$1" ] || fail "Mealie should know kari$1, but: $result"
 }
 
 start_step "Log in to Mealie"
 wait_for_app mealie
 [ "$(in_app mealie 'id -u')" = 10001 ] || fail "Mealie should run as user 10001, but runs as $(in_app mealie 'id -u')"
 # Mealie must trust the fake certificate. A real one needs none of this, so it isn't in the app file.
-in_app mealie 'cat >/app/data/fake-certificate.pem' <<<"$certificate"
+kubectl -n mealie exec -i deployment/app -- sh -c 'cat >/app/data/fake-certificate.pem' <<<"$certificate"
 kubectl -n mealie set env deployment/app OIDC_TLS_CACERTFILE=/app/data/fake-certificate.pem OIDC_VERIFY_X509_STRICT=false
 kubectl -n mealie rollout status deployment/app --timeout=3m
 result=$(try_first_admin mealie)
 [[ $result == "423 "* ]] || fail "the admin that Mealie starts with should be refused, but: $result"
 log_in kari fake-password-of-kari || fail "kari could not log in"
-[ "$(logs_in_at_mealie kari)" = "Mealie knows kari" ] || fail "kari could not log in to Mealie: $(logs_in_at_mealie kari)"
+expect_kari ""
 as_authentik_admin POST "/api/v3/core/groups/$(group_id admin)/add_user/" "{\"pk\": $kari}"
-[ "$(logs_in_at_mealie kari)" = "Mealie knows kari, an admin" ] || fail "kari should be an admin in Mealie: $(logs_in_at_mealie kari)"
+expect_kari ", an admin"
 finish_step
 
 start_step "Import a recipe"
@@ -81,7 +92,7 @@ finish_job mealie good Complete
 [[ $(kubectl -n mealie logs -l job-name=good --all-containers --tail=-1) == *"recipes has rows"* ]] ||
   fail "the check of Mealie did not look at its recipes"
 ask_mealie kari DELETE "/recipes/$slug" >/dev/null
-[ "$(recipes)" = "" ] || fail "the recipe is still there, so the restore proves nothing: $(recipes)"
+expect_recipes "" "the recipe is still there, so the restore proves nothing"
 start_backup mealie empty
 finish_job mealie empty Complete
 kubectl -n mealie rollout status deployment/app --timeout=3m
@@ -90,8 +101,8 @@ finish_job mealie empty-check Failed
 reason=$(kubectl -n mealie logs -l job-name=empty-check --all-containers --tail=-1)
 [[ $reason == *"the table recipes in the newest backup has no rows"* ]] || fail "the check of Mealie failed for another reason: $reason"
 restore start mealie --backup "$good"
-logs_in_at_mealie kari || fail "kari could not log in to Mealie after the restore"
-[ "$(recipes)" = "Fake Ash Tree Pancakes" ] || fail "Mealie has other recipes after the restore: $(recipes)"
+expect_kari ", an admin"
+expect_recipes "Fake Ash Tree Pancakes" "Mealie has other recipes after the restore"
 in_app mealie "test -s $picture" || fail "Mealie lost the picture of the recipe"
 restore finish mealie
 # The restore let the nightly backup run again
@@ -121,10 +132,10 @@ rights=$(in_mealies_database -Atc 'SELECT parname, paracl FROM pg_parameter_acl'
 [ "$rights" = "" ] || fail "the database user of Mealie still has the extra right: $rights"
 kubectl -n mealie rollout restart deployment/app
 kubectl -n mealie rollout status deployment/app --timeout=3m
-logs_in_at_mealie kari || fail "kari could not log in after Mealie's own restore"
-[ "$(recipes)" = "Fake Ash Tree Pancakes" ] || fail "Mealie has other recipes after its own restore: $(recipes)"
+expect_kari ", an admin"
+expect_recipes "Fake Ash Tree Pancakes" "Mealie has other recipes after its own restore"
 as_authentik_admin POST "/api/v3/core/groups/$(group_id admin)/remove_user/" "{\"pk\": $kari}"
-[ "$(logs_in_at_mealie kari)" = "Mealie knows kari" ] || fail "kari is still an admin in Mealie: $(logs_in_at_mealie kari)"
+expect_kari ""
 check_not_killed mealie
 echo "Mealie uses this much memory:"
 in_app mealie 'cat /sys/fs/cgroup/memory.current'

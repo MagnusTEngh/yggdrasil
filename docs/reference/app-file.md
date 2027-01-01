@@ -239,7 +239,9 @@ settings:
   OIDC_CLIENT_SECRET: $(LOGIN_SECRET)
   # People in this access group are admins in Mealie too
   OIDC_ADMIN_GROUP: admin
-  # Authentik doesn't check addresses, but lets nobody take one that is in use
+  # Nobody can change their username in Authentik, or take one that is in use. Mealie would
+  # go by email addresses, which Authentik doesn't verify.
+  OIDC_USER_CLAIM: preferred_username
   OIDC_REQUIRES_EMAIL_VERIFICATION: "false"
   # Only hides the password fields. The line below it refuses every password, also that
   # of the admin that Mealie starts with, which is the same everywhere.
@@ -247,4 +249,6 @@ settings:
   SECURITY_MAX_LOGIN_ATTEMPTS: "0"
 ```
 
-The weekly restore check fails until someone has added the first recipe.
+- **First recipe:** the weekly restore check fails until someone has added one.
+- **First login:** the platform admin logs in first, before anyone else can take their username in Mealie.
+- **Usernames:** people must not change their username in Mealie, because they can't log in again afterwards.
