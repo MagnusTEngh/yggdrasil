@@ -1,5 +1,5 @@
-# The pages where the platform admin looks up measurements and logs. They have no
-# login, so the admin entrance is what keeps others out.
+# The pages where the platform admin looks up measurements, logs and alerts. They have
+# no login, so the admin entrance is what keeps others out.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -31,3 +31,19 @@ spec:
     - backendRefs:
         - name: logs
           port: 9428
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: alerts
+  namespace: monitoring
+spec:
+  parentRefs:
+    - name: admin
+      namespace: entrances
+  hostnames:
+    - "alerts.admin.${domain}"
+  rules:
+    - backendRefs:
+        - name: alertmanager
+          port: 9093

@@ -57,7 +57,7 @@ It fails if:
 - the machine's own part of the disk has too little room. That is [a fifth of the disk](machine-file.md), apart from the apps' storage, and a fifth of it must stay free. So on a disk of 512 GB, an app with more than about 80 GB can't be checked. A database counts about three times, for its copy and the Postgres that loads it
 - it takes longer than two hours
 
-A failed check is tried once more. The platform admin will get a message about it once alerts are built, and can already [look it up](monitoring.md#look-something-up). To run a check now, see [Set Up an App's Backup](../how-to/set-up-an-app-backup.md#try-the-restore-check).
+A failed check is tried once more. The platform admin gets a [message](monitoring.md#urgent-alerts) if that fails too. To run a check now, see [Set Up an App's Backup](../how-to/set-up-an-app-backup.md#try-the-restore-check).
 
 The second copy isn't checked. Twice a year, the platform admin also restores one app fully, as a [temporary copy](restore-script.md#a-temporary-copy) beside the real one, and opens it.
 
