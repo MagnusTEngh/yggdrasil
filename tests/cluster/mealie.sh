@@ -102,7 +102,7 @@ finish_step
 # copy through Authentik
 start_step "Log in to a copy of Mealie"
 restore copy mealie --backup "$good" --apps "$here/apps"
-kubectl -n mealie-copy set env deployment/app SECURITY_MAX_LOGIN_ATTEMPTS=5
+kubectl -n mealie-copy set env deployment/app ALLOW_PASSWORD_LOGIN=true SECURITY_MAX_LOGIN_ATTEMPTS=5
 kubectl -n mealie-copy rollout status deployment/app --timeout=3m
 result=$(try_first_admin mealie-copy)
 [[ $result == *access_token* ]] || fail "the platform admin can't log in to a copy of Mealie: $result"
