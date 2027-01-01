@@ -75,7 +75,7 @@ CHECKS = [
     ),
 ]
 
-# Without these, a check above would find nothing and all would seem well
+# Without these, a check would find nothing and all would seem well
 NEEDED = {
     "apps": "kube_deployment_spec_replicas",
     "memory limits": "kube_pod_container_resource_limits",
@@ -83,6 +83,9 @@ NEEDED = {
     "the machine": "node_memory_MemAvailable_bytes",
     "Flux": "flux_resource_info",
     "certificates": "certmanager_certificate_expiration_timestamp_seconds",
+    # For alert-rules.yaml, which would be silent without them
+    "the shared entrance and the login": "probe_success",
+    "the health of disks": "smartctl_device_smart_status",
 }
 
 # Renovate names the branch after the package and its version

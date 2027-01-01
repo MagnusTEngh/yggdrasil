@@ -322,6 +322,11 @@ expect renovate "cilium in tests/cluster/cluster.sh" "a version that Renovate ca
 sed -i 's/> on(namespace, deployment)/>= on(namespace, deployment)/' infrastructure/monitoring/health-check.py
 expect health-tests "test_a_stopped_game_server_is_not_down" "a stopped game server that counts as down"
 
+# --- Urgent alerts ---
+
+sed -i 's/for: 10m/for: 1m/' infrastructure/monitoring/alert-rules.yaml
+expect alert-tests "alertname: LoginDown, time: 14m" "an alert that doesn't wait 10 minutes"
+
 # --- What the cluster refuses ---
 
 sed -i 's/hostNetwork.orValue(false)/hostNetwork.orValue(false) || true/' infrastructure/apps/refuse-unsafe.yaml

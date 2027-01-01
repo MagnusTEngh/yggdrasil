@@ -100,10 +100,17 @@ class Finds(unittest.TestCase):
         self.assert_finds("cilium", "tests/cluster/cluster.sh")
         self.assert_finds("kubernetes-sigs/gateway-api", "tests/cluster/cluster.sh")
         self.assert_finds("cert-manager", "infrastructure/cert-manager/cert-manager.yaml")
-        for name in ("victoria-metrics-single", "prometheus-node-exporter", "kube-state-metrics"):
+        for name in (
+            "victoria-metrics-single",
+            "prometheus-node-exporter",
+            "kube-state-metrics",
+            "prometheus-blackbox-exporter",
+            "prometheus-smartctl-exporter",
+        ):
             self.assert_finds(name, "infrastructure/monitoring/metrics.yaml")
         for name in ("victoria-logs-single", "victoria-logs-collector"):
             self.assert_finds(name, "infrastructure/monitoring/logs.yaml")
+        self.assert_finds("victoria-metrics-alert", "infrastructure/monitoring/alerts.yaml")
         self.assert_finds("docker.io/library/python", "infrastructure/monitoring/health-check.yaml")
         self.assert_finds("controlplaneio-fluxcd/flux-operator", "tests/cluster/run.sh")
         self.assert_finds("cloudnative-pg", "infrastructure/databases/cloudnative-pg.yaml")

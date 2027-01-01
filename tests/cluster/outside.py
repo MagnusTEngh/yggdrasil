@@ -4,7 +4,8 @@ sign of life, and GitHub's list of pull requests.
 
 Usage: outside.py <address> <port> <file for what it gets>
 
-It writes one line per request: its path, and the text of a message as JSON.
+It writes one line per request: its path, and the text of a message as JSON. Lines from
+Alertmanager, which can send at any time, start with "alert".
 """
 
 import json
@@ -41,7 +42,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.write_down(self.path, json.dumps(message["content"]))
+        if embeds := message.get("embeds"):
+            self.write_down("alert", self.path, json.dumps(f"{embeds[0]['title']}: {embeds[0]['description']}"))
+        else:
+            self.write_down(self.path, json.dumps(message["content"]))
         self.answer(b"")
 
     def write_down(self, *parts):

@@ -1,0 +1,92 @@
+# What the platform admin is told at once. Everything else waits for the daily health
+# check. alerts.yaml runs these and sends the messages, tests/alerts/alerts.yaml tests
+# them, and docs/reference/monitoring.md explains them. A new or changed one also
+# needs a line in the admin repo's guide, which says what to do.
+#
+# A changed access group isn't here, because Authentik sends that: login/group-messages.yaml
+#
+# How a rule works: https://docs.victoriametrics.com/victoriametrics/vmalert/#alerting-rules
+# How the queries work: https://docs.victoriametrics.com/victoriametrics/metricsql/
+groups:
+  - name: urgent
+    interval: 30s
+    rules:
+      # Not for people, but for the machine outside the cluster: when it stops arriving
+      # there, this cluster or its alerts are broken
+      - alert: AlwaysFiring
+        expr: vector(1)
+        annotations:
+          summary: The alerts work
+
+      # metrics.yaml says what these two look at. While the entrance is down the login
+      # can't be reached either, so then only the entrance counts.
+      - alert: SharedEntranceDown
+        expr: probe_success{probe="shared-entrance"} == 0
+        for: 10m
+        annotations:
+          summary: The shared entrance has been down for 10 minutes. Nobody can open an app
+      - alert: LoginDown
+        expr: probe_success{probe="login"} == 0 unless on() probe_success{probe="shared-entrance"} == 0
+        for: 10m
+        annotations:
+          summary: The login has been down for 10 minutes. Nobody can log in
+
+      # The part that the system, images and logs share. The storage of apps is apart from
+      # it, and has fixed sizes. At 85%, Kubernetes stops apps until there is room again,
+      # which can be too fast to measure. But it says for five minutes that it did:
+      # https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
+      - alert: DiskAlmostFull
+        expr: |
+          WITH (
+            full = 100 * (1 - min_over_time(node_filesystem_avail_bytes{mountpoint="/var"}[5m])
+                              / node_filesystem_size_bytes{mountpoint="/var"})
+          )
+          full > 85 or on(node) (
+            full and on(node) kube_node_status_condition{condition="DiskPressure", status="true"} == 1
+          )
+        annotations:
+          summary: 'The disk of `{{ $labels.node }}` is {{ $value | printf "%.0f" }}% full'
+
+      # What the disk says about itself. 1 is good.
+      - alert: DiskFailing
+        expr: smartctl_device_smart_status == 0
+        annotations:
+          summary: "The disk `{{ $labels.device }}` of `{{ $labels.node }}` is failing. Replace it soon"
+
+      # When the newest failed job started, unless a later one worked
+      - alert: BackupFailed
+        expr: |
+          WITH (
+            failed = max by (namespace) (
+              kube_job_status_start_time
+              * on(namespace, job_name) kube_job_owner{owner_kind="CronJob", owner_name="backup"}
+              and on(namespace, job_name) kube_job_failed{condition="true"} == 1
+            )
+          )
+          failed unless on(namespace)
+            max by (namespace) (kube_cronjob_status_last_successful_time{cronjob="backup"}) > on(namespace) failed
+        annotations:
+          summary: "The backup of `{{ $labels.namespace }}` failed"
+      - alert: RestoreCheckFailed
+        expr: |
+          WITH (
+            failed = max by (namespace) (
+              kube_job_status_start_time
+              * on(namespace, job_name) kube_job_owner{owner_kind="CronJob", owner_name="restore-check"}
+              and on(namespace, job_name) kube_job_failed{condition="true"} == 1
+            )
+          )
+          failed unless on(namespace)
+            max by (namespace) (kube_cronjob_status_last_successful_time{cronjob="restore-check"}) > on(namespace) failed
+        annotations:
+          summary: "The restore check of `{{ $labels.namespace }}` failed"
+
+      # One that never worked counts from when it was set up
+      - alert: BackupTooOld
+        expr: |
+          time() - (
+            max by (namespace) (kube_cronjob_status_last_successful_time{cronjob="backup"})
+            or max by (namespace) (kube_cronjob_created{cronjob="backup"})
+          ) > 26 * 3600
+        annotations:
+          summary: "The newest backup of `{{ $labels.namespace }}` is older than 26 hours"
