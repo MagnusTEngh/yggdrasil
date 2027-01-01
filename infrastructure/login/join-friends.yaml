@@ -1,0 +1,97 @@
+# The page where someone joins friends. The files for the other groups differ only in the
+# name of the group. What the steps do is in join.yaml.
+version: 1
+metadata:
+  name: Join friends
+entries:
+  # A new group and this file can arrive together, so read that one first
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs: {identifiers: {name: Access groups}, required: false}
+
+  - model: authentik_flows.flow
+    id: page
+    identifiers: {slug: join-friends}
+    attrs:
+      name: Join friends
+      title: Join
+      designation: enrollment
+      authentication: require_unauthenticated
+
+  - model: authentik_flows.flowstagebinding
+    id: refuse
+    identifiers:
+      target: !KeyOf page
+      stage: !Find [authentik_stages_deny.denystage, [name, join-refuse]]
+      order: 0
+    attrs: &decide-late {evaluate_on_plan: false, re_evaluate_policies: true}
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf refuse
+      policy: !Find [authentik_policies_expression.expressionpolicy, [name, join-bad-invitation]]
+      order: 0
+    attrs:
+      # If the policy itself breaks, nobody joins
+      failure_result: true
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf page
+      stage: !Find [authentik_stages_prompt.promptstage, [name, join-person]]
+      order: 10
+
+  - model: authentik_flows.flowstagebinding
+    id: password
+    identifiers:
+      target: !KeyOf page
+      stage: !Find [authentik_stages_prompt.promptstage, [name, join-password]]
+      order: 20
+    attrs: *decide-late
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf password
+      policy: !Find [authentik_policies_expression.expressionpolicy, [name, join-chose-password]]
+      order: 0
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf page
+      stage: !Find [authentik_stages_invitation.invitationstage, [name, join-use-invitation]]
+      order: 30
+
+  - model: authentik_stages_user_write.userwritestage
+    id: add
+    identifiers: {name: join-add-to-friends}
+    attrs:
+      user_creation_mode: always_create
+      # Others don't get to see the homepage
+      user_type: internal
+      create_users_group: !Find [authentik_core.group, [name, friends]]
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf page
+      stage: !KeyOf add
+      order: 40
+
+  # Authentik can only save a passkey for someone who exists
+  - model: authentik_flows.flowstagebinding
+    id: passkey
+    identifiers:
+      target: !KeyOf page
+      stage:
+        !Find [
+          authentik_stages_authenticator_webauthn.authenticatorwebauthnstage,
+          [name, default-authenticator-webauthn-setup],
+        ]
+      order: 50
+    attrs: *decide-late
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf passkey
+      policy: !Find [authentik_policies_expression.expressionpolicy, [name, join-chose-passkey]]
+      order: 0
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf page
+      stage: !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
+      order: 100

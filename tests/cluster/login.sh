@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Uses Authentik as people do, through the shared entrance. Only for `source`, by
-# run.sh, which has run_in and $certificate.
+# run.sh, which has run_in, $here, $certificate and $work.
 
 # Asks Authentik for something as a person, like the pages in a browser do:
 #   ask_authentik <person> <method> <path> [<JSON to send>]
@@ -28,15 +28,62 @@ ask_authentik() {
   ' sh "$certificate" "$1" "$2" "$3" "${4:-}"
 }
 
-# Logs a person in with the login page's own steps, and fails if that isn't accepted
+# Takes a person through the pages of a flow. Prints the page where they end up:
+#   follow_flow <person> <flow> <query of the link, or ""> <JSON to send>...
+follow_flow() {
+  local person=$1 path=/api/v3/flows/executor/$2/?query=$3 answer page
+  answer=$(ask_authentik "$person" GET "$path") || return
+  for page in "${@:4}"; do
+    # Nobody gets to fill in the next page after a refusal
+    jq --exit-status 'has("response_errors") or has("error_message") | not' <<<"$answer" >/dev/null || break
+    answer=$(ask_authentik "$person" POST "$path" "$page") || return
+  done
+  echo "$answer"
+}
+
+# Says what a page is or why it refuses someone, and succeeds if the person got through
+got_through() {
+  jq --raw-output '.error_message // (.response_errors // {} | [.[][].string] | first) // .component' <<<"$1"
+  jq --exit-status '.component == "xak-flow-redirect"' <<<"$1" >/dev/null
+}
+
+# Answers a page that asks to make a passkey or to use it, and prints the next page:
+#   answer_with_passkey <person> <flow> create|use <the page>
+answer_with_passkey() {
+  local asked field answer
+  if [ "$3" = create ]; then
+    asked=.registration field=response
+  else
+    asked='.device_challenges[] | select(.device_class == "webauthn").challenge' field=webauthn
+  fi
+  answer=$(jq --exit-status "$asked" <<<"$4" |
+    "$here/passkey.py" "$3" "$work/passkey-of-$1" https://login.example.com) || return
+  ask_authentik "$1" POST "/api/v3/flows/executor/$2/" "{\"$field\": $answer}"
+}
+
+forget_cookies() {
+  run_in platform rm -f "/tmp/cookies-$1"
+}
+
+# Logs a person in with the login page's own steps, and fails if that isn't accepted.
+# Uses their passkey too if the page asks for it and they have one.
 log_in() {
-  local person=$1 password=$2 steps=/api/v3/flows/executor/default-authentication-flow/ answer
-  run_in platform rm -f "/tmp/cookies-$person"
-  ask_authentik "$person" GET "$steps" >/dev/null &&
-    ask_authentik "$person" POST "$steps" "{\"uid_field\": \"$person\"}" >/dev/null &&
-    answer=$(ask_authentik "$person" POST "$steps" "{\"password\": \"$password\"}") || return
-  jq --raw-output '.response_errors.password[0].string // .component' <<<"$answer"
-  jq --exit-status '.component == "xak-flow-redirect"' <<<"$answer" >/dev/null
+  local person=$1 password=$2 flow=default-authentication-flow page
+  forget_cookies "$person"
+  page=$(follow_flow "$person" "$flow" "" "{\"uid_field\": \"$person\"}" "{\"password\": \"$password\"}") || return
+  if [ -e "$work/passkey-of-$person" ] && [[ $page == *'"ak-stage-authenticator-validate"'* ]]; then
+    page=$(answer_with_passkey "$person" "$flow" use "$page") || return
+  fi
+  got_through "$page"
+}
+
+# Logs a person in with only their passkey, through the link on the login page
+log_in_with_passkey() {
+  local person=$1 flow=log-in-with-passkey page
+  forget_cookies "$person"
+  page=$(follow_flow "$person" "$flow" "") &&
+    page=$(answer_with_passkey "$person" "$flow" use "$page") || return
+  got_through "$page"
 }
 
 # Asks as the platform admin
@@ -57,12 +104,37 @@ add_to_homepage() {
     "{\"target\": \"$id\", \"group\": \"$(group_id "$group")\", \"order\": 0}" >/dev/null
 }
 
-# Makes a person who can log in, and prints their number
-add_person() {
-  local person=$1 password=$2 id
-  id=$(as_authentik_admin POST /api/v3/core/users/ "{\"username\": \"$person\", \"name\": \"$person\"}" | jq .pk)
-  as_authentik_admin POST "/api/v3/core/users/$id/set_password/" "{\"password\": \"$password\"}" >/dev/null
-  echo "$id"
+# Makes an invitation to an access group, and prints what its link ends with. The last
+# argument is when it expires, as for the command "date". With $single_use=false, it works
+# more than once.
+invite() {
+  local group=$1 expires=${2:-+48 hours} flow
+  flow=$(as_authentik_admin GET "/api/v3/flows/instances/join-$group/" | jq .pk) || return
+  as_authentik_admin POST /api/v3/stages/invitation/invitations/ "{\"name\": \"$group\", \"flow\": $flow,
+    \"single_use\": ${single_use:-true}, \"expires\": \"$(date --utc --date "$expires" +%FT%TZ)\"}" |
+    jq --raw-output '"itoken%3D\(.pk)"'
+}
+
+# Joins with an invitation, and fails if it isn't accepted. Without a password, the person
+# chooses a passkey. Their email address is <person>@example.com, or $email.
+join() {
+  local person=$1 group=$2 invitation=$3 password=${4:-} choice=passkey pages=() page
+  [ -z "$password" ] || {
+    choice=password
+    pages=("{\"password\": \"$password\", \"password_repeat\": \"$password\"}")
+  }
+  forget_cookies "$person"
+  page=$(follow_flow "$person" "join-$group" "$invitation" \
+    "{\"name\": \"$person\", \"username\": \"$person\", \"email\": \"${email:-$person@example.com}\", \"log_in_with\": \"$choice\"}" \
+    "${pages[@]}") || return
+  if [ "$choice" = passkey ] && [[ $page == *'"ak-stage-authenticator-webauthn"'* ]]; then
+    page=$(answer_with_passkey "$person" "join-$group" create "$page") || return
+  fi
+  got_through "$page"
+}
+
+person_id() {
+  as_authentik_admin GET "/api/v3/core/users/?username=$1" | jq --exit-status '.results[0].pk'
 }
 
 # The names of the apps on a person's homepage

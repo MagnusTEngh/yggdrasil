@@ -1,0 +1,18 @@
+# Opens the stand-in for Discord to Authentik. The real admin repo doesn't need this,
+# because infrastructure/login/discord.yaml opens the real one.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: stand-in-for-discord
+  namespace: login
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: authentik
+      app.kubernetes.io/component: worker
+  egress:
+    - toCIDR: [203.0.113.1/32]
+      toPorts:
+        - ports:
+            - port: "8002"
+              protocol: TCP

@@ -79,14 +79,21 @@ spec:
         # groups change. In seconds.
         - name: AUTHENTIK_CACHE__TIMEOUT_APPLICATION_POLICIES
           value: "60"
-        # It can't reach the internet, and has no rights in Kubernetes
+        # Where group-messages.yaml sends to. It is in the Secret below too, but only a
+        # name in this list keeps Authentik from starting without it.
+        - name: DISCORD_URL
+          valueFrom:
+            secretKeyRef:
+              name: secrets
+              key: DISCORD_URL
+        # It can't reach the rest of the internet, and has no rights in Kubernetes
         - name: AUTHENTIK_DISABLE_UPDATE_CHECK
           value: "true"
         - name: AUTHENTIK_DISABLE_STARTUP_ANALYTICS
           value: "true"
         - name: AUTHENTIK_OUTPOSTS__DISCOVER
           value: "false"
-      # AUTHENTIK_SECRET_KEY and AUTHENTIK_BOOTSTRAP_PASSWORD, from the admin repo.
+      # AUTHENTIK_SECRET_KEY, AUTHENTIK_BOOTSTRAP_PASSWORD and DISCORD_URL, from the admin repo.
       # Without a password, the first visitor could choose the one of the admin.
       envFrom: &secrets
         - secretRef:
@@ -100,9 +107,10 @@ spec:
       configMaps: [access-groups]
     server:
       automountServiceAccountToken: false
-      # Settings that Authentik keeps in its database and has no file for. They are set
-      # before it opens, so that it never runs without them. The first line fills
-      # the database, which the server would otherwise do itself.
+      # What must be there before Authentik opens. The first line fills the database, which
+      # the server would otherwise do itself. Then come settings that are only in the
+      # database and have no file. The last line reads the files that do exist, in this
+      # order because they need each other. The worker reads a file again when it changes.
       initContainers:
         - name: settings
           image: "{{ .Values.global.image.repository }}:{{ .Values.global.image.tag }}"
@@ -110,7 +118,7 @@ spec:
           args:
             - |
               python -m lifecycle.migrate
-              exec ak shell -c '
+              ak shell -c '
               import os
               from authentik.admin.models import SystemSettings
               from authentik.core.apps import AppAccessWithoutBindings
@@ -123,8 +131,17 @@ spec:
                   avatars="initials",
               )
               '
+              ours=/blueprints/mounted/cm-access-groups
+              ak apply_blueprint default/flow-password-change.yaml \
+                default/flow-default-authentication-flow.yaml \
+                default/flow-default-authenticator-webauthn-setup.yaml \
+                $ours/access-groups.yaml $ours/passkeys.yaml $ours/join.yaml $ours/join-*.yaml \
+                $ours/group-messages.yaml
           env: *env
           envFrom: *secrets
+          volumeMounts:
+            - name: blueprints
+              mountPath: /blueprints/mounted/cm-access-groups
           resources: &resources
             requests:
               cpu: 50m
@@ -138,6 +155,10 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+      volumes:
+        - name: blueprints
+          configMap:
+            name: access-groups
       resources: *resources
       containerSecurityContext: *container
     worker:

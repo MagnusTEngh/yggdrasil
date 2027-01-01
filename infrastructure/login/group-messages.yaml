@@ -1,0 +1,71 @@
+# Sends a message to the platform admin's Discord channel when an access group changes,
+# because that decides who gets in where. Changes from Git send none: the pull request
+# shows them. Authentik reads this file again when it changes.
+# https://docs.goauthentik.io/sys-mgmt/events/
+version: 1
+metadata:
+  name: Messages about access groups
+entries:
+  - model: authentik_events.notificationwebhookmapping
+    id: text
+    identifiers:
+      name: group-changed-text
+    attrs:
+      # Without the names of people, because Discord keeps it. They are in Authentik.
+      expression: |
+        event = notification.event
+        thing = event.context.get("model", {})
+        if event.action == "user_write":
+            page = event.context["http_request"]["path"].strip("/").split("/")[-1]
+            what = f"Someone used an invitation: `{page}`."
+        elif thing.get("model_name") == "group":
+            what = f"The access group `{thing.get('name')}` was changed."
+        else:
+            what = "A person was changed or removed by hand, and maybe their access groups."
+        return {
+            "content": f"{what} If this wasn't you, look at **Events > Logs** in Authentik.",
+            "allowed_mentions": {"parse": []},
+        }
+  - model: authentik_events.notificationtransport
+    id: discord
+    identifiers:
+      name: discord
+    attrs:
+      mode: webhook
+      webhook_url: !Env DISCORD_URL
+      webhook_mapping_body: !KeyOf text
+      send_once: true
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: group-changed
+    identifiers:
+      name: group-changed
+    attrs:
+      expression: |
+        event = context["event"]
+        thing = event.context.get("model", {})
+        path = event.context.get("http_request", {}).get("path", "")
+        if event.action == "user_write":
+            return event.context.get("created", False)
+        if event.action not in ["model_created", "model_updated", "model_deleted"]:
+            return False
+        if thing.get("app") != "authentik_core":
+            return False
+        # Authentik doesn't say what changed about a person, so this includes their name
+        return thing.get("model_name") == "group" or (
+            thing.get("model_name") == "user" and path.startswith("/api/v3/core/users/")
+        )
+  - model: authentik_events.notificationrule
+    id: rule
+    identifiers:
+      name: group-changed
+    attrs:
+      severity: alert
+      transports: [!KeyOf discord]
+      # It needs someone to send to, but the address decides where it goes
+      destination_event_user: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf rule
+      policy: !KeyOf group-changed
+      order: 0

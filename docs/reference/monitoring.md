@@ -6,7 +6,7 @@ when: you own an app and want to know what is collected about it, look up a meas
 # Measurements and Logs
 
 !!! warning "Only runs on the test cluster so far"
-    Urgent alerts and the shared dashboard aren't built yet.
+    The shared dashboard isn't built yet, and neither are urgent alerts, except the one about [access groups](../explanation/architecture.md#how-people-log-in).
 
 Yggdrasil collects measurements and logs of every app, so that the platform admin can see what is wrong. You don't have to do anything for it, and you can't turn it off.
 
