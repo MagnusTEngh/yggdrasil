@@ -127,7 +127,10 @@
           deadnix
           markdownlint-cli
           gitleaks
-          (python3.withPackages (python: [ python.pyyaml ]))
+          (python3.withPackages (python: [
+            python.cryptography
+            python.pyyaml
+          ]))
           (flate pkgs)
           (fluxSchema pkgs)
           nixdoc

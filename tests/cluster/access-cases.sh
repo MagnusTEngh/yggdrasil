@@ -12,7 +12,8 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
-# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, and run.sh makes the people they use.
+# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, and people.sh makes
+# the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -653,3 +654,17 @@ access_case "the login's logs for a debugging agent" 'cannot get resource "pods/
 access_case "the login's database for an app" 'timed out' \
   allowed connects keeps-records database-rw.keeps-records 5432 \
   refused connects whole-internet database-rw.login 5432
+
+# Opens a connection from a part of Authentik, server or worker, which has no nc
+login_connects() {
+  kubectl -n login exec "deployment/authentik-$1" -c "$1" -- \
+    python -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5)' "$2" "$3"
+}
+
+access_case "a name that isn't Discord's for the login" 'name resolution|not known|No address' \
+  allowed login_connects worker discord.com 443 \
+  refused login_connects worker github.com 443
+
+access_case "Discord for the part of the login that people reach" 'name resolution|not known|No address' \
+  allowed login_connects worker discord.com 443 \
+  refused login_connects server discord.com 443

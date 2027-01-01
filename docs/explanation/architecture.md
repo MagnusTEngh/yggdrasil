@@ -36,7 +36,7 @@ Flux reads the admin repo first, and that points it to this one. This repo never
 | `infrastructure/` | Encrypted values that this repo leaves open, such as the domain |
 | `certificates/` | Who issues the certificate for the entrances, and the encrypted DNS key for it |
 | `apps/` | Encrypted secrets, one folder per app instance |
-| `login/` | Encrypted secrets of Authentik and its backup |
+| `login/` | Encrypted secrets of Authentik and its backup, and the address its messages go to |
 | `monitoring/` | The encrypted addresses that the [daily health check](../reference/monitoring.md#the-daily-health-check) sends to |
 | `nodes/` | Encrypted Talos secrets, and addresses. The cluster never reads this folder |
 
@@ -108,15 +108,19 @@ The chart asks for a database with a `Cluster`, a kind that comes with the opera
 
 People log in to [Authentik](https://docs.goauthentik.io/) at `login.<domain>`, and then see their homepage. `infrastructure/login/` installs it.
 
-- **Access groups:** `infrastructure/login/access-groups.yaml` lists them, now `admin`, `family` and `friends`. Only `admin` has special powers. To add one, add it to that file, and Authentik reads it a minute or two after Flux. Authentik also makes a group of its own, `authentik Admins`, for its first user.
-- **Members:** the platform admin puts people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others.
+- **Access groups:** `infrastructure/login/access-groups.yaml` lists them, now `admin`, `family` and `friends`. Only `admin` has special powers. To add one that people can be invited to, add it to that file, copy `join-friends.yaml` with the new name, and add the copy to `kustomization.yaml`. Authentik reads the files a minute or two after Flux. Authentik also makes a group of its own, `authentik Admins`, for its first user.
+- **Joining:** someone [joins](../how-to/join-yggdrasil.md) with an invitation, which the platform admin makes on Authentik's own page. The page that it opens decides the access group, so each group has one, such as `join-family.yaml`. There is none for `admin`. The page refuses an invitation that isn't for this group, can be used more than once or was made more than 48 hours ago. The invitation is used up when the person is saved, not when the link is opened.
+- **Passkeys:** `passkeys.yaml` lets everyone log in with only a passkey. An admin can't log in without one, even with the right password. Someone in `admin` who has none can only get in with a link that is made in the cluster, which also covers the very first login.
+- **Messages:** when someone joins, or an access group or a person is changed or removed by hand, the platform admin gets a message on Discord. It never names a person. Authentik doesn't say what was changed about a person, so another name for someone sends one too. Changes from Git send none, and neither do Authentik's own commands in the cluster. `group-messages.yaml` decides this, and `discord.yaml` opens the way there.
+- **Removing:** a person who is deactivated or deleted can't log in, and is logged out of Authentik at once. An app that has Authentik's login page in front closes for them within two minutes. An app with its own login can stay open until its own session ends, which for Mealie takes up to 48 hours. To cut someone off at once, the platform admin also ends their Tailscale access.
+- **Members:** the platform admin can also put people in a group on Authentik's own page. Git never says who is in one, because Authentik would then replace the others.
 - **Homepage:** it shows only the apps that a person's groups may open. An app without a group is closed to everyone. It can take a minute before a change of someone's groups shows.
-- **Settings:** a few of Authentik's settings are only in its database, such as the one that closes an app without a group. The step `settings` in `authentik.yaml` sets them every time Authentik starts, so a change on its own page doesn't last.
+- **Settings:** a few of Authentik's settings are only in its database, such as the one that closes an app without a group. The step `settings` in `authentik.yaml` sets them every time Authentik starts, and reads the files above, so a change on its own page doesn't last.
 - **Pictures:** uploading them is off, because Authentik has no storage outside its database. An app's icon can be a link.
 - **Database:** it has [a Postgres of its own](../adr/0002-one-postgres-per-app-instance.md) in the same space. If that stops, nobody can log in.
 - **Backup:** every night at 01:15 UTC, while it stays up, because Postgres copies a database [as it is at one moment](https://www.postgresql.org/docs/current/app-pgdump.html). It uses the same store, scripts and weekly check as [the backups of apps](../reference/backups.md), and the platform admin puts one back with the same [restore script](../reference/restore-script.md), as `login`.
-- **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database and the apps that have it in front, and no page on the internet.
-- **First login:** the user `akadmin`, who may change everything in Authentik, with the password from the admin repo. Without that password, the first visitor could choose one.
+- **Rules:** `refuse-unsafe.yaml` and `keep-apart.yaml` below cover it as if it were an app. It reaches only its database, the apps that have it in front, and Discord.
+- **First login:** the user `akadmin` may change everything in Authentik. Its password comes from the admin repo, because otherwise the first visitor could choose one. It isn't enough to log in, so the platform admin first makes a passkey.
 
 ### What decides who opens an app
 

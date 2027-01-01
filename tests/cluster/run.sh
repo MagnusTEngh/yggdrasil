@@ -16,14 +16,15 @@ FLUX_OPERATOR_VERSION=0.65.0
 HOST=10.5.0.1
 ADMIN_REPO_PORT=2222
 PUBLIC_REPO_PORT=8080
-# Also in admin-repo/monitoring/health-check.yaml
+# Also in admin-repo/monitoring/health-check.yaml and admin-repo/login/
 MESSAGE_PORT=8002
 # These are also in admin-repo/apps/*/backup.yaml
 STORE_PORT=9000
 SECOND_STORE_PORT=8000
 PING_PORT=8001
-# On that machine too, for a database outside the cluster. An address on the internet,
-# because the home network is closed to apps. This one is reserved for examples.
+# On that machine too, for a database outside the cluster and messages from the login. An
+# address on the internet, because the home network is closed to apps. This one is
+# reserved for examples.
 OUTSIDE=203.0.113.1
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -763,44 +764,47 @@ check_not_killed() {
   [[ $stopped != *OOMKilled* ]] || fail "a part of $1 ran out of memory"
 }
 
+# Runs a command of Authentik's own, as the platform admin can
+in_authentik() {
+  kubectl -n login exec deployment/authentik-worker -c worker -- ak "$@"
+}
+
 start_step "Start the login"
+# Plays Discord, for the messages about access groups
+"$here/outside.py" "$OUTSIDE" "$MESSAGE_PORT" "$output/discord.log" &
+background+=($!)
 wait_for_job flux-system login "$commit"
 wait_for_job flux-system login-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
 kubectl -n flux-system wait helmrelease/authentik --for=condition=Ready --timeout=10m
 # Gets its password for Authentik from there
 wait_for_app own-login
+expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 finish_step
 
-start_step "Log in"
 admin_password=$(sed -n 's/^  AUTHENTIK_BOOTSTRAP_PASSWORD: //p' "$here/admin-repo/login/secrets.yaml")
-expect_page login shared /if/flow/default-authentication-flow/ "<title>"
-! result=$(log_in akadmin wrong-password) || fail "akadmin could log in with a wrong password"
-[[ $result == *"Invalid password"* ]] || fail "akadmin could not log in for another reason: $result"
-log_in akadmin "$admin_password" ||
-  fail "akadmin could not log in with the password from the admin repo"
-for group in admin family friends; do
-  # Authentik reads the list of groups after it has started
-  deadline=$((SECONDS + 120))
-  until group_id "$group" >/dev/null 2>&1; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "the access group $group does not exist"
-    sleep 3
-  done
-done
-# So does it with the list of apps
+# shellcheck source=tests/cluster/people.sh
+source "$here/people.sh"
+
+start_step "Show people their apps"
+# Authentik reads the list of apps after it has started
 deadline=$((SECONDS + 240))
 until opens_app akadmin without-group; do
   [ "$SECONDS" -lt "$deadline" ] || fail "the platform admin can't open without-group"
   sleep 5
 done
-# access-cases.sh looks at what these people can open
-kari=$(add_person kari fake-password-of-kari)
-as_authentik_admin POST "/api/v3/core/groups/$(group_id family)/add_user/" "{\"pk\": $kari}"
 log_in kari fake-password-of-kari || fail "kari could not log in"
-ola=$(add_person ola fake-password-of-ola)
-as_authentik_admin POST "/api/v3/core/groups/$(group_id friends)/add_user/" "{\"pk\": $ola}"
-log_in ola fake-password-of-ola || fail "ola could not log in"
 [ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
 homepage_of_kari=$(homepage kari)
+join eva family "$(invite family)" fake-password-of-eva || fail "eva could not join"
+log_in eva fake-password-of-eva || fail "eva could not log in"
+opens_app eva hello-again || fail "eva can't open hello-again"
+as_authentik_admin DELETE "/api/v3/core/users/$(person_id eva)/"
+deadline=$((SECONDS + 120))
+while result=$(opens_app eva hello-again); do
+  [ "$SECONDS" -lt "$deadline" ] || fail "eva can still open hello-again after being removed"
+  sleep 5
+done
+[[ $result == *"Authentik asks to log in"* ]] || fail "eva can't open hello-again for another reason: $result"
 finish_step
 
 start_step "Let Git change the access groups"
