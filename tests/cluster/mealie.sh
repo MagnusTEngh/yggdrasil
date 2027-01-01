@@ -37,6 +37,17 @@ except urllib.error.HTTPError as error:
 PYTHON
 }
 
+# Waits until Mealie opens after it started again. The entrance notices a little later than
+# Kubernetes does.
+wait_for_mealie() {
+  local deadline=$((SECONDS + 120)) answer
+  kubectl -n mealie rollout status deployment/app --timeout=3m
+  until answer=$(ask_mealie nobody GET /app/about 2>&1); do
+    [ "$SECONDS" -lt "$deadline" ] || fail "Mealie does not open: $answer"
+    sleep 2
+  done
+}
+
 in_mealies_database() {
   kubectl -n mealie exec database-1 -c postgres -- psql "$@"
 }
@@ -62,7 +73,7 @@ wait_for_app mealie
 # Mealie must trust the fake certificate. A real one needs none of this, so it isn't in the app file.
 kubectl -n mealie exec -i deployment/app -- sh -c 'cat >/app/data/fake-certificate.pem' <<<"$certificate"
 kubectl -n mealie set env deployment/app OIDC_TLS_CACERTFILE=/app/data/fake-certificate.pem OIDC_VERIFY_X509_STRICT=false
-kubectl -n mealie rollout status deployment/app --timeout=3m
+wait_for_mealie
 result=$(try_first_admin mealie)
 [[ $result == "423 "* ]] || fail "the admin that Mealie starts with should be refused, but: $result"
 log_in kari fake-password-of-kari || fail "kari could not log in"
@@ -85,7 +96,7 @@ start_step "Back up and restore Mealie"
 pause_schedules mealie
 start_backup mealie first
 finish_job mealie first Complete
-kubectl -n mealie rollout status deployment/app --timeout=3m
+wait_for_mealie
 good=$(in_store mealie snapshots --json | jq -r '.[0].short_id')
 start_once mealie good restore-check
 finish_job mealie good Complete
@@ -95,12 +106,13 @@ ask_mealie kari DELETE "/recipes/$slug" >/dev/null
 expect_recipes "" "the recipe is still there, so the restore proves nothing"
 start_backup mealie empty
 finish_job mealie empty Complete
-kubectl -n mealie rollout status deployment/app --timeout=3m
+wait_for_mealie
 start_once mealie empty-check restore-check
 finish_job mealie empty-check Failed
 reason=$(kubectl -n mealie logs -l job-name=empty-check --all-containers --tail=-1)
 [[ $reason == *"the table recipes in the newest backup has no rows"* ]] || fail "the check of Mealie failed for another reason: $reason"
 restore start mealie --backup "$good"
+wait_for_mealie
 expect_kari ", an admin"
 expect_recipes "Fake Ash Tree Pancakes" "Mealie has other recipes after the restore"
 in_app mealie "test -s $picture" || fail "Mealie lost the picture of the recipe"
@@ -131,7 +143,7 @@ in_mealies_database app -c 'REVOKE SET ON PARAMETER session_replication_role FRO
 rights=$(in_mealies_database -Atc 'SELECT parname, paracl FROM pg_parameter_acl')
 [ "$rights" = "" ] || fail "the database user of Mealie still has the extra right: $rights"
 kubectl -n mealie rollout restart deployment/app
-kubectl -n mealie rollout status deployment/app --timeout=3m
+wait_for_mealie
 expect_kari ", an admin"
 expect_recipes "Fake Ash Tree Pancakes" "Mealie has other recipes after its own restore"
 as_authentik_admin POST "/api/v3/core/groups/$(group_id admin)/remove_user/" "{\"pk\": $kari}"
