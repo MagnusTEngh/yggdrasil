@@ -336,7 +336,11 @@ finish_step
 start_step "Fill the storage of one app"
 in_app saves-files 'echo keep me >/data/note'
 # Twice the size of its storage, so this ends even if there is no limit
-! result=$(in_app saves-files 'dd if=/dev/zero of=/data/filler bs=1M count=600' 2>&1) ||
+# Waits for the disk after each part, because the app's memory also holds what the disk
+# doesn't have yet, and the app is stopped if that is too much.
+! result=$(in_app saves-files 'for part in $(seq 0 11); do
+    dd if=/dev/zero of=/data/filler bs=1M count=50 seek=$((part * 50)) conv=notrunc,fsync || exit
+  done' 2>&1) ||
   fail "saves-files could save more than its storage has room for"
 [[ $result == *"No space left on device"* ]] || fail "saves-files could not save for another reason: $result"
 in_app hello-again 'echo saved >/data/note && sync /data/note && grep -q saved /data/note' ||
