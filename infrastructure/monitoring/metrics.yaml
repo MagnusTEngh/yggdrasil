@@ -54,6 +54,8 @@ spec:
       extraArgs:
         # Otherwise a change to `scrape` below does nothing until it restarts
         promscrape.configCheckInterval: 1m
+        # Shows the alerts on its page too
+        vmalert.proxyURL: http://alerts.monitoring:8880
       service:
         # The chart's own default has no address, which the entrance can't lead to
         clusterIP: ""
@@ -119,9 +121,34 @@ spec:
                 - source_labels: [__name__]
                   regex: kubelet_volume_stats_.+
                   action: keep
-            # The machine, what Kubernetes knows about each app, the disk space that
-            # storage/ gives to apps, whether Flux can update everything, and when
-            # certificates expire
+            # Whether people can get in. Both go through the shared entrance, but from
+            # inside the cluster, so they don't notice a problem with DNS or Tailscale.
+            # The first asks for a name that no app has, which the entrance answers
+            # itself.
+            - job_name: entrance
+              metrics_path: /probe
+              static_configs:
+                - targets: [shared-entrance]
+                  labels:
+                    __param_module: no_such_app
+                    __param_hostname: nothing-here.${domain}
+                    __param_target: https://cilium-gateway-shared.entrances.svc.cluster.local
+                - targets: [login]
+                  labels:
+                    __param_module: healthy
+                    __param_hostname: login.${domain}
+                    # https://docs.goauthentik.io/sys-mgmt/ops/monitoring/
+                    __param_target: https://cilium-gateway-shared.entrances.svc.cluster.local/-/health/ready/
+              relabel_configs:
+                - source_labels: [__address__]
+                  target_label: probe
+                - source_labels: [__address__]
+                  target_label: instance
+                - target_label: __address__
+                  replacement: entrance-metrics.monitoring:9115
+            # The machine and the health of its disks, what Kubernetes knows about each
+            # app, the disk space that storage/ gives to apps, whether Flux can update
+            # everything, and when certificates expire
             - job_name: services
               kubernetes_sd_configs:
                 - role: endpointslice
@@ -134,7 +161,7 @@ spec:
                     - __meta_kubernetes_namespace
                     - __meta_kubernetes_service_name
                     - __meta_kubernetes_endpointslice_port_name
-                  regex: monitoring;(machine-metrics;metrics|app-metrics;http)|storage;.+-node-service;metrics|flux-system;flux-operator;http|cert-manager;cert-manager;http-metrics
+                  regex: monitoring;(machine-metrics;metrics|app-metrics;http|disk-metrics;http)|storage;.+-node-service;metrics|flux-system;flux-operator;http|cert-manager;cert-manager;http-metrics
                   action: keep
                 - source_labels: [__meta_kubernetes_service_name]
                   target_label: job
@@ -235,3 +262,109 @@ spec:
         memory: 128Mi
       limits:
         memory: 128Mi
+---
+# Opens the shared entrance and the login every half minute
+# https://github.com/prometheus/blackbox_exporter
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: entrance-metrics
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: entrance-metrics
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: prometheus-blackbox-exporter
+      version: 13.0.1
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    fullnameOverride: entrance-metrics
+    # https://github.com/prometheus/blackbox_exporter/blob/master/CONFIGURATION.md
+    config:
+      modules:
+        # The chart's own example
+        http_2xx: null
+        no_such_app:
+          prober: http
+          timeout: 5s
+          http:
+            preferred_ip_protocol: ip4
+            follow_redirects: false
+            valid_status_codes: [404]
+            tls_config:
+              # The health check warns long before the certificate expires
+              insecure_skip_verify: true
+        healthy:
+          prober: http
+          timeout: 5s
+          http:
+            preferred_ip_protocol: ip4
+            follow_redirects: false
+            valid_status_codes: [200, 204]
+            tls_config:
+              insecure_skip_verify: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 48Mi
+---
+# What each disk says about its own health
+# https://github.com/prometheus-community/smartctl_exporter
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: disk-metrics
+  namespace: flux-system
+spec:
+  serviceAccountName: helm-controller
+  targetNamespace: monitoring
+  releaseName: disk-metrics
+  interval: 10m
+  timeout: 5m
+  chart:
+    spec:
+      chart: prometheus-smartctl-exporter
+      version: 0.20.1
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    fullnameOverride: disk-metrics
+    # The chart always gives it full access to the machine, because it asks each disk
+    # directly. It needs no rights in Kubernetes.
+    rbac:
+      create: false
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 64Mi
