@@ -290,12 +290,16 @@ in_app() {
 
 # --- The sandbox ---
 
-# Succeeds if an app runs in the sandbox, which has a kernel log of its own
+# Succeeds if an app runs in the sandbox, where it sees another Linux than the machine's
 in_sandbox() {
-  [[ $(in_app "$1" 'dmesg 2>&1') == *gVisor* ]]
+  local seen
+  seen=$(in_app "$1" 'uname -r') && [ -n "$seen" ] || fail "could not ask $1 which Linux it sees"
+  echo "$1 sees Linux $seen"
+  [ "$seen" != "$linux" ]
 }
 
 start_step "Check the sandbox"
+linux=$(kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kernelVersion}')
 for app in hello-world whole-internet saves-files keeps-records; do
   in_sandbox "$app" || fail "$app runs outside the sandbox, without a reason in its app file"
 done
