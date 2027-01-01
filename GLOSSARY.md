@@ -40,6 +40,9 @@ Terms used in the code, docs and ADRs. Keep entries alphabetical.
 **Backup store**
 : A place outside the cluster that keeps the encrypted backups. Each app instance has its own folder and password there.
 
+**Built-in login**
+: An app's own way to log people in with their Authentik account. An app without one gets Authentik's login page in front.
+
 **Cheap checks**
 : The checks that run on every pull request, drafts included, without starting a cluster.
 

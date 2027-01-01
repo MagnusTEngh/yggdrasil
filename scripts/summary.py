@@ -25,6 +25,7 @@ DEFAULTS = {
     "agentsMayReadLogs": "Debugging agents can't read its logs",
     "database": "None",
     "internet": "Closed",
+    "login": "Authentik's login page is in front of the app",
     "outsideSandbox": "Runs in the sandbox",
     "secrets": "None",
     "settings": "None",
@@ -90,6 +91,10 @@ def describe(option: str, app: dict) -> str:
         second = ", with a second copy" if value.get("secondCopy") else ""
         stays = "the app stays up, with a reason" if value.get("staysUp") else "the app stops meanwhile"
         return f"Every night{second}, and {stays}"
+    if option == "login" and value == "built-in":
+        return "The app has its own login with Authentik"
+    if option == "access" and not value:
+        return "Only the platform admin"
     if option == "settings":
         return plain(", ".join(sorted(value)))
     if option in ("access", "internet", "secrets"):

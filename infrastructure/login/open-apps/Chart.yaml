@@ -1,0 +1,5 @@
+# Ties every app file to Authentik and to the shared entrance. ../open-apps.yaml adds
+# the app files next to this file, in apps/.
+apiVersion: v2
+name: open-apps
+version: 0.0.0

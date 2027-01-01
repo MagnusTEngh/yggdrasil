@@ -29,6 +29,7 @@ from nodes import Problem, run
 REPO = Path(__file__).resolve().parent.parent
 CHART = REPO / "infrastructure" / "apps" / "chart"
 POSTGRES_VERSIONS = REPO / "infrastructure" / "postgres-versions" / "versions.yaml"
+ACCESS_GROUPS = REPO / "infrastructure" / "login" / "access-groups.yaml"
 
 # On a volume with an app's old files: whose they are, and the claim that held them
 OLD_FILES = "yggdrasil/old-files-of"
@@ -524,6 +525,7 @@ def render_copy(path: Path, name: str, copy_name: str) -> list[dict]:
         # As infrastructure/apps/find-apps.yaml does
         shutil.copyfile(path, chart / "app.yaml")
         shutil.copyfile(POSTGRES_VERSIONS, chart / "postgres-versions.yaml")
+        shutil.copyfile(ACCESS_GROUPS, chart / "access-groups.yaml")
         rendered = run("helm", "template", "app", chart, "--namespace", copy_name, "--set", f"copyOf={name}")
     items = [item for item in yaml.safe_load_all(rendered) if item]
     for item in items:

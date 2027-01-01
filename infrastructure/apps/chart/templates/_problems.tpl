@@ -16,7 +16,7 @@ per problem, or nothing.
   "port" "the port the app listens on"
   "memory" "the most memory the app may use, such as 256Mi"
   "cpu" "the most CPU cores the app may use, such as 0.5"
-  "access" "the access groups that may open the app, such as [friends]"
+  "access" "the access groups that may open the app, such as [friends], or [] for only the platform admin"
   "backup" "the backup choice, nightly or none with a reason"
 }}
 {{- range $option, $meaning := $required }}
@@ -24,8 +24,8 @@ per problem, or nothing.
 - {{ $option }} is missing. Add {{ $meaning }}.
 {{- end }}
 {{- end }}
-{{- $optional := list "agentsMayReadLogs" "database" "internet" "outsideSandbox" "secrets" "settings" "sharedMemory" "storage" "user" }}
-{{- $notBuilt := list "login" "statistics" }}
+{{- $optional := list "agentsMayReadLogs" "database" "internet" "login" "outsideSandbox" "secrets" "settings" "sharedMemory" "storage" "user" }}
+{{- $notBuilt := list "statistics" }}
 {{- range $option, $_ := $file }}
 {{- if has $option $notBuilt }}
 - {{ $option }} isn't built yet. Leave it out for now.
@@ -70,9 +70,22 @@ per problem, or nothing.
 {{- end }}
 {{- end }}
 {{- if not (kindIs "invalid" $file.access) }}
-{{- if not (include "list of names" (list $file.access "^[A-Za-z0-9][A-Za-z0-9 _-]*$")) }}
-- access must be a list of access groups, such as [friends].
+{{- $groups := list }}
+{{- range (.Files.Get "access-groups.yaml" | fromYaml).entries }}
+{{- $groups = append $groups .identifiers.name }}
 {{- end }}
+{{- if not (kindIs "slice" $file.access) }}
+- access must be a list of access groups, such as [friends].
+{{- else }}
+{{- range $file.access }}
+{{- if not (has . $groups) }}
+- access has {{ . | toJson }}, which isn't an access group. Choose from {{ join ", " $groups }}.
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not (has $file.login (list nil "built-in")) }}
+- login can only be built-in, for an app with its own Authentik login. Leave it out to get Authentik's login page in front of the app.
 {{- end }}
 {{- if not (kindIs "invalid" $file.backup) }}
 {{- if not (kindIs "map" $file.backup) }}
@@ -181,6 +194,9 @@ per problem, or nothing.
 
 {{- /* Secrets and settings */}}
 {{- $filledIn := prepend $database "APP_URL" }}
+{{- if eq (toString $file.login) "built-in" }}
+{{- $filledIn = concat $filledIn (list "LOGIN_URL" "LOGIN_ID" "LOGIN_SECRET") }}
+{{- end }}
 {{- $names := $filledIn }}
 {{- if not (kindIs "invalid" $file.secrets) }}
 {{- if not (include "list of names" (list $file.secrets "^[A-Z][A-Z0-9_]*$")) }}

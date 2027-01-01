@@ -8,6 +8,7 @@
 
 ## How-to guides
 
+- [how-to/choose-who-opens-your-app.md](how-to/choose-who-opens-your-app.md): How an app owner chooses the access groups of an app, and whether people log in through Authentik's page or the app's own login. Read when you add an app, want to change who may open it, or your app supports login with OpenID Connect.
 - [how-to/contributing.md](how-to/contributing.md): Contribution steps, included from the root CONTRIBUTING.md. Read when you are about to start a change or open a pull request.
 - [how-to/customize-appearance.md](how-to/customize-appearance.md): How to add custom styles, scripts and colours to the docs site. Read when you change how the docs site looks.
 - [how-to/development.md](how-to/development.md): The tools, the checks, the test cluster, and the lint and docs build commands. Read when you need to run, test or build something in this project, or a test cluster run failed.
@@ -20,7 +21,7 @@
 
 ## Explanation
 
-- [explanation/architecture.md](explanation/architecture.md): How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in, what each folder in both repos is for, and what an app's Flux job can reach. Read when you need to know how the parts of the project fit together, or where a file belongs.
+- [explanation/architecture.md](explanation/architecture.md): How Flux starts from the admin repo, how an app file becomes a running app, how an app gets its address, how people log in and what decides who opens an app, what each folder in both repos is for, and what an app's Flux job can reach. Read when you need to know how the parts of the project fit together, or where a file belongs.
 - [explanation/debugging-agents.md](explanation/debugging-agents.md): What a debugging agent can see and never do, what turning on log reading means for an app owner, and how its requests are recorded. Read when you decide whether agents may read your app's logs, look up what an agent asked for, or change what agents can reach.
 
 ## Reference

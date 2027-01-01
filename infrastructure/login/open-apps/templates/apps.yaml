@@ -1,0 +1,60 @@
+{{- $domain := required "the value domain is missing" .Values.domain }}
+{{- $apps := include "apps" . | fromYaml }}
+{{- $front := list }}
+{{- $entries := list }}
+{{- range $name, $app := $apps }}
+{{- $secret := "" }}
+{{- if $app.builtIn }}
+{{- $secret = include "login secret" $name }}
+---
+# chart/templates/app.yaml in infrastructure/apps/ gives it to the app
+apiVersion: v1
+kind: Secret
+metadata:
+  name: login
+  namespace: {{ $name | quote }}
+data:
+  LOGIN_SECRET: {{ $secret | b64enc | quote }}
+{{- else }}
+{{- $front = append $front $name }}
+{{- end }}
+---
+# Not in the chart for app files, because an app's job could then take another app's
+# name, or lead its own name past the login
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  {{- if $app.builtIn }}
+  name: app
+  namespace: {{ $name | quote }}
+  {{- else }}
+  name: {{ printf "app-%s" $name | quote }}
+  {{- end }}
+spec:
+  parentRefs:
+    - name: shared
+      namespace: entrances
+  hostnames:
+    - {{ printf "%s.%s" $name $domain | quote }}
+  rules:
+    - backendRefs:
+        {{- if $app.builtIn }}
+        # Leads to the app only once it runs with its own login: ../../../apps/chart/templates/app.yaml
+        - name: built-in-login
+        {{- else }}
+        # Shows its login page, and passes on to the app what comes from someone who may open it
+        - name: authentik-server
+        {{- end }}
+          port: 80
+{{- $entries = append $entries (include "login of an app" (dict "name" $name "app" $app "secret" $secret "domain" $domain)) }}
+{{- end }}
+---
+# What Authentik knows about each app. It reads this file again when it changes.
+# https://docs.goauthentik.io/customize/blueprints/
+apiVersion: v1
+kind: Secret
+metadata:
+  # authentik.yaml knows it by this name
+  name: open-apps
+data:
+  open-apps.yaml: {{ include "blueprint" (dict "root" . "apps" $apps "front" $front "entries" $entries) | b64enc | quote }}

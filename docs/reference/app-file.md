@@ -39,11 +39,11 @@ This app runs on the test cluster exactly as written here.
 | `port` | The port the app listens on, 1024 or higher. |
 | `memory` | Memory limit, such as `256Mi` or `1Gi`, at least `16Mi`. Doesn't include the database. |
 | `cpu` | CPU limit in cores, such as `0.5`. |
-| `access` | The access groups that may open the app. |
+| `access` | The [access groups](../how-to/choose-who-opens-your-app.md) that may open the app, or `[]` for only the platform admin. |
 | `backup` | The [backup choice](#backup). |
 | `outsideSandbox` | Why the app may run outside the sandbox, such as "Well-known image from the makers of Mealie". Required only until the sandbox is built. After that, an app without it runs in the sandbox. |
 
-People can already [log in](../explanation/architecture.md#how-people-log-in), but `access` is only written down until apps are tied to it. The app already has its address on the [shared entrance](../explanation/architecture.md#how-an-app-gets-its-address), but nothing leads there from outside the cluster yet.
+The app has its address on the [shared entrance](../explanation/architecture.md#how-an-app-gets-its-address), but nothing leads there from outside the cluster yet.
 
 ## Optional
 
@@ -52,6 +52,7 @@ People can already [log in](../explanation/architecture.md#how-people-log-in), b
 | `agentsMayReadLogs` | Debugging agents can't read its logs. | `true`. The logs are then sent to the AI provider and may contain personal data. Read [what it means](../explanation/debugging-agents.md) first. |
 | `database` | No database. | `postgres: 17`, `memory: 256Mi` and `storage: 2Gi`, or `outside`. See [Database](#database) |
 | `settings` | No environment variables. | `LANGUAGE: "en"`. Put quotes around every value. |
+| `login` | [Authentik's login page](../how-to/choose-who-opens-your-app.md#choose-how-people-log-in) is in front of the app. | `built-in`, when the app has its own Authentik login |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason. See [Internet](#internet) |
 | `sharedMemory` | All its memory is reserved. | `true`, which reserves 16 MB |
@@ -60,14 +61,11 @@ People can already [log in](../explanation/architecture.md#how-people-log-in), b
 
 ### Not built yet
 
-Leave these out for now.
+Leave this out for now.
 
 | Option | If you leave it out | Example |
 | --- | --- | --- |
-| `login` | Authentik's login page is shown in front of the app. | `built-in`, when the app has its own Authentik login |
 | `statistics` | The app isn't on the shared dashboard. | `true` |
-
-The default for `login` isn't built either.
 
 What these choices mean is in the [Rules for Apps](app-rules.md).
 
@@ -199,11 +197,11 @@ Use these in `settings`, so that no address or password is written in the file.
 | `$(APP_URL)` | Always |
 | `$(NAME)`, for each name in `secrets` | The app has `secrets` |
 | `$(DB_HOST)`, `$(DB_NAME)`, `$(DB_USER)`, `$(DB_PASSWORD)` | The app has a `database` |
-| `$(LOGIN_URL)`, `$(LOGIN_ID)`, `$(LOGIN_SECRET)` | `login` is `built-in` (not built yet) |
+| `$(LOGIN_URL)`, `$(LOGIN_ID)`, `$(LOGIN_SECRET)` | `login` is `built-in`. `$(LOGIN_URL)` is the address that ends in `/.well-known/openid-configuration` |
 
 ## Larger example
 
-Mealie with a database, its own login and nightly backup. It shows what the finished file will look like, and is refused until those options are built:
+Mealie with a database, its own login and nightly backup. It shows what the finished file will look like, and is refused until `statistics` is built:
 
 ```yaml
 owner: MagnusTEngh

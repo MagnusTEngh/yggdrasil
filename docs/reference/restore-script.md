@@ -37,7 +37,7 @@ nix develop -c scripts/restore.py remove-copy <name>
 The script prints the command that opens the copy at `http://localhost:8080`, only on your computer. The copy differs from the real app:
 
 - It can't reach the internet, so that it sends nothing a second time.
-- It has the app's own secrets, but its address is `http://localhost:8080`. A login through another website doesn't work.
+- It has the app's own secrets, but its address is `http://localhost:8080`. A login through another website, Authentik included, doesn't work.
 - It isn't backed up, and Flux doesn't know about it. It uses as much memory and storage as the real one until `remove-copy` deletes it.
 
 An app with a Postgres outside the cluster can't have a copy, because that isn't in its backups.
