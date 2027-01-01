@@ -103,9 +103,15 @@ spec:
                 - source_labels: [__name__]
                   regex: container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|oom_events_total)
                   action: keep
-                # Totals of groups that aren't containers would count everything twice
-                - source_labels: [container]
-                  regex: .+
+                # What a whole pod uses gets a name of its own. The sandbox shows nothing else,
+                # because the machine can't look inside it.
+                - source_labels: [__name__, container, image, pod]
+                  regex: container_(cpu_usage_seconds_total|memory_working_set_bytes);;;.+
+                  target_label: __name__
+                  replacement: pod_$1
+                # Other totals of groups that aren't containers would count everything twice
+                - source_labels: [__name__, container]
+                  regex: pod_.+;|container_.+;.+
                   action: keep
             # How full each app's storage is
             - job_name: volumes

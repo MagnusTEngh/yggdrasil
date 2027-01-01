@@ -39,6 +39,8 @@ PATTERNS = {
 }
 SHARED_NAMES = ("all", *CHOICES["role"])
 VERSIONS = SHARED / "versions.yaml"
+# https://docs.siderolabs.com/talos/v1.15/platform-specific-installations/boot-assets
+TALOS_IMAGE = "factory.talos.dev/metal-installer"
 OPTIONS = {*NUMBERS, *CHOICES, *PATTERNS}
 
 IPV4 = re.compile(r"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?!\.?\d)")
@@ -197,6 +199,15 @@ def check_labels(config: str, machine: dict) -> None:
             raise Problem(f"the label {label} may only come from the machine file")
 
 
+def talos_version() -> str:
+    """Return the version of talosctl, which is also the one to install."""
+    printed = run("talosctl", "version", "--client", "--short")
+    match = re.search(r"v\d+\.\d+\.\d+\S*", printed)
+    if not match:
+        raise Problem(f"talosctl did not say which version it is:\n{printed}")
+    return match[0]
+
+
 def settings(path: Path, private: Path, patches: list[Path], output: Path) -> None:
     """Write a machine's Talos settings and a talosconfig to the output folder."""
     machine = read_machine(path)
@@ -234,12 +245,14 @@ def settings(path: Path, private: Path, patches: list[Path], output: Path) -> No
             patch.write_text(text, encoding="utf-8")
             arguments += ["--config-patch", f"@{patch}"]
 
+        versions = yaml.safe_load(read_public(VERSIONS))
         talos_type = role.replace("-", "")
         run(
             "talosctl", "gen", "config", CLUSTER_NAME, cluster["endpoint"],
             "--with-secrets", secrets,
             "--install-disk", machine["installDisk"],
-            "--kubernetes-version", yaml.safe_load(read_public(VERSIONS))["kubernetes"],
+            "--install-image", f"{TALOS_IMAGE}/{versions['schematic']}:{talos_version()}",
+            "--kubernetes-version", versions["kubernetes"],
             "--with-docs=false", "--with-examples=false",
             "--output-types", f"{talos_type},talosconfig",
             "--output", work / "result",

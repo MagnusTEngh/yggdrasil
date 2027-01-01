@@ -510,11 +510,60 @@ def copy(app: Space, backup: str, apps: Path) -> None:
         new.fill(backup)
         say(f"Starting {new.name}...")
         new.start_app()
+        new.apply(*way_in(new, items))
+        new.kubectl("wait", "pod/open", "--for=condition=Ready", "--timeout=2m")
     say(
         "\nDone. To open the copy at http://localhost:8080, leave this running:\n"
-        f"  kubectl --namespace {new.name} port-forward service/app 8080:80\n"
+        f"  kubectl --namespace {new.name} port-forward pod/open 8080\n"
         f"Then remove it with: scripts/restore.py remove-copy {app.name}"
     )
+
+
+def way_in(new: Space, items: list[dict]) -> list[dict]:
+    """Return what passes on visits to a temporary copy.
+
+    kubectl can't open an app in the sandbox itself:
+    https://docs.cloud.google.com/kubernetes-engine/docs/concepts/sandbox-pods#limitations
+    """
+    job = next(item for item in items if item["kind"] == "CronJob" and item["metadata"]["name"] == "restore")
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    # Already downloaded for the restore, and has nc
+    image = (pod.get("initContainers") or pod["containers"])[0]["image"]
+    visitor, app = {"yggdrasil/opens-copy": "true"}, {"app": new.name}
+    container = {
+        "name": "open",
+        "image": image,
+        "command": ["nc", "-lk", "-p", "8080", "-e", "nc", "app", "80"],
+        "resources": {"requests": {"cpu": "10m", "memory": "16Mi"}, "limits": {"cpu": "500m", "memory": "64Mi"}},
+        "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
+    }
+    return [
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": "open", "labels": visitor},
+            "spec": {
+                "automountServiceAccountToken": False,
+                "enableServiceLinks": False,
+                "securityContext": {
+                    "runAsNonRoot": True,
+                    "runAsUser": 10001,
+                    "seccompProfile": {"type": "RuntimeDefault"},
+                },
+                "containers": [container],
+            },
+        },
+        # infrastructure/apps/keep-apart.yaml closes everything else
+        {
+            "apiVersion": "cilium.io/v2",
+            "kind": "CiliumNetworkPolicy",
+            "metadata": {"name": "open"},
+            "specs": [
+                {"endpointSelector": {"matchLabels": visitor}, "egress": [{"toEndpoints": [{"matchLabels": app}]}]},
+                {"endpointSelector": {"matchLabels": app}, "ingress": [{"fromEndpoints": [{"matchLabels": visitor}]}]},
+            ],
+        },
+    ]
 
 
 def render_copy(path: Path, name: str, copy_name: str) -> list[dict]:

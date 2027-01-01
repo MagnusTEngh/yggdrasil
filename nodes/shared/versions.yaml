@@ -2,3 +2,7 @@
 # talosctl in flake.nix.
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 kubernetes: 1.38.0
+# What is added to Talos on every machine, as an ID that Image Factory gives out. This one
+# adds gVisor, the sandbox for apps, and nothing else. docs/reference/machine-file.md says
+# how to change it.
+schematic: d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5

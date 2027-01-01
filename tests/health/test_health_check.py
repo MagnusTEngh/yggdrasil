@@ -278,6 +278,17 @@ class HealthCheck(unittest.TestCase):
         self.measured({f"container_memory_working_set_bytes{CONTAINER}": lambda age: (95 if age < 2 * HOUR else 50) * MIB})
         self.assert_reports("`mealie/app` used over 90% of the memory it may use, for 2 hours since yesterday")
 
+    def test_app_in_the_sandbox_with_high_memory_use(self):
+        pod = '{namespace="mealie",pod="app-1"}'
+        self.measured({
+            # What the machine says about the container itself is of no use
+            f"container_memory_working_set_bytes{CONTAINER}": 0,
+            f"pod_memory_working_set_bytes{pod}": 95 * MIB,
+            f"kube_pod_container_info{CONTAINER}": 1,
+            'kube_pod_runtimeclass_name_info{namespace="mealie",pod="app-1",runtimeclass_name="gvisor"}': 1,
+        })  # fmt: skip
+        self.assert_reports("`mealie/app` used over 90% of the memory it may use, for 24 hours since yesterday")
+
     def test_machine_with_high_memory_use(self):
         self.measured({'node_memory_MemAvailable_bytes{node="home"}': 1})
         self.assert_reports("The machine `home` used over 90% of its memory, for 24 hours since yesterday")

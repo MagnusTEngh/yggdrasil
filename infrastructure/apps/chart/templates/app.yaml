@@ -27,6 +27,10 @@ spec:
         yggdrasil/uses-database: "true"
         {{- end }}
     spec:
+      {{- if not $file.outsideSandbox }}
+      # infrastructure/apps/sandbox.yaml
+      runtimeClassName: gvisor
+      {{- end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       {{- if and $builtIn (not .Values.copyOf) }}

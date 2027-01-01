@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - find-apps.yaml
   - run-apps.yaml
+  - sandbox.yaml
   - app-job.yaml
   - backup-access.yaml
   - log-access.yaml

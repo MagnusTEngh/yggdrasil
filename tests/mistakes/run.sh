@@ -182,7 +182,7 @@ expect app-files "backup.secondCopy must be true or false" "a second copy that i
 plant_app planted 's/none: .*/nightly: {file: note}\n  stayUp: Its files never change/; $a storage: {/data: 1Gi}'
 expect app-files "backup.stayUp isn't an option" "a misspelled option for the backup"
 
-plant_app planted '/^outsideSandbox:/d'
+plant_app planted '$a outsideSandbox: true'
 expect app-files "outsideSandbox needs a reason" "no reason to run outside the sandbox"
 
 plant_app planted 's/^port:.*/port: 80/'

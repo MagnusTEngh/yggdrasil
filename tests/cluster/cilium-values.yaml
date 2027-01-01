@@ -4,6 +4,12 @@ ipam:
 kubeProxyReplacement: true
 k8sServiceHost: localhost
 k8sServicePort: 7445
+# Otherwise an app in the sandbox can't reach any Service, DNS included, because Cilium
+# would look for the app's connections where the sandbox hides them.
+# The real cluster needs this too.
+# https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/#socket-loadbalancer-bypass-in-pod-namespace
+socketLB:
+  hostNamespaceOnly: true
 securityContext:
   capabilities:
     ciliumAgent:

@@ -103,8 +103,8 @@ per problem, or nothing.
 {{- include "nightly problems" $file }}
 {{- end }}
 {{- end }}
-{{- if not (include "reason" $file.outsideSandbox) }}
-- outsideSandbox needs a reason of at least 10 characters. The sandbox isn't built yet, so for now every app must say why it can run without it.
+{{- if not (or (kindIs "invalid" $file.outsideSandbox) (include "reason" $file.outsideSandbox)) }}
+- outsideSandbox needs a reason of at least 10 characters, such as "Well-known image from the makers of Mealie". Leave it out to run the app in the sandbox.
 {{- end }}
 {{- if not (kindIs "invalid" $file.user) }}
 {{- if not (include "whole number" (list $file.user 1 2147483647)) }}

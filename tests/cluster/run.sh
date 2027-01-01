@@ -288,6 +288,26 @@ in_app() {
   kubectl -n "$1" exec deployment/app -- sh -c "$2"
 }
 
+# --- The sandbox ---
+
+# Succeeds if an app runs in the sandbox, which has a kernel log of its own
+in_sandbox() {
+  [[ $(in_app "$1" 'dmesg 2>&1') == *gVisor* ]]
+}
+
+start_step "Check the sandbox"
+for app in hello-world whole-internet saves-files keeps-records; do
+  in_sandbox "$app" || fail "$app runs outside the sandbox, without a reason in its app file"
+done
+! in_sandbox hello-again || fail "hello-again runs in the sandbox, but its app file gives a reason not to"
+# The machine allows user namespaces for the sandbox, but an app outside it must not get one.
+# If the machine still forbade them, it would say "No space left on device".
+! result=$(in_app hello-again 'unshare -U true' 2>&1) || fail "hello-again could make a user namespace"
+[[ $result == *"Operation not permitted"* ]] || fail "hello-again got no user namespace for another reason: $result"
+class=$(kubectl -n keeps-records get pod database-1 -o jsonpath='{.spec.runtimeClassName}')
+[ -z "$class" ] || fail "the database of keeps-records should run outside the sandbox, but has $class"
+finish_step
+
 # --- Databases ---
 
 # Asks keeps-records for its categories, which are in its database, or adds one. With
@@ -357,6 +377,42 @@ kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --t
 reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
 [[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "saves-files was stopped for another reason: $reason"
 kubectl -n saves-files rollout status deployment/app --timeout=2m
+finish_step
+
+start_step "Use up an app's memory and CPU"
+# Keeps this many bytes in memory, of the 128Mi that saves-files may use
+use_memory() {
+  in_app saves-files "x=\$(head -c $1 /dev/zero | tr '\\0' x); echo \${#x}"
+}
+starts() {
+  kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running \
+    -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'
+}
+before=$(starts)
+[ "$(use_memory 10000000)" = 10000000 ] && [ "$(starts)" = "$before" ] ||
+  fail "saves-files can't use the memory it may have, so this step proves nothing"
+! result=$(use_memory 400000000 2>&1) || fail "saves-files used more memory than it may: $result"
+deadline=$((SECONDS + 120))
+until [ "$(starts)" = "$((before + 1))" ]; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "saves-files was not stopped for using too much memory: $result"
+  sleep 2
+done
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+[ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files when it was stopped"
+
+# In microseconds, as the machine counts it
+cpu_used() {
+  talosctl --nodes "$NODE" --endpoints "$NODE" read "/sys/fs/cgroup/kubepods/burstable/pod$1/cpu.stat" |
+    awk '$1 == "usage_usec" { print $2 }'
+}
+pod=$(kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running -o jsonpath='{.items[0].metadata.uid}')
+before=$(cpu_used "$pod")
+in_app saves-files 'for i in 1 2 3; do timeout 10 sh -c "while :; do :; done" & done; wait' || true
+used=$((($(cpu_used "$pod") - before) / 1000))
+echo "saves-files used $used ms of CPU in 10 seconds"
+# It may use half a core, so about 5000. Without a limit, it would be 30000.
+[ "$used" -gt 3000 ] && [ "$used" -lt 10000 ] ||
+  fail "saves-files should use about 5000 ms of CPU in 10 seconds, but used $used"
 finish_step
 
 # --- Backups ---
@@ -612,6 +668,13 @@ restore copy keeps-records --backup "$good" --apps "$here/apps"
 [ "$(state_of keeps-records-copy)" = "keep me, keep me" ] || fail "the copy has other data: $(state_of keeps-records-copy)"
 in_app keeps-records-copy 'echo changed >/data/note'
 [ "$(state_of)" = "keep me, keep me" ] || fail "the copy changed keeps-records itself: $(state_of)"
+# As the script tells the platform admin to open it
+kubectl -n keeps-records-copy port-forward pod/open 8080 >"$output/port-forward.log" 2>&1 &
+background+=($!)
+for _ in 1 2; do
+  [ "$(retry 60 curl --fail --silent --show-error --max-time 5 http://localhost:8080/healthcheck)" = OK ] ||
+    fail "the copy doesn't open at the address that the script gives"
+done
 restore remove-copy keeps-records
 ! kubectl get namespace keeps-records-copy 2>/dev/null || fail "the copy is still there"
 left=$(kubectl get pv | grep keeps-records-copy || true)
@@ -926,8 +989,14 @@ expect_measured 'lvm_vg_free_size_bytes > 0'
 # The same for an app
 expect_measured 'kube_deployment_status_replicas_available{namespace="saves-files"} == 1'
 expect_measured 'kube_pod_container_status_restarts_total{namespace="saves-files"} >= 0'
-expect_measured 'container_cpu_usage_seconds_total{namespace="saves-files"} > 0'
-expect_measured 'container_memory_working_set_bytes{namespace="saves-files"} > 0'
+expect_measured 'container_cpu_usage_seconds_total{namespace="hello-again"} > 0'
+expect_measured 'container_memory_working_set_bytes{namespace="hello-again"} > 0'
+# In the sandbox, only the whole app is measured
+expect_measured 'pod_cpu_usage_seconds_total{namespace="saves-files"} > 0'
+expect_measured 'pod_memory_working_set_bytes{namespace="saves-files"} > 0'
+# The health check knows by these which apps are in the sandbox
+expect_measured 'kube_pod_runtimeclass_name_info{namespace="saves-files", runtimeclass_name="gvisor"}'
+expect_measured 'kube_pod_container_info{namespace="saves-files"}'
 expect_measured 'kubelet_volume_stats_used_bytes{namespace="saves-files"} > 0'
 # A failed restore check, for the alerts that come later
 expect_measured 'kube_job_failed{namespace="hello-again",job_name="lacks-file",condition="true"} == 1'

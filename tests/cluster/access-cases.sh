@@ -138,7 +138,8 @@ may_do_more_than_read() {
 }
 
 # Opens a connection from an app to an address and a port. whole-internet may
-# reach the most of all apps, so what it can't reach is closed to every app.
+# reach the most of all apps, so what it can't reach is closed to every app. It runs in
+# the sandbox, and so do hello-world and saves-files. hello-again runs outside it.
 # "platform" is a pod of the platform, which may reach everything, and "backup"
 # has the service account of the nightly backup of saves-files. "restore-check" has
 # the one of its weekly restore check.
@@ -277,7 +278,7 @@ opens_page() {
 for account in backup restore-check; do
   kubectl -n saves-files get deployment app -o json |
     jq --arg account "$account" '{apiVersion: "v1", kind: "Pod", metadata: {name: "as-\($account)"},
-      spec: (.spec.template.spec | del(.volumes, .containers[0].volumeMounts) + {serviceAccountName: $account})}' |
+      spec: (.spec.template.spec | del(.runtimeClassName, .volumes, .containers[0].volumeMounts) + {serviceAccountName: $account})}' |
     kubectl -n saves-files apply -f - >/dev/null
 done
 kubectl -n saves-files wait pod/as-backup pod/as-restore-check --for=condition=Ready --timeout=2m >/dev/null
@@ -440,6 +441,10 @@ access_case "the home network through a name that an app lists" 'timed out' \
 access_case "a name that an app doesn't list" 'does not resolve' \
   allowed connects hello-again github.com 443 \
   refused connects hello-again gitlab.com 443
+
+access_case "a name that an app in the sandbox doesn't list" 'does not resolve' \
+  allowed connects saves-files github.com 443 \
+  refused connects saves-files gitlab.com 443
 
 access_case "a name for an app that lists nothing" 'does not resolve' \
   allowed connects hello-again github.com 443 \

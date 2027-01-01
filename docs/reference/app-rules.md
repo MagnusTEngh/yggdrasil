@@ -6,7 +6,7 @@ when: you want to add an app, review one, or need to know what an app may do and
 # Rules for Apps
 
 !!! warning "Only runs on the test cluster so far"
-    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access), [access groups](#who-can-open-an-app), storage, databases and the nightly [backup](backups.md) with its weekly check. The sandbox isn't built yet. [App File](app-file.md) says which options already work.
+    This page describes what has been decided. [What is refused](#what-is-refused) already works. So do [internet access](#internet-access), [access groups](#who-can-open-an-app), storage, databases and the nightly [backup](backups.md) with its weekly check. So does [the sandbox](#the-sandbox). [App File](app-file.md) says which options already work.
 
 Try your app against these rules first: [Test an App on Your Computer](../how-to/test-an-app-on-your-computer.md).
 
@@ -25,8 +25,21 @@ You add one [app file](app-file.md) and choose from its options. You don't write
 - The image decides, not the person who asked for the app.
 - For an image you build yourself, the source code and the image are public, and GitHub builds the image from that source.
 - The app file names one exact version of the image, so that it can't be swapped afterwards.
-- Databases run by the platform stay outside the sandbox.
-- If an app can't work in the sandbox, first change its settings, change the app or pick another one. As a last resort, the platform admin can allow it to run outside, with the reason written in the app file.
+
+## The sandbox
+
+The sandbox is [gVisor](https://gvisor.dev/docs/), an extra wall between an app and the machine. An app runs in it unless its app file has `outsideSandbox` with a reason. The platform admin accepts only two reasons:
+
+1. **The image is well-known**, as in the table above. Write whose image it is.
+2. **The app can't work in the sandbox.** This is a last resort. First change its settings, change the app or pick another one. Write what fails.
+
+What is different in the sandbox:
+
+- The sandbox itself uses some of the app's memory. If an app is stopped for using too much, give it a little more.
+- Reading and writing many small files is slower.
+- Access, internet names, limits and backups work the same as outside it.
+
+Databases run by the platform stay outside the sandbox, because it [slows them down](https://gvisor.dev/docs/user_guide/production/). That needs no reason in the app file.
 
 ## Database
 

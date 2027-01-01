@@ -70,7 +70,10 @@ Measurements are looked up with [MetricsQL](https://docs.victoriametrics.com/vic
 | Restarts | `kube_pod_container_status_restarts_total{namespace="<app>"}` | `resets((time() - node_boot_time_seconds)[90d:5m])` |
 | CPU, in cores | `rate(container_cpu_usage_seconds_total{namespace="<app>"}[5m])` | `sum(rate(node_cpu_seconds_total{mode!="idle"}[5m]))` |
 | Memory, in bytes | `container_memory_working_set_bytes{namespace="<app>"}` | `node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes` |
+| CPU and memory in [the sandbox](app-rules.md#the-sandbox) | `rate(pod_cpu_usage_seconds_total{namespace="<app>"}[5m])` and `pod_memory_working_set_bytes{namespace="<app>"}` | |
 | Storage, in bytes | `kubelet_volume_stats_used_bytes{namespace="<app>"}` | `node_filesystem_avail_bytes{mountpoint="/var"}` is left for the system, and `lvm_vg_free_size_bytes` can still be given to apps |
+
+The names that start with `pod_` count everything in a pod together. They exist for every app, but for one in the sandbox they are the only right ones, because the machine can't see its containers apart.
 
 Logs are looked up with [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/):
 
