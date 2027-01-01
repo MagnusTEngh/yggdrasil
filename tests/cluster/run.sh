@@ -795,16 +795,21 @@ done
 log_in kari fake-password-of-kari || fail "kari could not log in"
 [ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
 homepage_of_kari=$(homepage kari)
-join eva family "$(invite family)" fake-password-of-eva || fail "eva could not join"
-log_in eva fake-password-of-eva || fail "eva could not log in"
-opens_app eva hello-again || fail "eva can't open hello-again"
-as_authentik_admin DELETE "/api/v3/core/users/$(person_id eva)/"
-deadline=$((SECONDS + 120))
-while result=$(opens_app eva hello-again); do
-  [ "$SECONDS" -lt "$deadline" ] || fail "eva can still open hello-again after being removed"
-  sleep 5
+for person in eva liv; do
+  join "$person" family "$(invite family)" "fake-password-of-$person" || fail "$person could not join"
+  log_in "$person" "fake-password-of-$person" || fail "$person could not log in"
+  opens_app "$person" hello-again || fail "$person can't open hello-again"
 done
-[[ $result == *"Authentik asks to log in"* ]] || fail "eva can't open hello-again for another reason: $result"
+as_authentik_admin DELETE "/api/v3/core/users/$(person_id eva)/"
+as_authentik_admin PATCH "/api/v3/core/users/$(person_id liv)/" '{"is_active": false}' >/dev/null
+deadline=$((SECONDS + 120))
+for person in eva liv; do
+  while result=$(opens_app "$person" hello-again); do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$person can still open hello-again after being removed"
+    sleep 5
+  done
+  [[ $result == *"Authentik asks to log in"* ]] || fail "$person can't open hello-again for another reason: $result"
+done
 finish_step
 
 start_step "Let Git change the access groups"
@@ -828,6 +833,32 @@ flux resume kustomization login
 as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.results[0].is_superuser' >/dev/null ||
   fail "Authentik did not take the access groups from Git, so this step proves nothing"
 [ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
+finish_step
+
+# As after a restore, when the database has an old rule. The worker is off, because it would
+# put the rule back too, but only after Authentik has opened.
+start_step "Put back an old rule about who may open an app"
+flux suspend helmrelease authentik
+kubectl -n login scale deployment/authentik-worker --replicas 0
+kubectl -n login wait pod -l app.kubernetes.io/component=worker --for=delete --timeout=2m
+rule=$(as_authentik_admin GET '/api/v3/policies/expression/?name=Access%20to%20hello-world' |
+  jq --exit-status --raw-output '.results[] | select(.name == "Access to hello-world").pk')
+as_authentik_admin PATCH "/api/v3/policies/expression/$rule/" '{"expression": "return True"}' >/dev/null
+deadline=$((SECONDS + 150))
+until sees_app kari hello-world; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "the changed rule did not open hello-world, so this step proves nothing"
+  sleep 5
+done
+kubectl -n login rollout restart deployment/authentik-server
+kubectl -n login rollout status deployment/authentik-server --timeout=5m
+# It remembers for a minute who may see what
+deadline=$((SECONDS + 150))
+while ! apps=$(homepage kari) || grep -qx hello-world <<<"$apps"; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "Authentik opened with an old rule, and kari sees: $apps"
+  sleep 5
+done
+kubectl -n login scale deployment/authentik-worker --replicas 1
+flux resume helmrelease authentik
 finish_step
 
 # Authentik opens a little later than its pod says
@@ -1009,14 +1040,23 @@ git rm -r -q --cached tests/cluster/apps/without-group
 changed_commit=$(git "${as_test[@]}" commit-tree "$(git write-tree)" -p "$commit" -m "Change who may open an app")
 git update-ref refs/heads/being-tested "$changed_commit"
 unset GIT_INDEX_FILE GIT_DIR
+# The name of hello-world leads past Authentik afterwards, so the app must not open before
+# it has its own login. Looks all the time, because that could be short.
+while true; do
+  page=$(opens platform hello-world shared /env 2>&1) || true
+  [[ $page != *APP_URL=* ]] || [[ $page == *LOGIN_ID=hello-world* ]] || echo "opened to everyone: $page"
+  sleep 0.5
+done >"$work/hello-world-opened" &
+looking=$!
+background+=("$looking")
 switch_commit "$commit" "$changed_commit"
 deadline=$((SECONDS + 300))
-# Its name leads past Authentik now, so it must not open before it has its own login
-until page=$(opens platform hello-world shared /env 2>&1) && [[ $page == *LOGIN_ID=hello-world* ]]; do
-  [[ $page != *APP_URL=* ]] || fail "hello-world opened to everyone before it had its own login"
-  [ "$SECONDS" -lt "$deadline" ] || fail "hello-world did not get its own login: $page"
-  sleep 1
+until opens platform hello-world shared /env | grep -F LOGIN_ID=hello-world; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "hello-world did not get its own login"
+  sleep 3
 done
+kill "$looking"
+[ ! -s "$work/hello-world-opened" ] || fail "hello-world had no login for a while: $(cat "$work/hello-world-opened")"
 until opens_app ola hello-again; do
   [ "$SECONDS" -lt "$deadline" ] || fail "ola can't open hello-again, which is now for friends"
   sleep 5

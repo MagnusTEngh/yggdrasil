@@ -51,7 +51,7 @@ Everyone who may open the app gets it on their homepage at `login.<domain>`.
 | Change | When |
 | --- | --- |
 | Someone gets access | A few minutes after the merge |
-| Someone loses access, with Authentik's page in front | Within a day, or when they log in again |
-| Someone loses access, with the app's own login | When the app asks them to log in again, which the app decides |
+| A group or its member loses access, with Authentik's page in front | Within a day, or when they log in again |
+| A group or its member loses access, with the app's own login | When the app asks them to log in again, which the app decides |
 
-To shut someone out at once, ask the platform admin.
+To shut someone out at once, ask the platform admin. Removing a person from Yggdrasil closes the apps with Authentik's page in front within two minutes.
