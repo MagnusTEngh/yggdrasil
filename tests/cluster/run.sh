@@ -853,6 +853,11 @@ wait_for_job flux-system monitoring "$commit"
 # From adding kari, and from the change above
 expect_message Urgent "The access group \`family\` changed"
 expect_message Urgent "The access group \`admin\` changed"
+# On kari's own page, and back again
+for groups in "$(group_id family)\", \"$(group_id friends)" "$(group_id family)"; do
+  as_authentik_admin PATCH "/api/v3/core/users/$kari/" "{\"groups\": [\"$groups\"]}" >/dev/null
+done
+expect_message Urgent "Someone's access groups or roles changed"
 finish_step
 
 # The rules, but with seconds instead of minutes, and a disk that is "almost full" a
@@ -1092,7 +1097,7 @@ start_step "Look at all urgent messages"
 expect_message Solved "The shared entrance has been down for 10 minutes. Nobody can open an app"
 # Everything that was caused on purpose. Nothing else may be sent.
 others=$(sed -n 's/^alert [^ ]* //p' "$output/outside.log" | jq -r . | sed -E 's/^(Urgent|Solved): //' |
-  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours|- The access group \`(family|admin)\` changed|- Someone was deleted, also from their access groups" || true)
+  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours|- The access group \`(family|admin)\` changed|- Someone's access groups or roles changed|- Someone was deleted, also from their access groups" || true)
 [ -z "$others" ] || fail "nobody caused these urgent messages: $others"
 finish_step
 

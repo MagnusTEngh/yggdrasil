@@ -1,5 +1,5 @@
 ---
-what: What is measured and logged about the machine and each app, how long it is kept, who can see it, the names to look it up by, and which events send a message at once and what the daily health check reports
+what: What is measured and logged about the machine and each app, how long it is kept, who can see it, the names to look it up by, which urgent alerts are sent, and what the daily health check reports
 when: you own an app and want to know what is collected about it, look up a measurement or a log, or want to know what the platform admin is warned about
 ---
 
@@ -45,7 +45,7 @@ These can't wait for the morning. The platform admin gets a message on Discord a
 | A backup failed | Both tries failed, for an app or the login |
 | A backup is too old | The newest one is older than 26 hours, or there is still none 26 hours after backups were turned on |
 | A [restore check](backups.md#checks) failed | Both tries failed |
-| An access group changed | Someone changed a group, or who is in it, in Authentik, or deleted a person there. The message doesn't name people. A change in Git sends nothing, because it was already approved |
+| An access group changed | Someone changed a group, who is in it, or a person's roles in Authentik, or deleted a person there. The message doesn't name people. A change in Git sends nothing, because it was already approved |
 
 When it is over, another message says **Solved**, except for an access group. What is still wrong after a day is sent again.
 

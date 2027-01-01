@@ -3,7 +3,8 @@ kind: Namespace
 metadata:
   name: monitoring
   labels:
-    # Two parts read the machine's own files: its logs, and how full its disk is
+    # Three parts use the machine itself: they read its logs, how full its disk is, and
+    # what its disks say about their health
     pod-security.kubernetes.io/enforce: privileged
 ---
 # Lets debugging agents read the logs of this platform part. Those must never hold
