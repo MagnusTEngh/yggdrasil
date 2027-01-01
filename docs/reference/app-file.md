@@ -201,11 +201,11 @@ Use these in `settings`, so that no address or password is written in the file.
 
 ## Larger example
 
-Mealie with a database, its own login and nightly backup. It shows what the finished file will look like, and is refused until `statistics` is built:
+Mealie with a database, its own login and nightly backup. It runs on the test cluster exactly as written here:
 
 ```yaml
 owner: MagnusTEngh
-image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:…
+image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
 outsideSandbox: Well-known image from the makers of Mealie
 port: 9000
 memory: 1000Mi
@@ -226,7 +226,6 @@ backup:
   nightly:
     table: recipes
 
-statistics: true
 settings:
   BASE_URL: $(APP_URL)
   DB_ENGINE: postgres
@@ -238,4 +237,14 @@ settings:
   OIDC_CONFIGURATION_URL: $(LOGIN_URL)
   OIDC_CLIENT_ID: $(LOGIN_ID)
   OIDC_CLIENT_SECRET: $(LOGIN_SECRET)
+  # People in this access group are admins in Mealie too
+  OIDC_ADMIN_GROUP: admin
+  # Authentik doesn't check addresses, but lets nobody take one that is in use
+  OIDC_REQUIRES_EMAIL_VERIFICATION: "false"
+  # Only hides the password fields. The line below it refuses every password, also that
+  # of the admin that Mealie starts with, which is the same everywhere.
+  ALLOW_PASSWORD_LOGIN: "false"
+  SECURITY_MAX_LOGIN_ATTEMPTS: "0"
 ```
+
+The weekly restore check fails until someone has added the first recipe.

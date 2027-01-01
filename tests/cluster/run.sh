@@ -159,7 +159,7 @@ endpoints:
   - addresses: ["$HOST"]
 YAML
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
-touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login"
+touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login" "$work/pings/mealie"
 # Has the S3 interface, like the real store
 ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
   versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
@@ -896,6 +896,11 @@ log_in akadmin "$admin_password" ||
 # The restore let the nightly backup run again
 pause_schedules login
 finish_step
+
+# --- Mealie ---
+
+# shellcheck source=tests/cluster/mealie.sh
+source "$here/mealie.sh"
 
 # --- Measurements and logs ---
 

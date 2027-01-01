@@ -12,8 +12,8 @@
 # A command succeeds if it got access. If not, it fails and prints why.
 #
 # run_in and opens, which some commands use, and the platform's pod are in run.sh.
-# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, and people.sh makes
-# the people they use.
+# ask_authentik, opens_app, logs_in_at_app and sees_app are in login.sh, ask_mealie and
+# logs_in_at_mealie in mealie.sh, and people.sh makes the people they use.
 
 access_case() {
   local what=$1 expected=$2 allowed=() refused=() result
@@ -621,6 +621,14 @@ access_case "an app with its own login without logging in" 'Authentik asks to lo
 access_case "an app with its own login for someone in another access group" 'Authentik says no$' \
   allowed logs_in_at_app kari \
   refused logs_in_at_app ola
+
+access_case "Mealie for someone in another access group" 'Authentik says no$' \
+  allowed logs_in_at_mealie kari \
+  refused logs_in_at_mealie ola
+
+access_case "Mealie's recipes for someone who isn't logged in" 'error: 401' \
+  allowed ask_mealie kari GET /recipes \
+  refused ask_mealie nobody GET /recipes
 
 access_case "Authentik for an app without its own login" 'timed out' \
   allowed connects own-login authentik-server.login 80 \

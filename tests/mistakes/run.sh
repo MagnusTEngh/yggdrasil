@@ -284,6 +284,9 @@ expect app-files "no file named app.yaml" "an app file with the wrong name"
 sed -i 's/^memory: 128Mi$/memory: 256Mi/' docs/reference/app-file.md
 expect app-files "The smallest example must be the same" "an example in the docs that isn't tested"
 
+sed -i 's/^memory: 1000Mi$/memory: 2000Mi/' docs/reference/app-file.md
+expect app-files "The larger example must be the same" "the larger example changed only in the docs"
+
 # --- Backups ---
 
 sed -i 's/--keep-within-daily 7d //' infrastructure/apps/chart/files/backup.sh

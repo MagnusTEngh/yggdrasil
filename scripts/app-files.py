@@ -6,7 +6,7 @@ Usage: nix develop -c scripts/app-files.py
 The rules for what is in a file are in infrastructure/apps/chart, so that the
 cluster refuses the same things. This adds what only a check can see: the
 folder's name, lines that YAML would silently drop, and the fingerprint that is
-missing from an image. It also checks that the example in the docs is the app that runs on the test cluster.
+missing from an image. It also checks that the examples in the docs are the apps that run on the test cluster.
 """
 
 import re
@@ -27,7 +27,7 @@ ACCESS_GROUPS = PLATFORM_PARTS / "login" / "access-groups.yaml"
 TEST_APPS = REPO / "tests" / "cluster" / "apps"
 APP_FOLDERS = [REPO / "apps", TEST_APPS]
 DOCS_PAGE = REPO / "docs" / "reference" / "app-file.md"
-DOCS_EXAMPLE = TEST_APPS / "hello-world" / "app.yaml"
+DOCS_EXAMPLES = {"smallest": TEST_APPS / "hello-world" / "app.yaml", "larger": TEST_APPS / "mealie" / "app.yaml"}
 
 
 def name_problems(name: str) -> list[str]:
@@ -118,10 +118,11 @@ def main() -> int:
             print(f"{folder.relative_to(REPO)}/app.yaml")
             for problem in problems:
                 print(f"  - {problem}")
-    if f"```yaml\n{DOCS_EXAMPLE.read_text()}```" not in DOCS_PAGE.read_text():
-        failed = True
-        print(f"{DOCS_PAGE.relative_to(REPO)}")
-        print(f"  - The smallest example must be the same as {DOCS_EXAMPLE.relative_to(REPO)}.")
+    for size, example in DOCS_EXAMPLES.items():
+        if f"```yaml\n{example.read_text()}```" not in DOCS_PAGE.read_text():
+            failed = True
+            print(f"{DOCS_PAGE.relative_to(REPO)}")
+            print(f"  - The {size} example must be the same as {example.relative_to(REPO)}.")
     return 1 if failed else 0
 
 

@@ -43,6 +43,8 @@ Everyone who may open the app gets it on their homepage at `login.<domain>`.
 
 3. Turn off the app's other ways in, such as open sign-up, passwords and guest access.
 
+    Look for an account that every new copy of the app starts with, too. The [larger example](../reference/app-file.md#larger-example) shows how Mealie refuses every password, also the well-known one of its first admin.
+
 !!! warning "The app itself keeps people out"
     With `built-in`, everyone who can reach the shared entrance can reach the app's own pages. Authentik only refuses the login of people outside your access groups. Whatever the app shows without a login is open to all of them.
 

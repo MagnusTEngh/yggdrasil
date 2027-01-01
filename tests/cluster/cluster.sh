@@ -158,7 +158,7 @@ start_cluster() {
   (
     cd "$work" || exit
     talos_root timeout --foreground 10m talosctl cluster create qemu --name "$CLUSTER" \
-      --presets iso,maintenance --workers 0 --cpus-controlplanes 4 --memory-controlplanes 8GiB \
+      --presets iso,maintenance --workers 0 --cpus-controlplanes 4 --memory-controlplanes 10GiB \
       --disks virtio:60GiB
   )
   own_work_files
