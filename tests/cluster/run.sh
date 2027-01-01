@@ -827,7 +827,7 @@ finish_step
 
 start_step "Let Git change the access groups"
 blueprint() {
-  as_authentik_admin GET '/api/v3/managed/blueprints/?search=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
+  as_authentik_admin GET '/api/v3/managed/blueprints/?name=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
 }
 as_authentik_admin PATCH "/api/v3/core/groups/$(group_id admin)/" '{"is_superuser": false}' >/dev/null
 applied=$(blueprint last_applied)
