@@ -795,23 +795,6 @@ done
 log_in kari fake-password-of-kari || fail "kari could not log in"
 [ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
 homepage_of_kari=$(homepage kari)
-for person in eva liv; do
-  join "$person" family "$(invite family)" "fake-password-of-$person" || fail "$person could not join"
-  log_in "$person" "fake-password-of-$person" || fail "$person could not log in"
-  opens_app "$person" hello-again || fail "$person can't open hello-again"
-done
-as_authentik_admin DELETE "/api/v3/core/users/$(person_id eva)/"
-as_authentik_admin PATCH "/api/v3/core/users/$(person_id liv)/" '{"is_active": false}' >/dev/null
-deadline=$((SECONDS + 120))
-for person in eva liv; do
-  while result=$(opens_app "$person" hello-again); do
-    [ "$SECONDS" -lt "$deadline" ] || fail "$person can still open hello-again after being removed"
-    sleep 5
-  done
-  [[ $result == *"Authentik asks to log in"* ]] || fail "$person can't open hello-again for another reason: $result"
-done
-# Was still in family
-as_authentik_admin DELETE "/api/v3/core/users/$(person_id liv)/"
 finish_step
 
 start_step "Let Git change the access groups"
@@ -1018,6 +1001,26 @@ as_agent --namespace storage logs daemonset/openebs-lvm-lvm-localpv-node --all-c
   fail "a debugging agent can't read the logs of the storage driver"
 # shellcheck source=tests/cluster/access-cases.sh
 source "$here/access-cases.sh"
+finish_step
+
+start_step "Close the apps for someone who is removed"
+for person in eva liv; do
+  join "$person" family "$(invite family)" "fake-password-of-$person" || fail "$person could not join"
+  log_in "$person" "fake-password-of-$person" || fail "$person could not log in"
+  opens_app "$person" hello-again || fail "$person can't open hello-again"
+done
+as_authentik_admin DELETE "/api/v3/core/users/$(person_id eva)/"
+as_authentik_admin PATCH "/api/v3/core/users/$(person_id liv)/" '{"is_active": false}' >/dev/null
+# Authentik tells the part in front of the apps what changed, one thing at a time. After it
+# started, or after a change of the apps, it is busy with that for some minutes.
+deadline=$((SECONDS + 900))
+for person in eva liv; do
+  while result=$(opens_app "$person" hello-again); do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$person can still open hello-again after being removed"
+    sleep 5
+  done
+  [[ $result == *"Authentik asks to log in"* ]] || fail "$person can't open hello-again for another reason: $result"
+done
 finish_step
 
 start_step "Change who may open an app"
