@@ -17,8 +17,9 @@ spec:
             - port: "10000"
               protocol: TCP
 ---
-# Nothing else gets in, and no app that gives itself that label. Sablier reaches only Kubernetes. infrastructure/apps/keep-apart.yaml
-# leaves it out, because that closes the way to Kubernetes.
+# Only the start page and games get in. An app that gives itself the label above doesn't.
+# Sablier reaches only Kubernetes. infrastructure/apps/keep-apart.yaml leaves it out, because
+# that closes the way to Kubernetes.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

@@ -287,6 +287,9 @@ expect app-files "The smallest example must be the same" "an example in the docs
 sed -i 's/^small-game: .*/small-game: [freinds]/' tests/cluster/game-servers/start-pages.yaml
 expect app-files "small-game: There is no access group named freinds" "a game server with a misspelled access group"
 
+sed -i 's/^small-game: .*/small-game: friends/' tests/cluster/game-servers/start-pages.yaml
+expect app-files "small-game: Write its access groups as a list" "a game server whose access group isn't in a list"
+
 echo 'hello-world: [friends]' >>tests/cluster/game-servers/start-pages.yaml
 expect app-files "hello-world: An app has this name already" "a game server with the name of an app"
 

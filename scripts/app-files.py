@@ -36,16 +36,16 @@ DOCS_PAGE = REPO / "docs" / "reference" / "app-file.md"
 DOCS_EXAMPLE = TEST_APPS / "hello-world" / "app.yaml"
 
 
-def name_problems(name: str) -> list[str]:
+def name_problems(name: str, called: str = "folder name") -> list[str]:
     if not re.fullmatch(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?", name):
         return [
-            "The folder name becomes the app's address, so it may only have small letters, "
+            f"The {called} becomes the app's address, so it may only have small letters, "
             "numbers and -. It must start with a letter, end with a letter or number, "
             "and have at most 63 characters."
         ]
     # infrastructure/apps/find-apps.yaml refuses the names in the pattern too
     if re.match(r"default$|admin$|cert-manager$|entrances$|monitoring$|kube-|flux-|cilium-", name) or (PLATFORM_PARTS / name).is_dir():
-        return ["The folder name is used by the platform. Choose another one."]
+        return [f"The {called} is used by the platform. Choose another one."]
     return []
 
 
@@ -127,7 +127,7 @@ def start_page_problems(path: Path, apps: Path) -> list[str]:
     }
     problems = []
     for game, access in yaml.safe_load(path.read_text()).items():
-        problems += [f"{game}: {problem}".replace("The folder name", "The name") for problem in name_problems(game)]
+        problems += [f"{game}: {problem}" for problem in name_problems(game, "name")]
         if (apps / game).is_dir():
             problems.append(f"{game}: An app has this name already. Choose another one.")
         if not isinstance(access, list):
