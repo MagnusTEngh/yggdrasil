@@ -366,19 +366,24 @@ finish_step
 ask_neighbour() {
   neighbour=$1
   : >"$work/answers"
+  rm -f "$work/stop-asking"
+  # Without open_app, because timeout can't run a function
   while true; do
     if timeout 5 kubectl get --raw "/api/v1/namespaces/$neighbour/services/app:http/proxy/" >/dev/null 2>&1; then
       echo yes
     else
       echo no
     fi >>"$work/answers"
+    [ ! -e "$work/stop-asking" ] || break
     sleep 1
   done &
   asking=$!
   background+=("$asking")
 }
 neighbour_answered() {
-  kill "$asking"
+  # It asks a last time, so that a page that never comes counts too
+  touch "$work/stop-asking"
+  wait "$asking"
   ! grep -q no "$work/answers" || fail "$neighbour stopped answering while $1"
   grep -q yes "$work/answers" || fail "nobody asked $neighbour, so this step proves nothing"
 }
@@ -416,9 +421,13 @@ fill_disk() {
   reason=$(kubectl -n "$app" get "$pod" -o jsonpath='{.status.message}')
   [[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "$app was stopped for another reason: $reason"
   kubectl -n "$app" rollout status deployment/app --timeout=2m
-  # Kubernetes keeps the stopped one, which later steps could take for the app
-  kubectl -n "$app" delete "$pod"
   neighbour_answered "$app filled the disk"
+}
+
+# Prints something about an app's pod. Kubernetes keeps the one that it stopped above,
+# which the first backup must also be able to handle.
+running_pod() {
+  kubectl -n "$1" get pod -l "app=$1" --field-selector status.phase=Running -o jsonpath="{.items[0].$2}"
 }
 
 # Keeps this many bytes in the memory of an app
@@ -426,12 +435,13 @@ use_memory() {
   in_app "$1" "x=\$(head -c $2 /dev/zero | tr '\\0' x); echo \${#x}"
 }
 restarts() {
-  kubectl -n "$1" get pod -l "app=$1" -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'
+  running_pod "$1" 'status.containerStatuses[0].restartCount'
 }
 
 use_up_memory() {
   local app=$1 other=$2 before result deadline
   before=$(restarts "$app")
+  # Far below the limit of both apps, and then far above it
   [ "$(use_memory "$app" 5000000)" = 5000000 ] && [ "$(restarts "$app")" = "$before" ] ||
     fail "$app can't use the memory it may have, so this step proves nothing"
   ask_neighbour "$other"
@@ -442,6 +452,7 @@ use_up_memory() {
     sleep 2
   done
   kubectl -n "$app" rollout status deployment/app --timeout=2m
+  echo "Kubernetes says that $app was stopped because of: $(running_pod "$app" 'status.containerStatuses[0].lastState.terminated.reason')"
   neighbour_answered "$app used up its memory"
 }
 
@@ -453,42 +464,46 @@ cpu_used() {
 
 # $3 is what the app may use in 10 seconds, in milliseconds
 use_up_cpu() {
-  local app=$1 other=$2 limit=$3 pod before used
-  pod=$(kubectl -n "$app" get pod -l "app=$app" -o jsonpath='{.items[0].metadata.uid}')
+  local app=$1 other=$2 expected=$3 pod before used
+  pod=$(running_pod "$app" metadata.uid)
   before=$(cpu_used "$pod")
   ask_neighbour "$other"
-  in_app "$app" 'for i in 1 2 3; do timeout 10 sh -c "while :; do :; done" & done; wait' || true
+  in_app "$app" 'for i in $(seq 8); do timeout 10 sh -c "while :; do :; done" & done; wait' || true
   used=$((($(cpu_used "$pod") - before) / 1000))
   echo "$app used $used ms of CPU in 10 seconds"
-  # Without a limit, it would be 30000
-  [ "$used" -gt $((limit * 6 / 10)) ] && [ "$used" -lt $((limit * 2)) ] ||
-    fail "$app should use about $limit ms of CPU in 10 seconds, but used $used"
+  # Without a limit, it would take all four cores of the machine, which is 40000
+  [ "$used" -gt $((expected * 6 / 10)) ] && [ "$used" -lt $((expected * 2)) ] ||
+    fail "$app should use about $expected ms of CPU in 10 seconds, but used $used"
   neighbour_answered "$app used up its CPU"
 }
 
-in_app saves-files 'echo keep me >/data/note'
-in_app hello-again 'echo saved >/data/note'
-# saves-files runs in the sandbox and hello-again outside it
-while read -r app other cpu; do
+be_greedy() {
+  local app=$1 other=$2 cpu=$3 note
   start_step "Fill the storage of $app"
-  fill_storage "$app" "$other" </dev/null
+  note=$(in_app "$app" 'cat /data/note')
+  fill_storage "$app" "$other"
   finish_step
   start_step "Fill the disk from $app"
-  fill_disk "$app" "$other" </dev/null
+  fill_disk "$app" "$other"
   finish_step
-  start_step "Use up $app's memory"
-  use_up_memory "$app" "$other" </dev/null
+  start_step "Use up memory of $app"
+  use_up_memory "$app" "$other"
   finish_step
-  start_step "Use up $app's CPU"
-  use_up_cpu "$app" "$other" "$cpu" </dev/null
-  in_app "$app" 'rm /data/filler' </dev/null
+  start_step "Use up CPU of $app"
+  use_up_cpu "$app" "$other" "$cpu"
+  # Full until here, because an app must also be able to start again with full storage
+  in_app "$app" 'rm /data/filler'
+  [ "$(in_app "$app" 'cat /data/note')" = "$note" ] || fail "$app lost its files when it was stopped"
   finish_step
-done <<APPS
-saves-files hello-again 5000
-hello-again saves-files 2500
-APPS
-[ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files when it was stopped"
-[ "$(in_app hello-again 'cat /data/note')" = saved ] || fail "hello-again lost its files when it was stopped"
+}
+
+start_step "Save something in two apps"
+in_app saves-files 'echo keep me >/data/note'
+in_app hello-again 'echo saved >/data/note'
+finish_step
+# In the sandbox, and then outside it
+be_greedy saves-files hello-again 5000
+be_greedy hello-again saves-files 2500
 
 # --- Backups ---
 
