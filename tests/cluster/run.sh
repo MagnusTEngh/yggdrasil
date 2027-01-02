@@ -439,7 +439,7 @@ restarts() {
 }
 
 use_up_memory() {
-  local app=$1 other=$2 before result deadline
+  local app=$1 other=$2 before result deadline reason
   before=$(restarts "$app")
   # Far below the limit of both apps, and then far above it
   [ "$(use_memory "$app" 5000000)" = 5000000 ] && [ "$(restarts "$app")" = "$before" ] ||
@@ -452,7 +452,8 @@ use_up_memory() {
     sleep 2
   done
   kubectl -n "$app" rollout status deployment/app --timeout=2m
-  echo "Kubernetes says that $app was stopped because of: $(running_pod "$app" 'status.containerStatuses[0].lastState.terminated.reason')"
+  reason=$(running_pod "$app" 'status.containerStatuses[0].lastState.terminated.reason')
+  [ "$reason" = OOMKilled ] || fail "$app was stopped for another reason than its memory: $reason"
   neighbour_answered "$app used up its memory"
 }
 
