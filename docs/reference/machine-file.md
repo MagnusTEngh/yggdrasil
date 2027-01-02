@@ -46,9 +46,10 @@ The machine gets the labels `yggdrasil/availability` and `yggdrasil/cost`.
 | Setting | Place |
 | --- | --- |
 | About one machine, safe to show | `nodes/<name>.yaml` |
-| Talos settings for all machines | `nodes/shared/all.yaml`, when there are any |
+| Talos settings for all machines | `nodes/shared/all.yaml` |
 | Talos settings for one role | `nodes/shared/control-plane.yaml` or `nodes/shared/worker.yaml` |
 | The version of Kubernetes on every machine | `nodes/shared/versions.yaml` |
+| What is added to Talos on every machine | `schematic` in `nodes/shared/versions.yaml` |
 | The version of Talos on every machine | `talosctlVersion` in `flake.nix` |
 | Addresses and secrets | `nodes/` in the admin repo |
 
@@ -101,6 +102,35 @@ talosctl --nodes <address> get vgs
 ```
 
 A `worker` gets no storage for apps, because it may be an on-demand node, and those hold none.
+
+## The sandbox
+
+Apps run in [a sandbox](app-rules.md#the-sandbox), gVisor, which isn't part of Talos. Two things in `nodes/shared/` bring it to every machine:
+
+- **`schematic`** in `versions.yaml` picks a Talos that has gVisor added. It is the ID that [Image Factory](https://docs.siderolabs.com/talos/v1.15/platform-specific-installations/boot-assets) gives to a list of additions. Upgrades keep the additions.
+- **`user.max_user_namespaces`** in `all.yaml` loosens a setting, because [gVisor needs it](https://github.com/siderolabs/extensions/tree/release-1.15/container-runtime/gvisor).
+
+!!! warning "What the loosened setting means"
+    Talos normally forbids user namespaces, which let a program act as root in a small world of its own. Mistakes in Linux have let programs break out that way. Here, an app still can't make one: an app in the sandbox never reaches Linux itself, and for an app outside it, the cluster insists on `seccompProfile: RuntimeDefault`, which [blocks them](https://github.com/containerd/containerd/blob/main/contrib/seccomp/seccomp_default.go). What can are the platform parts that `infrastructure/apps/refuse-unsafe.yaml` leaves alone.
+
+To add something else to Talos, send the whole list to Image Factory. It answers with the new ID:
+
+```bash
+curl --data-binary @- https://factory.talos.dev/schematics <<'YAML'
+customization:
+  systemExtensions:
+    officialExtensions:
+      - siderolabs/gvisor
+YAML
+```
+
+Put the ID in `versions.yaml`, and change the list in `tests/nodes/test_nodes.py`. A machine that is already installed gets it with the [upgrade script](upgrade-script.md) and `--schematic <ID>`.
+
+To check a machine, look for `gvisor` in the list that this prints:
+
+```bash
+talosctl --nodes <address> get extensions
+```
 
 ## Update the node table
 

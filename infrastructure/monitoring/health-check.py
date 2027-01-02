@@ -47,10 +47,17 @@ CHECKS = [
         "`{namespace}/{container}` restarted {value:.0f} times since yesterday",
         "sum by (namespace, container) (increase(kube_pod_container_status_restarts_total[24h])) >= 3",
     ),
-    # Looks every 5 minutes, so 12 times is an hour. A short peak is harmless.
+    # Looks every 5 minutes, so 12 times is an hour. A short peak is harmless. An app in
+    # the sandbox is measured as a whole pod, against the limits of its containers together.
     (
         "`{namespace}/{container}` used over 90% of the memory it may use, for {value:.0f} hours since yesterday",
         """count_over_time((max by (namespace, container) (
+             (
+               max by (namespace, pod) (pod_memory_working_set_bytes)
+               / sum by (namespace, pod) (kube_pod_container_resource_limits{resource="memory"})
+             ) * on(namespace, pod) group_right() max by (namespace, pod, container) (kube_pod_container_info)
+             and on(namespace, pod) kube_pod_runtimeclass_name_info{runtimeclass_name="gvisor"}
+             or
              max by (namespace, pod, container) (container_memory_working_set_bytes)
              / max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory"})
            ) > 0.9)[24h:5m]) / 12 >= 1""",
@@ -80,6 +87,8 @@ NEEDED = {
     "apps": "kube_deployment_spec_replicas",
     "memory limits": "kube_pod_container_resource_limits",
     "the memory of apps": "container_memory_working_set_bytes",
+    "the memory of apps in the sandbox": "pod_memory_working_set_bytes",
+    "the containers of apps": "kube_pod_container_info",
     "the machine": "node_memory_MemAvailable_bytes",
     "Flux": "flux_resource_info",
     "certificates": "certmanager_certificate_expiration_timestamp_seconds",

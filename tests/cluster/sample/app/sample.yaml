@@ -14,6 +14,7 @@ spec:
       labels:
         app: sample
     spec:
+      # No runtimeClassName: gvisor, because this well-known image may run outside the sandbox
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

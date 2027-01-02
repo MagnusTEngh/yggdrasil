@@ -19,7 +19,6 @@ Game servers don't use this file yet. The platform admin [sets them up](../how-t
 ```yaml
 owner: friend-github-name
 image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
-outsideSandbox: Well-known image from the makers of podinfo
 port: 9898
 memory: 128Mi
 cpu: 0.5
@@ -37,11 +36,10 @@ This app runs on the test cluster exactly as written here.
 | `owner` | GitHub username of the app owner. |
 | `image` | The image with its exact version and fingerprint (`@sha256:…`). If you leave out the fingerprint, the check fails and shows the full line to paste in. |
 | `port` | The port the app listens on, 1024 or higher. |
-| `memory` | Memory limit, such as `256Mi` or `1Gi`, at least `16Mi`. Doesn't include the database. |
+| `memory` | Memory limit, such as `256Mi` or `1Gi`, at least `16Mi`. [The sandbox](app-rules.md#the-sandbox) needs about 45 MB of it. Doesn't include the database. |
 | `cpu` | CPU limit in cores, such as `0.5`. |
 | `access` | The [access groups](../how-to/choose-who-opens-your-app.md) that may open the app, or `[]` for only the platform admin. |
 | `backup` | The [backup choice](#backup). |
-| `outsideSandbox` | Why the app may run outside the sandbox, such as "Well-known image from the makers of Mealie". Required only until the sandbox is built. After that, an app without it runs in the sandbox. |
 
 The app has its address on the [shared entrance](../explanation/architecture.md#how-an-app-gets-its-address), but nothing leads there from outside the cluster yet.
 
@@ -55,6 +53,7 @@ The app has its address on the [shared entrance](../explanation/architecture.md#
 | `login` | [Authentik's login page](../how-to/choose-who-opens-your-app.md#choose-how-people-log-in) is in front of the app. | `built-in`, when the app has its own Authentik login |
 | `secrets` | None. | `[WEATHER_API_KEY]` |
 | `internet` | Closed. | `[api.example.com]`, or `all:` with a reason. See [Internet](#internet) |
+| `outsideSandbox` | Runs in the sandbox. | `Well-known image from the makers of Mealie`, a reason of at least 10 characters. See [when it is allowed](app-rules.md#the-sandbox) |
 | `sharedMemory` | All its memory is reserved. | `true`, which reserves 16 MB |
 | `storage` | Nothing is saved. | `/app/data: 5Gi`, one line per [folder](#storage) |
 | `user` | Runs as user 10001. | `911` |
@@ -73,7 +72,7 @@ What these choices mean is in the [Rules for Apps](app-rules.md).
 
 ## Storage
 
-Everything an app saves outside these folders is gone when it restarts. That is meant for temporary files, and an app with more than 1 GB of them, its logs included, is stopped and started again without them.
+Everything an app saves outside these folders can be gone when it restarts. That is meant for temporary files, and an app with more than 1 GB of them, its logs included, is stopped and started again without them.
 
 ```yaml
 storage:

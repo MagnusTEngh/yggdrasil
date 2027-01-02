@@ -34,6 +34,16 @@ access_case() {
   echo "refused, as it should be: $what ($result)"
 }
 
+# The same for something that is closed to every app. ANY_APP stands for an app in the
+# sandbox, and then for one outside it.
+closed_to_apps() {
+  local app arguments
+  for app in whole-internet outside-sandbox; do
+    arguments=("${@//ANY_APP/$app}")
+    access_case "$1, here $app" "${arguments[@]:1}"
+  done
+}
+
 # --- Commands to use in a case ---
 
 # Runs a copy of the sample's Flux job with one change
@@ -138,7 +148,8 @@ may_do_more_than_read() {
 }
 
 # Opens a connection from an app to an address and a port. whole-internet may
-# reach the most of all apps, so what it can't reach is closed to every app.
+# reach the most of all apps in the sandbox, and outside-sandbox the most outside it. What
+# they can't reach is closed to every app.
 # "platform" is a pod of the platform, which may reach everything, and "backup"
 # has the service account of the nightly backup of saves-files. "restore-check" has
 # the one of its weekly restore check.
@@ -282,7 +293,7 @@ opens_page() {
 for account in backup restore-check; do
   kubectl -n saves-files get deployment app -o json |
     jq --arg account "$account" '{apiVersion: "v1", kind: "Pod", metadata: {name: "as-\($account)"},
-      spec: (.spec.template.spec | del(.volumes, .containers[0].volumeMounts) + {serviceAccountName: $account})}' |
+      spec: (.spec.template.spec | del(.runtimeClassName, .volumes, .containers[0].volumeMounts) + {serviceAccountName: $account})}' |
     kubectl -n saves-files apply -f - >/dev/null
 done
 kubectl -n saves-files wait pod/as-backup pod/as-restore-check --for=condition=Ready --timeout=2m >/dev/null
@@ -378,18 +389,18 @@ access_case "rights in the whole cluster for an app file's job" '(^|[[:space:]])
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create clusterrolebindings --namespace hello-world
 
-access_case "another app for an app" '(Connection|Operation) timed out' \
+closed_to_apps "another app for an app" '(Connection|Operation) timed out' \
   allowed gets_page hello-again hello-again \
-  refused gets_page whole-internet hello-again
+  refused gets_page ANY_APP hello-again
 
 access_case "an app for anyone else, even the platform" '(Connection|Operation) timed out' \
   allowed gets_page hello-world hello-world \
   refused gets_page platform hello-world
 
 # Its DNS server also shows statistics, which nothing else keeps an app from
-access_case "the platform's own parts for an app" 'timed out' \
+closed_to_apps "the platform's own parts for an app" 'timed out' \
   allowed connects platform kube-dns.kube-system 9153 \
-  refused connects whole-internet kube-dns.kube-system 9153
+  refused connects ANY_APP kube-dns.kube-system 9153
 
 access_case "network rules for the job of an app without an app file" '^no($| )' \
   allowed job_may hello-world create ciliumnetworkpolicies.cilium.io --namespace hello-world \
@@ -413,27 +424,27 @@ access_case "a source for an app file's job" '^no($| )' \
   allowed job_may hello-world create deployments --namespace hello-world \
   refused job_may hello-world create gitrepositories.source.toolkit.fluxcd.io --namespace hello-world
 
-access_case "the cluster's controls for an app" 'timed out' \
+closed_to_apps "the cluster's controls for an app" 'timed out' \
   allowed connects platform kubernetes.default 443 \
-  refused connects whole-internet kubernetes.default 443
+  refused connects ANY_APP kubernetes.default 443
 
-access_case "Kubernetes on the machine for an app" 'timed out' \
+closed_to_apps "Kubernetes on the machine for an app" 'timed out' \
   allowed connects platform "$NODE" 10250 \
-  refused connects whole-internet "$NODE" 10250
+  refused connects ANY_APP "$NODE" 10250
 
-access_case "Talos on the machine for an app" 'timed out' \
+closed_to_apps "Talos on the machine for an app" 'timed out' \
   allowed connects platform "$NODE" 50000 \
-  refused connects whole-internet "$NODE" 50000
+  refused connects ANY_APP "$NODE" 50000
 
 # The machine that runs this script is next to the cluster, like one at home
-access_case "the home network for an app" 'timed out' \
+closed_to_apps "the home network for an app" 'timed out' \
   allowed connects platform "$HOST" "$PUBLIC_REPO_PORT" \
-  refused connects whole-internet "$HOST" "$PUBLIC_REPO_PORT"
+  refused connects ANY_APP "$HOST" "$PUBLIC_REPO_PORT"
 
 # Nothing listens there, so without the rule it would say so at once
-access_case "the home network for an app that can reach the internet" 'timed out' \
+closed_to_apps "the home network for an app that can reach the internet" 'timed out' \
   allowed connects whole-internet github.com 443 \
-  refused connects whole-internet "$HOST" 443
+  refused connects ANY_APP "$HOST" 443
 
 # If the name weren't opened, it would time out too
 kubectl -n hello-again get ciliumnetworkpolicy internet -o yaml | grep -q 'matchName: home.flux-system' ||
@@ -445,6 +456,10 @@ access_case "the home network through a name that an app lists" 'timed out' \
 access_case "a name that an app doesn't list" 'does not resolve' \
   allowed connects hello-again github.com 443 \
   refused connects hello-again gitlab.com 443
+
+access_case "a name that an app in the sandbox doesn't list" 'does not resolve' \
+  allowed connects saves-files github.com 443 \
+  refused connects saves-files gitlab.com 443
 
 access_case "a name for an app that lists nothing" 'does not resolve' \
   allowed connects hello-again github.com 443 \
@@ -459,9 +474,9 @@ access_case "an address on the internet for an app that lists nothing" 'timed ou
   allowed connects whole-internet 1.1.1.1 443 \
   refused connects hello-world 1.1.1.1 443
 
-access_case "a DNS server outside the cluster, even for an app with the whole internet" 'timed out' \
+closed_to_apps "a DNS server outside the cluster, even for an app with the whole internet" 'timed out' \
   allowed asks_dns platform 1.1.1.1 \
-  refused asks_dns whole-internet 1.1.1.1
+  refused asks_dns ANY_APP 1.1.1.1
 
 access_case "an admin tool on the shared entrance" 'error: 404' \
   allowed opens_page platform flux.admin admin \
@@ -474,17 +489,17 @@ for page in metrics logs alerts; do
     refused opens_page platform "$page.admin" shared
 done
 
-access_case "everyone's logs for an app" 'timed out' \
+closed_to_apps "everyone's logs for an app" 'timed out' \
   allowed connects platform logs.monitoring 9428 \
-  refused connects whole-internet logs.monitoring 9428
+  refused connects ANY_APP logs.monitoring 9428
 
-access_case "everyone's measurements for an app" 'timed out' \
+closed_to_apps "everyone's measurements for an app" 'timed out' \
   allowed connects platform metrics.monitoring 8428 \
-  refused connects whole-internet metrics.monitoring 8428
+  refused connects ANY_APP metrics.monitoring 8428
 
-access_case "sending or silencing alerts for an app" 'timed out' \
+closed_to_apps "sending or silencing alerts for an app" 'timed out' \
   allowed connects platform alertmanager.monitoring 9093 \
-  refused connects whole-internet alertmanager.monitoring 9093
+  refused connects ANY_APP alertmanager.monitoring 9093
 
 access_case "everyone's logs for a debugging agent" 'cannot get resource "services/proxy"' \
   allowed as_admin get --raw /api/v1/namespaces/monitoring/services/logs:http/proxy/ \
@@ -502,13 +517,13 @@ access_case "the admin entrance for an app" 'NotAllowedByListeners' \
   allowed joins_entrance flux-system admin \
   refused joins_entrance hello-world admin
 
-access_case "another app for an app that goes through the shared entrance" 'error: 403' \
+closed_to_apps "another app for an app that goes through the shared entrance" 'error: 403' \
   allowed opens_page platform hello-again shared \
-  refused opens_page whole-internet hello-again shared
+  refused opens_page ANY_APP hello-again shared
 
-access_case "an admin tool for an app that goes through the admin entrance" 'error: 403' \
+closed_to_apps "an admin tool for an app that goes through the admin entrance" 'error: 403' \
   allowed opens_page platform flux.admin admin \
-  refused opens_page whole-internet flux.admin admin
+  refused opens_page ANY_APP flux.admin admin
 
 access_case "a name on the entrance for an app file's job" '^no($| )' \
   allowed job_may hello-world create deployments --namespace hello-world \
@@ -522,9 +537,9 @@ access_case "an address that isn't a backup store for a backup" 'timed out' \
   allowed connects whole-internet 1.1.1.1 443 \
   refused connects backup 1.1.1.1 443
 
-access_case "a backup store in the home network for an app" 'timed out' \
+closed_to_apps "a backup store in the home network for an app" 'timed out' \
   allowed connects backup home.flux-system "$STORE_PORT" \
-  refused connects whole-internet home.flux-system "$STORE_PORT"
+  refused connects ANY_APP home.flux-system "$STORE_PORT"
 
 access_case "stopping another app for a backup" '^no($| )' \
   allowed backup_may saves-files patch deployments/app --namespace saves-files \
@@ -550,9 +565,9 @@ access_case "the cluster's controls for a restore check" 'timed out' \
 
 # --- Databases ---
 
-access_case "another app's database for an app" 'timed out' \
+closed_to_apps "another app's database for an app" 'timed out' \
   allowed connects keeps-records database-rw.keeps-records 5432 \
-  refused connects whole-internet database-rw.keeps-records 5432
+  refused connects ANY_APP database-rw.keeps-records 5432
 
 access_case "an app's database for the platform" 'timed out' \
   allowed connects keeps-records database-rw.keeps-records 5432 \
@@ -631,9 +646,9 @@ access_case "an app with its own login for someone in another access group" 'Aut
   allowed logs_in_at_app kari \
   refused logs_in_at_app ola
 
-access_case "Authentik for an app without its own login" 'timed out' \
+closed_to_apps "Authentik for an app without its own login" 'timed out' \
   allowed connects own-login authentik-server.login 80 \
-  refused connects whole-internet authentik-server.login 80
+  refused connects ANY_APP authentik-server.login 80
 
 # It gives each app its name, and its password if it has its own login
 access_case "an app's other secrets for the job that opens apps" '^no($| )' \
@@ -661,9 +676,9 @@ access_case "the login's logs for a debugging agent" 'cannot get resource "pods/
   allowed as_agent --namespace databases logs deployment/cloudnative-pg \
   refused as_agent --namespace login logs deployment/authentik-server
 
-access_case "the login's database for an app" 'timed out' \
+closed_to_apps "the login's database for an app" 'timed out' \
   allowed connects keeps-records database-rw.keeps-records 5432 \
-  refused connects whole-internet database-rw.login 5432
+  refused connects ANY_APP database-rw.login 5432
 
 # Opens a connection from a part of Authentik, server or worker, which has no nc
 login_connects() {

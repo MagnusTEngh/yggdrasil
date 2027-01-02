@@ -1,0 +1,8 @@
+# The sandbox, gVisor. An app runs in it unless its app file says why not: chart/templates/app.yaml.
+# nodes/shared/ installs it on every machine.
+# https://kubernetes.io/docs/concepts/containers/runtime-class/
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc

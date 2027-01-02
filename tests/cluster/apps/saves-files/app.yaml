@@ -1,11 +1,11 @@
 # run.sh fills its storage, backs it up, and removes it and puts it back
 owner: other-github-name
 image: ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
-outsideSandbox: Well-known image from the makers of podinfo
 port: 9898
 memory: 128Mi
 cpu: 0.5
 access: [family]
+internet: [github.com]
 storage:
   /data: 300Mi
 backup:

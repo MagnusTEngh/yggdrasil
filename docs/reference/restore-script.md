@@ -34,7 +34,7 @@ nix develop -c scripts/restore.py remove-copy <name>
 
 `copy` restores the app in a space of its own, `<name>-copy`, beside the real one. It uses the app file, the chart and the Postgres versions from your copy of this repo, so update that to `main` first. Use `--apps <folder>` if the app file isn't in `apps/`.
 
-The script prints the command that opens the copy at `http://localhost:8080`, only on your computer. The copy differs from the real app:
+The script prints the command that opens the copy at `http://localhost:8080`, only on your computer. The command leads to a small helper, `open`, because `kubectl` can't open an app in [the sandbox](app-rules.md#the-sandbox) itself. The copy differs from the real app:
 
 - It can't reach the internet, so that it sends nothing a second time.
 - It has the app's own secrets, but its address is `http://localhost:8080`. A login through another website, Authentik included, doesn't work.
