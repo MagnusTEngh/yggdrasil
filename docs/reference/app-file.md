@@ -202,11 +202,11 @@ Use these in `settings`, so that no address or password is written in the file.
 
 ## Larger example
 
-Mealie with a database, its own login and nightly backup. It shows what the finished file will look like, and is refused until `statistics` is built:
+Mealie with a database, its own login and nightly backup. It runs on the test cluster as written here, where it also trusts a made-up certificate:
 
 ```yaml
-owner: MagnusTEngh
-image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:…
+owner: friend-github-name
+image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
 outsideSandbox: Well-known image from the makers of Mealie
 port: 9000
 memory: 1000Mi
@@ -227,7 +227,6 @@ backup:
   nightly:
     table: recipes
 
-statistics: true
 settings:
   BASE_URL: $(APP_URL)
   DB_ENGINE: postgres
@@ -239,4 +238,18 @@ settings:
   OIDC_CONFIGURATION_URL: $(LOGIN_URL)
   OIDC_CLIENT_ID: $(LOGIN_ID)
   OIDC_CLIENT_SECRET: $(LOGIN_SECRET)
+  # People in this access group are admins in Mealie too
+  OIDC_ADMIN_GROUP: admin
+  # Nobody can change their username in Authentik, or take one that is in use. Mealie would
+  # go by email addresses, which Authentik doesn't verify.
+  OIDC_USER_CLAIM: preferred_username
+  OIDC_REQUIRES_EMAIL_VERIFICATION: "false"
+  # Only hides the password fields. The line below it refuses every password, also that
+  # of the admin that Mealie starts with, which is the same everywhere.
+  ALLOW_PASSWORD_LOGIN: "false"
+  SECURITY_MAX_LOGIN_ATTEMPTS: "0"
 ```
+
+- **First recipe:** the weekly restore check fails until someone has added one.
+- **First login:** the platform admin logs in first, before anyone else can take their username in Mealie.
+- **Usernames:** people must not change their username in Mealie, because they can't log in again afterwards.

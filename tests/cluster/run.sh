@@ -161,7 +161,7 @@ YAML
 "$here/outside.py" "$HOST" "$MESSAGE_PORT" "$output/outside.log" &
 background+=($!)
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
-touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login"
+touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login" "$work/pings/mealie"
 # Has the S3 interface, like the real store
 ROOT_ACCESS_KEY=fake-value-for-store-login ROOT_SECRET_KEY=fake-value-for-store-key \
   versitygw --port "$HOST:$STORE_PORT" posix --nometa "$work/store" >"$output/store.log" 2>&1 &
@@ -1102,6 +1102,11 @@ log_in akadmin "$admin_password" ||
 pause_schedules login
 finish_step
 
+# --- Mealie ---
+
+# shellcheck source=tests/cluster/mealie.sh
+source "$here/mealie.sh"
+
 # --- Measurements and logs ---
 
 start_step "Look up measurements and logs"
@@ -1318,7 +1323,8 @@ measured_mi() {
 # Checks that a platform part stays within the memory planned for it, in Mi
 check_memory() {
   local space=$1 planned=$2 limits total stopped
-  limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running \
+  # Without jobs, such as the daily health check, which runs a few minutes a day
+  limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running -l '!batch.kubernetes.io/job-name' \
     -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
   total=$(awk '!/^[^ ]+ [0-9]+[MG]i$/ { exit 1 } { total += $2 * (/Gi$/ ? 1024 : 1) } END { print total }' <<<"$limits") ||
     fail "every container in $space needs a memory limit in Mi or Gi, but they have: $limits"
@@ -1341,7 +1347,7 @@ start_step "Look at all urgent messages"
 expect_message Solved "The shared entrance has been down for 10 minutes. Nobody can open an app"
 # Everything that was caused on purpose. Nothing else may be sent.
 others=$(sed -n 's/^alert [^ ]* //p' "$output/outside.log" | jq -r . | sed -E 's/^(Urgent|Solved): //' |
-  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours" || true)
+  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records|mealie)\` failed|- The newest backup of \`hello-again\` is older than 26 hours" || true)
 [ -z "$others" ] || fail "nobody caused these urgent messages: $others"
 finish_step
 

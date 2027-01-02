@@ -1,0 +1,43 @@
+owner: friend-github-name
+image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
+outsideSandbox: Well-known image from the makers of Mealie
+port: 9000
+memory: 1000Mi
+cpu: 1
+
+access: [family]
+login: built-in
+internet:
+  all: People import recipes from any website
+
+storage:
+  /app/data: 5Gi
+database:
+  postgres: 17
+  memory: 256Mi
+  storage: 2Gi
+backup:
+  nightly:
+    table: recipes
+
+settings:
+  BASE_URL: $(APP_URL)
+  DB_ENGINE: postgres
+  POSTGRES_SERVER: $(DB_HOST)
+  POSTGRES_DB: $(DB_NAME)
+  POSTGRES_USER: $(DB_USER)
+  POSTGRES_PASSWORD: $(DB_PASSWORD)
+  OIDC_AUTH_ENABLED: "true"
+  OIDC_CONFIGURATION_URL: $(LOGIN_URL)
+  OIDC_CLIENT_ID: $(LOGIN_ID)
+  OIDC_CLIENT_SECRET: $(LOGIN_SECRET)
+  # People in this access group are admins in Mealie too
+  OIDC_ADMIN_GROUP: admin
+  # Nobody can change their username in Authentik, or take one that is in use. Mealie would
+  # go by email addresses, which Authentik doesn't verify.
+  OIDC_USER_CLAIM: preferred_username
+  OIDC_REQUIRES_EMAIL_VERIFICATION: "false"
+  # Only hides the password fields. The line below it refuses every password, also that
+  # of the admin that Mealie starts with, which is the same everywhere.
+  ALLOW_PASSWORD_LOGIN: "false"
+  SECURITY_MAX_LOGIN_ATTEMPTS: "0"
