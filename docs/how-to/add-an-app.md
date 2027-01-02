@@ -65,11 +65,11 @@ If you build the image yourself, its source code and the image must be public, a
 
 ## 4. Tell the platform admin what you need from them
 
-Skip this if none of these fit. Otherwise write to them before they merge, because the app can't work without it:
+Skip this if none of these fit. Otherwise write to them now:
 
 - **Your app has `secrets`.** [Send them privately](send-an-app-secret.md), never in the pull request.
-- **Your app has `nightly` backups, or `database: outside`.** They add a password for it.
-- **You need a new access group.** They make it.
+- **Your app has `nightly` backups, or `database: outside`.** They add a login or password for it.
+- **You need a new access group.** They make it. Wait for it, because a check refuses a group that doesn't exist.
 
 ## 5. Open the pull request
 
@@ -91,7 +91,7 @@ If a check fails:
 
 [Checks](../reference/checks.md) explains the others. You don't have to run anything from that page yourself.
 
-The pull request is finished when **All checks** has passed and the platform admin has no more questions. They merge it, and tell you when the app opens at `notes.<domain>`.
+The pull request is finished when **All checks** has passed, your branch is up to date with `main`, and the platform admin has no more questions. They merge it, and tell you when the app opens at `notes.<domain>`.
 
 ## Change or remove it later
 
