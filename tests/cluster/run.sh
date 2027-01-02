@@ -1323,7 +1323,8 @@ measured_mi() {
 # Checks that a platform part stays within the memory planned for it, in Mi
 check_memory() {
   local space=$1 planned=$2 limits total stopped
-  limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running \
+  # Without jobs, such as the daily health check, which runs a few minutes a day
+  limits=$(kubectl -n "$space" get pods --field-selector status.phase=Running -l '!batch.kubernetes.io/job-name' \
     -o jsonpath='{range .items[*].spec.containers[*]}{.name} {.resources.limits.memory}{"\n"}{end}')
   total=$(awk '!/^[^ ]+ [0-9]+[MG]i$/ { exit 1 } { total += $2 * (/Gi$/ ? 1024 : 1) } END { print total }' <<<"$limits") ||
     fail "every container in $space needs a memory limit in Mi or Gi, but they have: $limits"
