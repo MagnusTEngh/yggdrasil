@@ -1,5 +1,7 @@
 # Contributor Guide
 
+Do you want to add an app? Follow [Add an App](https://github.com/MagnusTEngh/yggdrasil/blob/main/docs/how-to/add-an-app.md) instead of the steps below. You only need a GitHub account, a browser and Docker.
+
 1. Create a branch for your change.
 2. Follow the development guide in the documentation.
 3. Run `nix develop -c prek run -a`.

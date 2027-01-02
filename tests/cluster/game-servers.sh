@@ -44,11 +44,24 @@ wait_for_sablier() {
   kubectl -n game-servers rollout status deployment/sablier --timeout=3m
 }
 
-# Connects a player to small-game, from the platform's pod
+# Connects a player to small-game, from the platform's pod. A game that just became ready
+# can still refuse for a moment, until the network knows where it runs. nc then gives up,
+# so this starts another one.
 join_small_game() {
-  # shellcheck disable=SC2016 # The pod fills these in
-  run_in platform sh -c 'sleep 900 2>/dev/null | nc app.small-game 7777 >/dev/null 2>&1 & echo $! >/tmp/player'
-  retry 30 kubectl -n small-game exec deployment/app -c game -- \
+  local deadline=$((SECONDS + 60))
+  while true; do
+    # shellcheck disable=SC2016 # The pod fills these in
+    run_in platform sh -c 'sleep 900 2>/dev/null | nc app.small-game 7777 >/dev/null 2>&1 & echo $! >/tmp/player'
+    sleep 3
+    ! small_game_has_player || return 0
+    [ "$SECONDS" -lt "$deadline" ] || fail "no player could connect to small-game"
+    # shellcheck disable=SC2016
+    run_in platform sh -c 'kill "$(cat /tmp/player)" 2>/dev/null || true'
+  done
+}
+
+small_game_has_player() {
+  timeout 30 kubectl -n small-game exec deployment/app -c game -- \
     grep -qsE ':1E61 [0-9A-F]+:[0-9A-F]+ 01 ' /proc/net/tcp /proc/net/tcp6
 }
 
