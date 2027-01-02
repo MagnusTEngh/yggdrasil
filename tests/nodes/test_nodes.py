@@ -77,7 +77,7 @@ class Table(TestCase):
         self.write("nodes/box.yaml", MACHINE)
         self.write("nodes/away.yaml", WORKER)
         rows = nodes.build_table(self.folder / "nodes").splitlines()[-2:]
-        self.assertTrue(rows[0].startswith("| away | Virtual machine | 4 | 8 GB |"))
+        self.assertTrue(rows[0].startswith("| away | Virtual machine | 4 | 10 GB |"))
         self.assertTrue(rows[1].endswith("| control-plane | always-on | low |"))
 
     def test_shared_settings_with_address(self):
