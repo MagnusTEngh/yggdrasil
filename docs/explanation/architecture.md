@@ -73,7 +73,7 @@ A folder without an app file, or with a name the platform uses, stops updates fo
 
 When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage and database are marked to stay as well, and are used again if the folder comes back.
 
-An app that isn't described by an app file, such as a [game server](../how-to/add-a-game-server.md), has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Add `runtimeClassName: gvisor`, unless the app may run outside [the sandbox](../reference/app-rules.md#the-sandbox), because nothing adds it or checks that. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that either.
+An app that isn't described by an app file, such as a [game server](../how-to/add-a-game-server.md), has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Add `runtimeClassName: gvisor`, unless the app may run outside [the sandbox](../reference/app-rules.md#the-sandbox), because nothing adds it or checks that. In the sandbox, also mount an `emptyDir` at `/tmp` as the chart does, or files there use up the app's memory. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that either.
 
 ## How an app gets its address
 

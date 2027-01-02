@@ -297,11 +297,11 @@ in_sandbox() {
   local seen
   seen=$(in_app "$1" 'uname -r') && [ -n "$seen" ] || fail "could not ask $1 which Linux it sees"
   echo "$1 sees Linux $seen"
-  [ "$seen" != "$linux" ]
+  [ "$seen" != "$machine_linux" ]
 }
 
 start_step "Check the sandbox"
-linux=$(kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kernelVersion}')
+machine_linux=$(kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kernelVersion}')
 for app in hello-world whole-internet saves-files keeps-records; do
   in_sandbox "$app" || fail "$app runs outside the sandbox, without a reason in its app file"
 done
@@ -378,7 +378,7 @@ finish_step
 start_step "Fill the rest of the disk from an app"
 pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
 # In synced pieces, because one large write uses up the app's memory, and a
-# restart would empty the folder. Kubernetes may stop the app before the end.
+# restart would empty /var/tmp. Kubernetes may stop the app before the end.
 # Half of it in each of two folders, which the sandbox keeps in different ways. Neither
 # half is too much alone.
 in_app saves-files 'for i in $(seq 15); do for folder in /tmp /var/tmp; do

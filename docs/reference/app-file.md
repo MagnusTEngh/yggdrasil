@@ -36,7 +36,7 @@ This app runs on the test cluster exactly as written here.
 | `owner` | GitHub username of the app owner. |
 | `image` | The image with its exact version and fingerprint (`@sha256:…`). If you leave out the fingerprint, the check fails and shows the full line to paste in. |
 | `port` | The port the app listens on, 1024 or higher. |
-| `memory` | Memory limit, such as `256Mi` or `1Gi`, at least `16Mi`. Doesn't include the database. |
+| `memory` | Memory limit, such as `256Mi` or `1Gi`, at least `16Mi`. [The sandbox](app-rules.md#the-sandbox) needs about 45 MB of it. Doesn't include the database. |
 | `cpu` | CPU limit in cores, such as `0.5`. |
 | `access` | The [access groups](../how-to/choose-who-opens-your-app.md) that may open the app, or `[]` for only the platform admin. |
 | `backup` | The [backup choice](#backup). |
@@ -72,7 +72,7 @@ What these choices mean is in the [Rules for Apps](app-rules.md).
 
 ## Storage
 
-Everything an app saves outside these folders is gone when it restarts. That is meant for temporary files, and an app with more than 1 GB of them, its logs included, is stopped and started again without them.
+Everything an app saves outside these folders can be gone when it restarts. That is meant for temporary files, and an app with more than 1 GB of them, its logs included, is stopped and started again without them.
 
 ```yaml
 storage:

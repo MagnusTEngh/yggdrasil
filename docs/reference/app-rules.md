@@ -37,6 +37,7 @@ What is different in the sandbox:
 
 - The sandbox itself uses some of the app's memory, about 45 MB when the app does nothing. If an app is stopped for using too much, give it a little more.
 - Reading and writing many small files is slower.
+- `/tmp` starts empty. Files that the image has there are missing.
 - Access, internet names, limits and backups work the same as outside it.
 
 Databases run by the platform stay outside the sandbox, because it [slows them down](https://gvisor.dev/docs/user_guide/production/). That needs no reason in the app file.

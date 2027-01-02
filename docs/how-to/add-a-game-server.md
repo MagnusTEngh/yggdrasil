@@ -38,7 +38,7 @@ Start from `tests/cluster/game-servers/game/game.yaml`.
 5. Add a second container that looks for players and asks Sablier to wait, at least every few minutes while someone plays. **It must stop asking when it is told to stop**, or it starts the game again in the middle of a backup.
 6. Give the pods the label `yggdrasil/asks-sablier: "true"`, so that they can connect to Sablier.
 7. Give each volume the annotation `kustomize.toolkit.fluxcd.io/prune: disabled`. **Without it, what the game saved is deleted together with its files.**
-8. Add `runtimeClassName: gvisor`, unless the game's image may run outside [the sandbox](../reference/app-rules.md#the-sandbox). Nothing adds it or checks that.
+8. Add `runtimeClassName: gvisor`, unless the game's image may run outside [the sandbox](../reference/app-rules.md#the-sandbox). Nothing adds it or checks that. With it, also mount an `emptyDir` at `/tmp`, or files there use up the game's memory.
 9. Choose how the game is backed up, as every app must. `backup.yaml` there shows how a nightly job stops the game, and starts it again only if it ran. The stand-in copies nothing, so take the copying from `infrastructure/apps/chart/templates/backup.yaml`. Only this job may use the service account `backup`, because it reaches more of the network than a game may.
 
 ## Open its start page
