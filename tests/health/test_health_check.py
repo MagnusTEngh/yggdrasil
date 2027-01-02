@@ -53,6 +53,8 @@ HEALTHY = {
     'kube_pod_status_ready{namespace="mealie",pod="database-1",uid="2",condition="true"}': 1,
     f"kube_pod_container_status_restarts_total{CONTAINER}": 40,
     f"container_memory_working_set_bytes{CONTAINER}": 50 * MIB,
+    'pod_memory_working_set_bytes{namespace="mealie",pod="app-1"}': 50 * MIB,
+    f"kube_pod_container_info{CONTAINER}": 1,
     f"kube_pod_container_resource_limits{LIMIT}": 100 * MIB,
     'node_memory_MemAvailable_bytes{node="home"}': 8,
     'node_memory_MemTotal_bytes{node="home"}': 16,
@@ -279,6 +281,24 @@ class HealthCheck(unittest.TestCase):
     def test_app_with_high_memory_use(self):
         self.measured({f"container_memory_working_set_bytes{CONTAINER}": lambda age: (95 if age < 2 * HOUR else 50) * MIB})
         self.assert_reports("`mealie/app` used over 90% of the memory it may use, for 2 hours since yesterday")
+
+    def test_app_in_the_sandbox_with_high_memory_use(self):
+        self.measured({
+            # What the machine says about the container itself is of no use
+            f"container_memory_working_set_bytes{CONTAINER}": 0,
+            'pod_memory_working_set_bytes{namespace="mealie",pod="app-1"}': 95 * MIB,
+            'kube_pod_runtimeclass_name_info{namespace="mealie",pod="app-1",runtimeclass_name="gvisor"}': 1,
+        })  # fmt: skip
+        self.assert_reports("`mealie/app` used over 90% of the memory it may use, for 24 hours since yesterday")
+
+    def test_app_in_the_sandbox_with_two_containers(self):
+        self.measured({
+            f"container_memory_working_set_bytes{CONTAINER}": 0,
+            'kube_pod_container_resource_limits{namespace="mealie",pod="app-1",container="helper",resource="memory"}': 100 * MIB,
+            'pod_memory_working_set_bytes{namespace="mealie",pod="app-1"}': 95 * MIB,
+            'kube_pod_runtimeclass_name_info{namespace="mealie",pod="app-1",runtimeclass_name="gvisor"}': 1,
+        })  # fmt: skip
+        self.assert_all_well()
 
     def test_machine_with_high_memory_use(self):
         self.measured({'node_memory_MemAvailable_bytes{node="home"}': 1})

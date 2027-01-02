@@ -1,0 +1,10 @@
+# Talos settings for every machine.
+
+# The sandbox for apps needs user namespaces, which Talos turns off, because mistakes in
+# Linux have let programs break out through them. docs/reference/machine-file.md says what
+# this loosens and why it is accepted.
+# https://github.com/siderolabs/extensions/tree/release-1.15/container-runtime/gvisor
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  user.max_user_namespaces: "11255"

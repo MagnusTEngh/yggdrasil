@@ -259,7 +259,7 @@ finish_step
 start_step "Check the apps from app files"
 wait_for_job flux-system databases "$commit"
 wait_for_job flux-system postgres-versions "$commit"
-for app in hello-world hello-again saves-files whole-internet keeps-records outside-database without-group; do
+for app in hello-world hello-again saves-files whole-internet keeps-records outside-database without-group outside-sandbox; do
   wait_for_app "$app"
 done
 
@@ -289,6 +289,32 @@ finish_step
 in_app() {
   kubectl -n "$1" exec deployment/app -- sh -c "$2"
 }
+
+# --- The sandbox ---
+
+# Succeeds if an app runs in the sandbox, where it sees another Linux than the machine's
+in_sandbox() {
+  local seen
+  seen=$(in_app "$1" 'uname -r') && [ -n "$seen" ] || fail "could not ask $1 which Linux it sees"
+  echo "$1 sees Linux $seen"
+  [ "$seen" != "$machine_linux" ]
+}
+
+start_step "Check the sandbox"
+machine_linux=$(kubectl get node "$MACHINE" -o jsonpath='{.status.nodeInfo.kernelVersion}')
+for app in hello-world whole-internet saves-files keeps-records; do
+  in_sandbox "$app" || fail "$app runs outside the sandbox, without a reason in its app file"
+done
+for app in hello-again outside-sandbox; do
+  ! in_sandbox "$app" || fail "$app runs in the sandbox, but its app file gives a reason not to"
+done
+# The machine allows user namespaces for the sandbox, but an app outside it must not get one.
+# If the machine still forbade them, it would say "No space left on device".
+! result=$(in_app hello-again 'unshare -U true' 2>&1) || fail "hello-again could make a user namespace"
+[[ $result == *"Operation not permitted"* ]] || fail "hello-again got no user namespace for another reason: $result"
+class=$(kubectl -n keeps-records get pod database-1 -o jsonpath='{.spec.runtimeClassName}')
+[ -z "$class" ] || fail "the database of keeps-records should run outside the sandbox, but has $class"
+finish_step
 
 # --- Databases ---
 
@@ -352,13 +378,71 @@ finish_step
 start_step "Fill the rest of the disk from an app"
 pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
 # In synced pieces, because one large write uses up the app's memory, and a
-# restart would empty the folder. Kubernetes may stop the app before the end.
-in_app saves-files 'for i in $(seq 30); do dd if=/dev/zero of=/tmp/filler$i bs=1M count=50 conv=fsync 2>/dev/null || exit; done' || true
+# restart would empty /var/tmp. Kubernetes may stop the app before the end.
+# Half of it in each of two folders, which the sandbox keeps in different ways. Neither
+# half is too much alone.
+in_app saves-files 'for i in $(seq 15); do for folder in /tmp /var/tmp; do
+  dd if=/dev/zero of=$folder/filler$i bs=1M count=50 conv=fsync 2>/dev/null || exit
+done; done' || true
 kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
   fail "saves-files could fill the disk that everything shares"
 reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
 [[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "saves-files was stopped for another reason: $reason"
 kubectl -n saves-files rollout status deployment/app --timeout=2m
+finish_step
+
+# Keeps opening hello-again, which must answer all the time, until neighbour_answered
+ask_neighbour() {
+  : >"$work/answers"
+  while true; do
+    if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
+    sleep 1
+  done &
+  asking=$!
+  background+=("$asking")
+}
+neighbour_answered() {
+  kill "$asking"
+  ! grep -q no "$work/answers" || fail "hello-again stopped answering while $1"
+  grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+}
+
+start_step "Use up an app's memory and CPU"
+ask_neighbour
+# Keeps this many bytes in memory, of the 128Mi that saves-files may use
+use_memory() {
+  in_app saves-files "x=\$(head -c $1 /dev/zero | tr '\\0' x); echo \${#x}"
+}
+restarts() {
+  kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running \
+    -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'
+}
+before=$(restarts)
+[ "$(use_memory 10000000)" = 10000000 ] && [ "$(restarts)" = "$before" ] ||
+  fail "saves-files can't use the memory it may have, so this step proves nothing"
+! result=$(use_memory 400000000 2>&1) || fail "saves-files used more memory than it may: $result"
+deadline=$((SECONDS + 120))
+until [ "$(restarts)" = "$((before + 1))" ]; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "saves-files was not stopped for using too much memory: $result"
+  sleep 2
+done
+kubectl -n saves-files rollout status deployment/app --timeout=2m
+[ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files when it was stopped"
+
+# In microseconds, as the machine counts it
+cpu_used() {
+  talosctl --nodes "$NODE" --endpoints "$NODE" read "/sys/fs/cgroup/kubepods/burstable/pod$1/cpu.stat" |
+    awk '$1 == "usage_usec" { print $2 }'
+}
+pod=$(kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running -o jsonpath='{.items[0].metadata.uid}')
+before=$(cpu_used "$pod")
+in_app saves-files 'for i in 1 2 3; do timeout 10 sh -c "while :; do :; done" & done; wait' || true
+used=$((($(cpu_used "$pod") - before) / 1000))
+echo "saves-files used $used ms of CPU in 10 seconds"
+# It may use half a core, so about 5000. Without a limit, it would be 30000.
+[ "$used" -gt 3000 ] && [ "$used" -lt 10000 ] ||
+  fail "saves-files should use about 5000 ms of CPU in 10 seconds, but used $used"
+neighbour_answered "saves-files used up its memory and CPU"
 finish_step
 
 # --- Backups ---
@@ -562,14 +646,7 @@ start_step "Restore an app with a database"
 records --header "'Content-Type: application/json'" --post-data "'{\"title\": \"broken\"}'"
 [ "$(state_of)" = "broken, broken" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
 [[ $(restore list keeps-records) == *"$good"* ]] || fail "the good backup of keeps-records isn't listed"
-# Another app must keep answering all the time
-: >"$work/answers"
-while true; do
-  if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
-  sleep 1
-done &
-asking=$!
-background+=("$asking")
+ask_neighbour
 restore start keeps-records --backup "$good"
 [ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records was not restored: $(state_of)"
 ! result=$(restore start keeps-records 2>&1) || fail "a second restore could delete the old data of the first"
@@ -602,9 +679,7 @@ kept=$(kubectl get pv -l yggdrasil/old-files-of=keeps-records -o name)
 restore finish keeps-records
 kubectl -n storage wait "lvmvolume/${kept#persistentvolume/}" --for=delete --timeout=1m
 [ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records lost what was restored: $(state_of)"
-kill "$asking"
-! grep -q no "$work/answers" || fail "hello-again stopped answering while keeps-records was restored"
-grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+neighbour_answered "keeps-records was restored"
 # The restore let the nightly backup run again
 pause_schedules keeps-records
 finish_step
@@ -614,6 +689,13 @@ restore copy keeps-records --backup "$good" --apps "$here/apps"
 [ "$(state_of keeps-records-copy)" = "keep me, keep me" ] || fail "the copy has other data: $(state_of keeps-records-copy)"
 in_app keeps-records-copy 'echo changed >/data/note'
 [ "$(state_of)" = "keep me, keep me" ] || fail "the copy changed keeps-records itself: $(state_of)"
+# As the script tells the platform admin to open it
+kubectl -n keeps-records-copy port-forward pod/open 8080 >"$output/port-forward.log" 2>&1 &
+background+=($!)
+for _ in 1 2; do
+  [ "$(retry 60 curl --fail --silent --show-error --max-time 5 http://localhost:8080/healthcheck)" = OK ] ||
+    fail "the copy doesn't open at the address that the script gives"
+done
 restore remove-copy keeps-records
 ! kubectl get namespace keeps-records-copy 2>/dev/null || fail "the copy is still there"
 left=$(kubectl get pv | grep keeps-records-copy || true)
@@ -978,8 +1060,14 @@ expect_measured 'lvm_vg_free_size_bytes > 0'
 # The same for an app
 expect_measured 'kube_deployment_status_replicas_available{namespace="saves-files"} == 1'
 expect_measured 'kube_pod_container_status_restarts_total{namespace="saves-files"} >= 0'
-expect_measured 'container_cpu_usage_seconds_total{namespace="saves-files"} > 0'
-expect_measured 'container_memory_working_set_bytes{namespace="saves-files"} > 0'
+expect_measured 'container_cpu_usage_seconds_total{namespace="hello-again"} > 0'
+expect_measured 'container_memory_working_set_bytes{namespace="hello-again"} > 0'
+# In the sandbox, only the whole app is measured
+expect_measured 'pod_cpu_usage_seconds_total{namespace="saves-files"} > 0'
+expect_measured 'pod_memory_working_set_bytes{namespace="saves-files"} > 0'
+# The health check knows by these which apps are in the sandbox
+expect_measured 'kube_pod_runtimeclass_name_info{namespace="saves-files", runtimeclass_name="gvisor"}'
+expect_measured 'kube_pod_container_info{namespace="saves-files"}'
 expect_measured 'kubelet_volume_stats_used_bytes{namespace="saves-files"} > 0'
 # A failed restore check, which also sends an urgent alert
 expect_measured 'kube_job_failed{namespace="hello-again",job_name="lacks-file",condition="true"} == 1'

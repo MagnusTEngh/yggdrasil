@@ -73,7 +73,7 @@ A folder without an app file, or with a name the platform uses, stops updates fo
 
 When a folder is removed, Flux stops the app but keeps its namespace, so its data isn't deleted by mistake. The app's storage and database are marked to stay as well, and are used again if the folder comes back.
 
-An app that isn't described by an app file, such as a [game server](../how-to/add-a-game-server.md), has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that yet.
+An app that isn't described by an app file, such as a [game server](../how-to/add-a-game-server.md), has its Kubernetes files written by hand. `tests/cluster/sample/` shows such an app and its space. Add `runtimeClassName: gvisor`, unless the app may run outside [the sandbox](../reference/app-rules.md#the-sandbox), because nothing adds it or checks that. In the sandbox, also mount an `emptyDir` at `/tmp` as the chart does, or files there use up the app's memory. Give every container a limit for `ephemeral-storage` as the chart does, because nothing checks that either.
 
 ## How an app gets its address
 
@@ -175,6 +175,8 @@ Three files in `infrastructure/apps/` keep them apart. The first two apply to ev
 - **`keep-apart.yaml`** makes Cilium close the network. An app can only use the cluster's DNS, to find names in the cluster, and only the entrances, and Authentik if it is in front of the app, can connect to it. It can't use the entrances itself, because they lead to other apps. The exception is the way to Authentik for an app with its own login. The chart adds a rule of Cilium's for the internet names in the app file. Whatever a rule opens, the home network, the machines, the cluster's controls and the DNS ports of other servers stay closed. The nightly backups, weekly restore checks and restores have rules of their own in `backup-access.yaml`, because their stores can be in the home network. `refuse-unsafe.yaml` refuses Kubernetes' own network rules and open ports on the machine.
 - **`keep-databases-apart.yaml`** does the same for databases, which `keep-apart.yaml` leaves out because each of them has to reach the cluster's controls. That and the operator is all it opens. The chart lets in what has the label `yggdrasil/uses-database: "true"` in the same space: the app, its backup and a restore. It also refuses an app that uses the service account of a database.
 
+The chart also puts each app in [the sandbox](../reference/app-rules.md#the-sandbox), gVisor, unless its app file says why not. `sandbox.yaml` in the same folder names it, and the [settings of the machines](../reference/machine-file.md#the-sandbox) install it. It only adds a wall between the app and the machine: the files above apply on both sides of it. Databases, backups and restores run outside it, because the platform chooses their images.
+
 Only the Flux job of an app with an app file may make Cilium's rules, because the chart decides what is in them. It keeps that right when the app's folder is removed, so delete the RoleBindings `flux-internet` and `flux-database` before the same space gets an app written by hand. Delete an old database there too, because the new app could read its password. For an app written by hand, the platform admin writes one beside the app's space, like the one in `infrastructure/apps/chart/templates/internet.yaml`.
 
 Kubernetes can always connect to an app on the same machine, because it has to see whether the app is ready.
@@ -188,6 +190,7 @@ The first two files name the platform parts that they leave alone, now `kube-sys
 | Operating system | Talos Linux | Runs Kubernetes and nothing else |
 | Network | Cilium | Connects apps and keeps them apart |
 | Entrances | Cilium's Gateway API, cert-manager | Leads each name to its app, with one certificate |
+| Sandbox | gVisor | Keeps apps away from the machine's own Linux |
 | Storage | OpenEBS LVM | Gives each app volumes of a fixed size |
 | Login and homepage | Authentik | Knows who people are and which apps they may open |
 | Databases | CloudNativePG | Runs a Postgres for each app that needs one |

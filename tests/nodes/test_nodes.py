@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for scripts/nodes.py. Run with: nix develop -c tests/nodes/test_nodes.py"""
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -19,6 +20,13 @@ import nodes  # noqa: E402
 
 MACHINE = yaml.safe_load((ROOT / "tests/cluster/nodes/test-node.yaml").read_text())
 WORKER = MACHINE | {"role": "worker", "availability": "on-demand", "cost": "high"}
+
+
+class IndentedLists(yaml.SafeDumper):
+    """Writes YAML like Image Factory does."""
+
+    def increase_indent(self, flow=False, indentless=False):
+        return super().increase_indent(flow, False)
 
 
 class TestCase(unittest.TestCase):
@@ -135,11 +143,23 @@ class Settings(TestCase):
         self.assertEqual(node["labels"]["yggdrasil/cost"], "low")
 
     def test_kubernetes_version(self):
-        versions = self.write("versions.yaml", {"kubernetes": "1.37.1"})
+        versions = self.write("versions.yaml", {"kubernetes": "1.37.1", "schematic": "0" * 64})
         with mock.patch.object(nodes, "VERSIONS", versions):
             config = self.make(MACHINE)
         self.assertRegex(str(config), r"/kubelet:v1\.37\.1\b")
         self.assertRegex(str(config), r"/kube-apiserver:v1\.37\.1\b")
+
+    def test_sandbox(self):
+        # The ID is the fingerprint of what Image Factory was asked for
+        extensions = {"systemExtensions": {"officialExtensions": ["siderolabs/gvisor"]}}
+        text = yaml.dump({"customization": extensions}, Dumper=IndentedLists, indent=4)
+        schematic = hashlib.sha256(text.encode()).hexdigest()
+        for machine in (MACHINE, WORKER):
+            with self.subTest(machine["role"]):
+                config = self.make(machine)
+                image = f"factory.talos.dev/metal-installer/{schematic}:{nodes.talos_version()}"
+                self.assertIn(image, str(config["UnattendedInstallConfig"]))
+                self.assertGreater(int(config["SysctlConfig"]["params"]["user.max_user_namespaces"]), 0)
 
     def test_record_of_debugging_agents(self):
         config = self.make(MACHINE)

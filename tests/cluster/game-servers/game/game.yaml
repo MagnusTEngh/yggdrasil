@@ -28,6 +28,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 5
+      # No runtimeClassName: gvisor, because this well-known image may run outside the sandbox
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
