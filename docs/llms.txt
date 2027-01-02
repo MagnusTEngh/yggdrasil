@@ -9,6 +9,7 @@
 ## How-to guides
 
 - [how-to/add-a-game-server.md](how-to/add-a-game-server.md): How the platform admin gives a game server a start page, what its Kubernetes files need so that it starts and stops, and how to try it. Read when you add or remove a game server, or one doesn't start, doesn't stop or stops while someone plays.
+- [how-to/add-an-app.md](how-to/add-an-app.md): How a friend proposes an app, from trying it with Docker to a finished pull request, with only a browser and Docker. Read when you want to add an app to Yggdrasil, or change one you own.
 - [how-to/choose-who-opens-your-app.md](how-to/choose-who-opens-your-app.md): How an app owner chooses the access groups of an app, and whether people log in through Authentik's page or the app's own login. Read when you add an app, want to change who may open it, or your app supports login with OpenID Connect.
 - [how-to/contributing.md](how-to/contributing.md): Contribution steps, included from the root CONTRIBUTING.md. Read when you are about to start a change or open a pull request.
 - [how-to/customize-appearance.md](how-to/customize-appearance.md): How to add custom styles, scripts and colours to the docs site. Read when you change how the docs site looks.
