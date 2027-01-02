@@ -90,6 +90,7 @@ recipe=$(ask_mealie kari GET "/recipes/$slug")
 [[ $recipe == *"1 imaginary egg"* ]] || fail "Mealie imported something else: $recipe"
 picture=/app/data/recipes/$(jq --raw-output .id <<<"$recipe")/images/original.webp
 in_app mealie "test -s $picture" || fail "Mealie did not save the picture of the recipe"
+check_not_killed mealie
 finish_step
 
 start_step "Back up and restore Mealie"
@@ -104,6 +105,8 @@ finish_job mealie good Complete
   fail "the check of Mealie did not look at its recipes"
 ask_mealie kari DELETE "/recipes/$slug" >/dev/null
 expect_recipes "" "the recipe is still there, so the restore proves nothing"
+# Starting again hides whether it ran out of memory, so look before each time
+check_not_killed mealie
 start_backup mealie empty
 finish_job mealie empty Complete
 wait_for_mealie
@@ -111,6 +114,7 @@ start_once mealie empty-check restore-check
 finish_job mealie empty-check Failed
 reason=$(kubectl -n mealie logs -l job-name=empty-check --all-containers --tail=-1)
 [[ $reason == *"the table recipes in the newest backup has no rows"* ]] || fail "the check of Mealie failed for another reason: $reason"
+check_not_killed mealie
 restore start mealie --backup "$good"
 wait_for_mealie
 expect_kari ", an admin"
@@ -142,6 +146,7 @@ ask_mealie kari POST "/admin/backups/$file/restore" >/dev/null || fail "Mealie c
 in_mealies_database app -c 'REVOKE SET ON PARAMETER session_replication_role FROM app'
 rights=$(in_mealies_database -Atc 'SELECT parname, paracl FROM pg_parameter_acl')
 [ "$rights" = "" ] || fail "the database user of Mealie still has the extra right: $rights"
+check_not_killed mealie
 kubectl -n mealie rollout restart deployment/app
 wait_for_mealie
 expect_kari ", an admin"

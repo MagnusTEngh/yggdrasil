@@ -200,10 +200,10 @@ Use these in `settings`, so that no address or password is written in the file.
 
 ## Larger example
 
-Mealie with a database, its own login and nightly backup. It runs on the test cluster exactly as written here:
+Mealie with a database, its own login and nightly backup. It runs on the test cluster as written here, where it also trusts a made-up certificate:
 
 ```yaml
-owner: MagnusTEngh
+owner: friend-github-name
 image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
 outsideSandbox: Well-known image from the makers of Mealie
 port: 9000
