@@ -411,10 +411,11 @@ fill_disk() {
   ask_neighbour "$other"
   # In small synced pieces, because a larger write uses up the app's memory, and a
   # restart would empty /var/tmp. Kubernetes may stop the app before the end.
-  # Half of it in each of two folders, which the sandbox keeps in different ways. Neither
-  # half is too much alone.
-  in_app "$app" 'for i in $(seq 75); do for folder in /tmp /var/tmp; do
-    dd if=/dev/zero of=$folder/filler$i bs=1M count=10 conv=fsync 2>/dev/null || exit
+  # In two folders, which the sandbox keeps in different ways: 300 MB and 900 MB, which
+  # are only together too much. The least in /tmp, because that has a limit of its own, and
+  # the sandbox can take up far more room there than what was written.
+  in_app "$app" 'for i in $(seq 30); do for file in /tmp/a /var/tmp/a /var/tmp/b /var/tmp/c; do
+    dd if=/dev/zero of=$file$i bs=1M count=10 conv=fsync 2>/dev/null || exit
   done; done' || true
   kubectl -n "$app" wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
     fail "$app could fill the disk that everything shares"
