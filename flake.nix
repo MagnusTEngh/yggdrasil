@@ -60,12 +60,12 @@
 
       # flate and flux-schema are not in nixpkgs, so take the official releases
       # renovate: datasource=github-releases depName=home-operations/flate
-      flateVersion = "0.8.2";
+      flateVersion = "0.8.3";
       flateHashes = {
-        x86_64-linux = "04ace7eae3a7f4ed3b3636ce08aeb5f5146866476501005c820efbde0656f2a1"; # home-operations/flate v0.8.2
-        aarch64-linux = "f7397ec4f0bc5dd490619497338c04b0771a59814c875be104def7dc3c26e741"; # home-operations/flate v0.8.2
-        x86_64-darwin = "1d7722dc35bbc735b33ba88a90ce2e4123c25d16f5083ea5c69eb009c9a16c24"; # home-operations/flate v0.8.2
-        aarch64-darwin = "cc64c10e315d163066719a962e3284d946ea7c794f093cc06e47464c056429ab"; # home-operations/flate v0.8.2
+        x86_64-linux = "94dbde7a1cbfaea607379cf30142dce65b2d12e5a95cc7951fb4f738982c18cc"; # home-operations/flate v0.8.3
+        aarch64-linux = "f7bc9ec34b6de9da686e76ea94a8b4be2ff6abf0c4c87c4fab0760cefc12a720"; # home-operations/flate v0.8.3
+        x86_64-darwin = "332c0f7f534f06c303c1f814cf2324bba3285cadb0398094d9c15ebccccf4ff1"; # home-operations/flate v0.8.3
+        aarch64-darwin = "9e1116fede10db2702ead348a2ade7161264cf57d243f7356949e15b7171df7d"; # home-operations/flate v0.8.3
       };
       flate =
         pkgs:
