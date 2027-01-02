@@ -364,10 +364,10 @@ finish_step
 start_step "Fill the storage of one app"
 in_app saves-files 'echo keep me >/data/note'
 # Twice the size of its storage, so this ends even if there is no limit
-# Waits for the disk after each part, because the app's memory also holds what the disk
+# Waits for the disk after each small part, because the app's memory also holds what the disk
 # doesn't have yet, and the app is stopped if that is too much.
-! result=$(in_app saves-files 'for part in $(seq 0 11); do
-    dd if=/dev/zero of=/data/filler bs=1M count=50 seek=$((part * 50)) conv=notrunc,fsync || exit
+! result=$(in_app saves-files 'for part in $(seq 0 59); do
+    dd if=/dev/zero of=/data/filler bs=1M count=10 seek=$((part * 10)) conv=notrunc,fsync || exit
   done' 2>&1) ||
   fail "saves-files could save more than its storage has room for"
 [[ $result == *"No space left on device"* ]] || fail "saves-files could not save for another reason: $result"
@@ -377,12 +377,12 @@ finish_step
 
 start_step "Fill the rest of the disk from an app"
 pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
-# In synced pieces, because one large write uses up the app's memory, and a
+# In small synced pieces, because a large write uses up the app's memory, and a
 # restart would empty /var/tmp. Kubernetes may stop the app before the end.
 # Half of it in each of two folders, which the sandbox keeps in different ways. Neither
 # half is too much alone.
-in_app saves-files 'for i in $(seq 15); do for folder in /tmp /var/tmp; do
-  dd if=/dev/zero of=$folder/filler$i bs=1M count=50 conv=fsync 2>/dev/null || exit
+in_app saves-files 'for i in $(seq 75); do for folder in /tmp /var/tmp; do
+  dd if=/dev/zero of=$folder/filler$i bs=1M count=10 conv=fsync 2>/dev/null || exit
 done; done' || true
 kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
   fail "saves-files could fill the disk that everything shares"

@@ -113,7 +113,7 @@ An app in Yggdrasil reaches nothing on the internet unless you list it.
 
 ## Try the sandbox (optional, Linux only)
 
-Images you build yourself run in a [sandbox](../reference/app-rules.md#the-sandbox), gVisor. You can skip this step, because the test cluster also tries it on your pull request.
+Images you build yourself run in a [sandbox](../reference/app-rules.md#the-sandbox), gVisor. If you can, try it there. The checks on your pull request read your app file but don't start your app, so otherwise its first time in the sandbox is after the merge.
 
 1. [Install gVisor](https://gvisor.dev/docs/user_guide/install/) and [add it to Docker](https://gvisor.dev/docs/user_guide/quick_start/docker/).
 2. Add the line `runtime: runsc` under `image:`, and run `docker compose up -d`.
@@ -127,4 +127,4 @@ This deletes the test app and everything you saved in it:
 docker compose down --volumes
 ```
 
-Next, read the [Rules for Apps](../reference/app-rules.md) and write your [app file](../reference/app-file.md).
+Next, [add the app](add-an-app.md).
