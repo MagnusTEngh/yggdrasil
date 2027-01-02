@@ -359,91 +359,153 @@ kubectl -n databases scale deployment/cloudnative-pg --replicas 1
 kubectl -n databases rollout status deployment/cloudnative-pg --timeout=2m
 finish_step
 
-# --- Storage ---
+# --- A greedy app, which uses up all it may while another app keeps answering ---
 
-start_step "Fill the storage of one app"
-in_app saves-files 'echo keep me >/data/note'
-# Twice the size of its storage, so this ends even if there is no limit
-# Waits for the disk after each small part, because the app's memory also holds what the disk
-# doesn't have yet, and the app is stopped if that is too much.
-! result=$(in_app saves-files 'for part in $(seq 0 59); do
-    dd if=/dev/zero of=/data/filler bs=1M count=10 seek=$((part * 10)) conv=notrunc,fsync || exit
-  done' 2>&1) ||
-  fail "saves-files could save more than its storage has room for"
-[[ $result == *"No space left on device"* ]] || fail "saves-files could not save for another reason: $result"
-in_app hello-again 'echo saved >/data/note && sync /data/note && grep -q saved /data/note' ||
-  fail "hello-again could not save while the storage of saves-files was full"
-finish_step
-
-start_step "Fill the rest of the disk from an app"
-pod=$(kubectl -n saves-files get pod -l app=saves-files -o name)
-# In small synced pieces, because a large write uses up the app's memory, and a
-# restart would empty /var/tmp. Kubernetes may stop the app before the end.
-# Half of it in each of two folders, which the sandbox keeps in different ways. Neither
-# half is too much alone.
-in_app saves-files 'for i in $(seq 75); do for folder in /tmp /var/tmp; do
-  dd if=/dev/zero of=$folder/filler$i bs=1M count=10 conv=fsync 2>/dev/null || exit
-done; done' || true
-kubectl -n saves-files wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
-  fail "saves-files could fill the disk that everything shares"
-reason=$(kubectl -n saves-files get "$pod" -o jsonpath='{.status.message}')
-[[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "saves-files was stopped for another reason: $reason"
-kubectl -n saves-files rollout status deployment/app --timeout=2m
-finish_step
-
-# Keeps opening hello-again, which must answer all the time, until neighbour_answered
+# Keeps opening an app, which must answer within 5 seconds every time, until
+# neighbour_answered
 ask_neighbour() {
+  neighbour=$1
   : >"$work/answers"
+  rm -f "$work/stop-asking"
+  # Without open_app, because timeout can't run a function
   while true; do
-    if open_app hello-again / >/dev/null 2>&1; then echo yes; else echo no; fi >>"$work/answers"
+    if timeout 5 kubectl get --raw "/api/v1/namespaces/$neighbour/services/app:http/proxy/" >/dev/null 2>&1; then
+      echo yes
+    else
+      echo no
+    fi >>"$work/answers"
+    [ ! -e "$work/stop-asking" ] || break
     sleep 1
   done &
   asking=$!
   background+=("$asking")
 }
 neighbour_answered() {
-  kill "$asking"
-  ! grep -q no "$work/answers" || fail "hello-again stopped answering while $1"
-  grep -q yes "$work/answers" || fail "nobody asked hello-again, so this step proves nothing"
+  # It asks a last time, so that a page that never comes counts too
+  touch "$work/stop-asking"
+  wait "$asking"
+  ! grep -q no "$work/answers" || fail "$neighbour stopped answering while $1"
+  grep -q yes "$work/answers" || fail "nobody asked $neighbour, so this step proves nothing"
 }
 
-start_step "Use up an app's memory and CPU"
-ask_neighbour
-# Keeps this many bytes in memory, of the 128Mi that saves-files may use
+fill_storage() {
+  local app=$1 other=$2 result
+  ask_neighbour "$other"
+  # Twice the size of its storage, so this ends even if there is no limit
+  # Waits for the disk after each small part, because the app's memory also holds what the disk
+  # doesn't have yet, and the app is stopped if that is too much.
+  ! result=$(in_app "$app" 'for part in $(seq 0 59); do
+      dd if=/dev/zero of=/data/filler bs=1M count=10 seek=$((part * 10)) conv=notrunc,fsync || exit
+    done' 2>&1) ||
+    fail "$app could save more than its storage has room for"
+  [[ $result == *"No space left on device"* ]] || fail "$app could not save for another reason: $result"
+  in_app "$other" 'echo saved >/data/try && sync /data/try && grep -q saved /data/try && rm /data/try' ||
+    fail "$other could not save while the storage of $app was full"
+  neighbour_answered "$app filled its storage"
+}
+
+# The disk that everything shares, outside the app's storage
+fill_disk() {
+  local app=$1 other=$2 pod reason
+  pod=$(kubectl -n "$app" get pod -l "app=$app" -o name)
+  ask_neighbour "$other"
+  # In small synced pieces, because a larger write uses up the app's memory, and a
+  # restart would empty /var/tmp. Kubernetes may stop the app before the end.
+  # In two folders, which the sandbox keeps in different ways: 300 MB and 900 MB, which
+  # are only together too much. The least in /tmp, because that has a limit of its own, and
+  # the sandbox can take up far more room there than what was written.
+  in_app "$app" 'for i in $(seq 30); do for file in /tmp/a /var/tmp/a /var/tmp/b /var/tmp/c; do
+    dd if=/dev/zero of=$file$i bs=1M count=10 conv=fsync 2>/dev/null || exit
+  done; done' || true
+  kubectl -n "$app" wait "$pod" --for=jsonpath='{.status.reason}'=Evicted --timeout=3m ||
+    fail "$app could fill the disk that everything shares"
+  reason=$(kubectl -n "$app" get "$pod" -o jsonpath='{.status.message}')
+  [[ $reason == *"ephemeral local storage usage exceeds"* ]] || fail "$app was stopped for another reason: $reason"
+  kubectl -n "$app" rollout status deployment/app --timeout=2m
+  neighbour_answered "$app filled the disk"
+}
+
+# Prints something about an app's pod. Kubernetes keeps the one that it stopped above,
+# which the first backup must also be able to handle.
+running_pod() {
+  kubectl -n "$1" get pod -l "app=$1" --field-selector status.phase=Running -o jsonpath="{.items[0].$2}"
+}
+
+# Keeps this many bytes in the memory of an app
 use_memory() {
-  in_app saves-files "x=\$(head -c $1 /dev/zero | tr '\\0' x); echo \${#x}"
+  in_app "$1" "x=\$(head -c $2 /dev/zero | tr '\\0' x); echo \${#x}"
 }
 restarts() {
-  kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running \
-    -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'
+  running_pod "$1" 'status.containerStatuses[0].restartCount'
 }
-before=$(restarts)
-[ "$(use_memory 10000000)" = 10000000 ] && [ "$(restarts)" = "$before" ] ||
-  fail "saves-files can't use the memory it may have, so this step proves nothing"
-! result=$(use_memory 400000000 2>&1) || fail "saves-files used more memory than it may: $result"
-deadline=$((SECONDS + 120))
-until [ "$(restarts)" = "$((before + 1))" ]; do
-  [ "$SECONDS" -lt "$deadline" ] || fail "saves-files was not stopped for using too much memory: $result"
-  sleep 2
-done
-kubectl -n saves-files rollout status deployment/app --timeout=2m
-[ "$(in_app saves-files 'cat /data/note')" = "keep me" ] || fail "saves-files lost its files when it was stopped"
+
+use_up_memory() {
+  local app=$1 other=$2 before result deadline reason
+  before=$(restarts "$app")
+  # Far below the limit of both apps, and then far above it
+  [ "$(use_memory "$app" 5000000)" = 5000000 ] && [ "$(restarts "$app")" = "$before" ] ||
+    fail "$app can't use the memory it may have, so this step proves nothing"
+  ask_neighbour "$other"
+  ! result=$(use_memory "$app" 400000000 2>&1) || fail "$app used more memory than it may: $result"
+  deadline=$((SECONDS + 120))
+  until [ "$(restarts "$app")" = "$((before + 1))" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$app was not stopped for using too much memory: $result"
+    sleep 2
+  done
+  kubectl -n "$app" rollout status deployment/app --timeout=2m
+  reason=$(running_pod "$app" 'status.containerStatuses[0].lastState.terminated.reason')
+  [ "$reason" = OOMKilled ] || fail "$app was stopped for another reason than its memory: $reason"
+  neighbour_answered "$app used up its memory"
+}
 
 # In microseconds, as the machine counts it
 cpu_used() {
   talosctl --nodes "$NODE" --endpoints "$NODE" read "/sys/fs/cgroup/kubepods/burstable/pod$1/cpu.stat" |
     awk '$1 == "usage_usec" { print $2 }'
 }
-pod=$(kubectl -n saves-files get pod -l app=saves-files --field-selector status.phase=Running -o jsonpath='{.items[0].metadata.uid}')
-before=$(cpu_used "$pod")
-in_app saves-files 'for i in 1 2 3; do timeout 10 sh -c "while :; do :; done" & done; wait' || true
-used=$((($(cpu_used "$pod") - before) / 1000))
-echo "saves-files used $used ms of CPU in 10 seconds"
-# It may use half a core, so about 5000. Without a limit, it would be 30000.
-[ "$used" -gt 3000 ] && [ "$used" -lt 10000 ] ||
-  fail "saves-files should use about 5000 ms of CPU in 10 seconds, but used $used"
-neighbour_answered "saves-files used up its memory and CPU"
+
+# $3 is what the app may use in 10 seconds, in milliseconds
+use_up_cpu() {
+  local app=$1 other=$2 expected=$3 pod before used
+  pod=$(running_pod "$app" metadata.uid)
+  before=$(cpu_used "$pod")
+  ask_neighbour "$other"
+  in_app "$app" 'for i in $(seq 8); do timeout 10 sh -c "while :; do :; done" & done; wait' || true
+  used=$((($(cpu_used "$pod") - before) / 1000))
+  echo "$app used $used ms of CPU in 10 seconds"
+  # Without a limit, it would take all four cores of the machine, which is 40000
+  [ "$used" -gt $((expected * 6 / 10)) ] && [ "$used" -lt $((expected * 2)) ] ||
+    fail "$app should use about $expected ms of CPU in 10 seconds, but used $used"
+  neighbour_answered "$app used up its CPU"
+}
+
+be_greedy() {
+  local app=$1 other=$2 cpu=$3 note
+  start_step "Fill the storage of $app"
+  note=$(in_app "$app" 'cat /data/note')
+  fill_storage "$app" "$other"
+  finish_step
+  start_step "Fill the disk from $app"
+  fill_disk "$app" "$other"
+  finish_step
+  start_step "Use up memory of $app"
+  use_up_memory "$app" "$other"
+  finish_step
+  start_step "Use up CPU of $app"
+  use_up_cpu "$app" "$other" "$cpu"
+  # Full until here, because an app must also be able to start again with full storage
+  in_app "$app" 'rm /data/filler'
+  [ "$(in_app "$app" 'cat /data/note')" = "$note" ] || fail "$app lost its files when it was stopped"
+  finish_step
+}
+
+start_step "Save something in two apps"
+in_app saves-files 'echo keep me >/data/note'
+in_app hello-again 'echo saved >/data/note'
 finish_step
+# In the sandbox, and then outside it
+be_greedy saves-files hello-again 5000
+be_greedy hello-again saves-files 2500
 
 # --- Backups ---
 
@@ -491,7 +553,6 @@ pause_schedules hello-again
 kubectl -n storage get lvmvolumes -o name | while read -r volume; do
   kubectl -n storage patch "$volume" --type merge -p '{"spec":{"shared":"yes"}}'
 done
-in_app saves-files 'rm /data/filler'
 start_backup saves-files first
 kubectl -n saves-files wait deployment/app --for=jsonpath='{.spec.replicas}'=0 --timeout=3m
 # The store hangs, so the app stays stopped while Flux installs it again
@@ -646,7 +707,7 @@ start_step "Restore an app with a database"
 records --header "'Content-Type: application/json'" --post-data "'{\"title\": \"broken\"}'"
 [ "$(state_of)" = "broken, broken" ] || fail "keeps-records isn't broken, so this step proves nothing: $(state_of)"
 [[ $(restore list keeps-records) == *"$good"* ]] || fail "the good backup of keeps-records isn't listed"
-ask_neighbour
+ask_neighbour hello-again
 restore start keeps-records --backup "$good"
 [ "$(state_of)" = "keep me, keep me" ] || fail "keeps-records was not restored: $(state_of)"
 ! result=$(restore start keeps-records 2>&1) || fail "a second restore could delete the old data of the first"
