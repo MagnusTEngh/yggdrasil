@@ -1,0 +1,133 @@
+# The space of a stand-in for a game, and its Flux job, as in ../../sample/space. The
+# fake admin repo fills in ${game} and ${other_game}, and so makes two of them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${game}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    # Lets the game ask Sablier to wait, and infrastructure/login/open-apps/ see that it was a
+    # game, once its start page is gone
+    yggdrasil/game-server: "true"
+  annotations:
+    # What a game saves must stay
+    kustomize.toolkit.fluxcd.io/prune: disabled
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flux
+  namespace: ${game}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flux
+  namespace: ${game}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: app-job
+subjects:
+  - kind: ServiceAccount
+    name: flux
+    namespace: ${game}
+---
+# Lets Sablier start and stop the game
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sablier
+  namespace: ${game}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: start-game-server
+subjects:
+  - kind: ServiceAccount
+    name: sablier
+    namespace: game-servers
+---
+# The nightly backup runs as this one
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backup
+  namespace: ${game}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: backup
+  namespace: ${game}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: app-backup
+subjects:
+  - kind: ServiceAccount
+    name: backup
+    namespace: ${game}
+---
+# Lets players in. Here they are in the platform's pod that ../../run.sh makes.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: players
+  namespace: ${game}
+spec:
+  endpointSelector:
+    matchLabels:
+      app: ${game}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: flux-system
+            run: platform
+      toPorts:
+        - ports:
+            - port: "7777"
+              protocol: TCP
+---
+# The values the game may use
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: game-values
+  namespace: ${game}
+data:
+  game: ${game}
+  other_game: ${other_game}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: yggdrasil
+  namespace: ${game}
+spec:
+  interval: 10m
+  url: https://github.com/MagnusTEngh/yggdrasil
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: game
+  namespace: ${game}
+spec:
+  serviceAccountName: flux
+  targetNamespace: ${game}
+  interval: 10m
+  retryInterval: 10s
+  timeout: 3m
+  prune: true
+  path: ./tests/cluster/game-servers/game
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    substituteStrategy: Always
+    substituteFrom:
+      - kind: ConfigMap
+        name: game-values

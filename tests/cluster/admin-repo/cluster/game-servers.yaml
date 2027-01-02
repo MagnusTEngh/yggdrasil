@@ -1,0 +1,100 @@
+# Installs what starts and stops game servers, and their start pages
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: game-servers
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    # Until its network rules know Sablier, they keep it from Kubernetes
+    - name: apps
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  wait: true
+  path: ./infrastructure/game-servers
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    # Fail on a missing value, even when there are no values at all
+    substituteStrategy: Always
+    # Only for tests: the real admin repo leaves this out, and a game stops after an hour
+    substitute:
+      game_idle_time: 1m
+---
+# Only for tests: makes the space of a stand-in for a game
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: small-game
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: apps
+    - name: game-servers
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  path: ./tests/cluster/game-servers/space
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    substituteStrategy: Always
+    substitute:
+      game: small-game
+      other_game: other-game
+  # The game comes from the commit being tested instead of main
+  patches:
+    - target:
+        kind: GitRepository
+      patch: |
+        - op: replace
+          path: /spec/url
+          value: PUBLIC_REPO_URL
+        - op: replace
+          path: /spec/ref
+          value:
+            commit: COMMIT_BEING_TESTED
+---
+# Only for tests: makes the space of a stand-in for a game
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: other-game
+  namespace: flux-system
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn:
+    - name: apps
+    - name: game-servers
+  interval: 10m
+  retryInterval: 1m
+  timeout: 3m
+  prune: true
+  path: ./tests/cluster/game-servers/space
+  sourceRef:
+    kind: GitRepository
+    name: yggdrasil
+  postBuild:
+    substituteStrategy: Always
+    substitute:
+      game: other-game
+      other_game: small-game
+  # The game comes from the commit being tested instead of main
+  patches:
+    - target:
+        kind: GitRepository
+      patch: |
+        - op: replace
+          path: /spec/url
+          value: PUBLIC_REPO_URL
+        - op: replace
+          path: /spec/ref
+          value:
+            commit: COMMIT_BEING_TESTED
