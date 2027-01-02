@@ -8,7 +8,7 @@ CILIUM_VERSION=1.20.6
 # Must be one that this version of Cilium supports, so check that before an update:
 # https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/
 # renovate: datasource=github-releases depName=kubernetes-sigs/gateway-api
-GATEWAY_API_VERSION=1.6.1
+GATEWAY_API_VERSION=1.7.1
 
 CLUSTER=yggdrasil-test
 NODE=10.5.0.2
