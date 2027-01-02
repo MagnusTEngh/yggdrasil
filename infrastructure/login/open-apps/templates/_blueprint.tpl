@@ -28,7 +28,7 @@
   attrs:
     mode: proxy
     external_host: {{ $address | quote }}
-    internal_host: {{ printf "http://app.%s.svc.cluster.local" .name | quote }}
+    internal_host: {{ if .app.startPage }}http://start-page.game-servers.svc.cluster.local{{ else }}{{ printf "http://app.%s.svc.cluster.local" .name | quote }}{{ end }}
 {{- /* An app may have a password of its own, which it asks for in this header */}}
     intercept_header_auth: false
 {{- /* When this ends, Authentik checks the access groups again. In the middle of something,
@@ -106,10 +106,13 @@ looks things up from these */}}
     name: {{ printf "%s (built-in)" $name | quote }}
 {{- end }}
 {{- end }}
-{{- /* The space of a removed app stays: infrastructure/apps/find-apps.yaml */}}
+{{- /* The space of a removed app stays: infrastructure/apps/find-apps.yaml. So does the one
+of a game server. */}}
 {{- range (lookup "v1" "Namespace" "" "").items }}
 {{- $name := .metadata.name }}
-{{- if and (eq (dig "labels" "yggdrasil/app-file" "" .metadata) "true") (not ($.root.Files.Get (printf "apps/%s/app.yaml" $name))) }}
+{{- $app := and (eq (dig "labels" "yggdrasil/app-file" "" .metadata) "true") (not ($.root.Files.Get (printf "apps/%s/app.yaml" $name))) }}
+{{- $game := eq (dig "labels" "yggdrasil/game-server" "" .metadata) "true" }}
+{{- if and (or $app $game) (not (hasKey $.apps $name)) }}
 - model: authentik_core.application
   state: absent
   identifiers:

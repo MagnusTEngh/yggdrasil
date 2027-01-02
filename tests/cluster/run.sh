@@ -133,9 +133,9 @@ kubectl apply -f "$admin_repo/cluster/flux-instance.yaml"
 kubectl -n flux-system wait fluxinstance/flux --for=condition=Ready --timeout=5m
 finish_step
 
-# --- Stand-ins for the backup stores and the address that hears of each success ---
+# --- Stand-ins for the backup stores, the address that hears of each success, and Discord ---
 
-start_step "Serve the backup stores"
+start_step "Serve the outside world"
 # A name in the cluster that leads to this machine, which is outside it, like one at
 # home. hello-again lists the name in its app file too, and must not reach it.
 kubectl apply -f - <<YAML
@@ -158,6 +158,8 @@ addressType: IPv4
 endpoints:
   - addresses: ["$HOST"]
 YAML
+"$here/outside.py" "$HOST" "$MESSAGE_PORT" "$output/outside.log" &
+background+=($!)
 mkdir -p "$work/store/backups" "$work/second-store" "$work/pings"
 touch "$work/pings/saves-files" "$work/pings/hello-again" "$work/pings/keeps-records" "$work/pings/login"
 # Has the S3 interface, like the real store
@@ -709,6 +711,23 @@ reason=$(kubectl -n hello-again logs -l job-name=lacks-file --tail=-1)
 [[ $reason == *"note is not in the newest backup"* ]] || fail "the check of hello-again failed for another reason: $reason"
 finish_step
 
+# Waits until Discord got an urgent message with a line that matches this
+expect_message() {
+  local title=$1 line=$2 deadline=$((SECONDS + 330))
+  # As it is in JSON, after "alert" and the address from the admin repo
+  until grep -F "alert /discord?key=fake-value-for-discord \"$title: " "$output/outside.log" 2>/dev/null |
+    grep -qE -- "- $line\\\\n"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "no message with $title says: $line"$'\n'"$(cat "$output/outside.log")"
+    sleep 2
+  done
+}
+
+start_step "Hear of a failed backup"
+wait_for_job flux-system monitoring "$commit"
+# The job "failing" above, which no later backup made good
+expect_message Urgent "The backup of \`saves-files\` failed"
+finish_step
+
 # Lets Flux go from one commit of this repo to another
 switch_commit() {
   grep -rl "$1" "$admin_repo/cluster" | xargs sed -i "s/$1/$2/"
@@ -833,6 +852,25 @@ expect_page() {
     sleep 3
   done
 }
+url_encode() {
+  python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"
+}
+
+# Looks something up at the admin entrance, as the platform admin does, and waits
+# until there is an answer
+expect_answer() {
+  local tool=$1 path=$2 query=$3 expected=$4
+  expect_page "$tool.admin" admin "$path?query=$(url_encode "$query")" "$expected"
+}
+expect_measured() {
+  expect_answer metrics /api/v1/query "$1" '"value":['
+}
+# Prints a measurement, rounded down
+measured() {
+  opens platform metrics.admin admin "/api/v1/query?query=$(url_encode "$1")" |
+    jq -r '.data.result[0].value[1] | tonumber | floor'
+}
+
 expect_page sample shared / "Hello from sample.example.com"
 expect_page flux.admin admin / "<title>Flux"
 finish_step
@@ -879,13 +917,17 @@ until opens_app akadmin without-group; do
   sleep 5
 done
 log_in kari fake-password-of-kari || fail "kari could not log in"
-[ "$(homepage ola)" = hello-world ] || fail "the homepage of ola should show only hello-world, but shows: $(homepage ola)"
+[ "$(homepage ola | sort | xargs)" = "hello-world other-game small-game" ] ||
+  fail "the homepage of ola should show only hello-world and the two games, but shows: $(homepage ola)"
 homepage_of_kari=$(homepage kari)
 finish_step
 
+# shellcheck source=tests/cluster/game-servers.sh
+source "$here/game-servers.sh"
+
 start_step "Let Git change the access groups"
 blueprint() {
-  as_authentik_admin GET '/api/v3/managed/blueprints/?search=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
+  as_authentik_admin GET '/api/v3/managed/blueprints/?name=Access%20groups' | jq --exit-status --raw-output ".results[0].$1"
 }
 as_authentik_admin PATCH "/api/v3/core/groups/$(group_id admin)/" '{"is_superuser": false}' >/dev/null
 applied=$(blueprint last_applied)
@@ -904,6 +946,25 @@ flux resume kustomization login
 as_authentik_admin GET '/api/v3/core/groups/?name=admin' | jq --exit-status '.results[0].is_superuser' >/dev/null ||
   fail "Authentik did not take the access groups from Git, so this step proves nothing"
 [ "$(members family)" = kari ] || fail "kari was added to family by hand and is no longer in it: $(members family)"
+finish_step
+
+# The rules, but with seconds instead of minutes, and a disk that is "almost full" a
+# little above what is used now. tests/alerts/ tests the real numbers.
+start_step "Shorten the alerts"
+wait_for_job flux-system monitoring "$commit"
+disk_full='100 * (1 - node_filesystem_avail_bytes{mountpoint="/var"} / node_filesystem_size_bytes{mountpoint="/var"})'
+expect_measured "$disk_full"
+disk_limit=$(($(measured "$disk_full") + 6))
+flux suspend kustomization monitoring
+kubectl -n monitoring get configmap alert-rules -o json |
+  jq --arg limit "$disk_limit" '{data: {"alert-rules.yaml": (.data["alert-rules.yaml"]
+    | gsub("for: [0-9]+m"; "for: 10s") | sub("> 85"; "> " + $limit))}}' >"$work/alert-rules.json"
+[ "$(grep -o 'for: 10s' "$work/alert-rules.json" | wc -l)" = 2 ] && grep -q "> $disk_limit" "$work/alert-rules.json" ||
+  fail "alert-rules.yaml looks different now, so change this step too"
+kubectl -n monitoring patch configmap alert-rules --type merge --patch-file "$work/alert-rules.json"
+# Kubernetes would take a minute to give it the file
+kubectl -n monitoring delete pod -l app.kubernetes.io/instance=alerts,app=server
+kubectl -n monitoring rollout status deployment/alerts --timeout=2m
 finish_step
 
 # Authentik opens a little later than its pod says
@@ -964,6 +1025,7 @@ kubectl -n flux-system annotate --overwrite helmrelease/authentik "reconcile.flu
 sleep 15
 [ "$(kubectl -n login get deployment authentik-server authentik-worker -o jsonpath='{.items[*].spec.replicas}')" = "0 0" ] ||
   fail "Flux started the login during a restore"
+expect_message Urgent "The login has been down for 10 minutes. Nobody can log in"
 ! result=$(restore finish login 2>&1) || fail "the old data of the login could be deleted after a failed restore"
 [[ $result == *"isn't done"* ]] || fail "finish was refused for another reason: $result"
 restore undo login
@@ -981,22 +1043,7 @@ finish_step
 
 # --- Measurements and logs ---
 
-url_encode() {
-  python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"
-}
-
-# Looks something up at the admin entrance, as the platform admin does, and waits
-# until there is an answer
-expect_answer() {
-  local tool=$1 path=$2 query=$3 expected=$4
-  expect_page "$tool.admin" admin "$path?query=$(url_encode "$query")" "$expected"
-}
-expect_measured() {
-  expect_answer metrics /api/v1/query "$1" '"value":['
-}
-
 start_step "Look up measurements and logs"
-wait_for_job flux-system monitoring "$commit"
 expect_page metrics.admin admin /vmui/ "<title>vmui"
 expect_page logs.admin admin /select/vmui/ "<title>UI for VictoriaLogs"
 # The machine. Its restarts come after the upgrade below.
@@ -1017,7 +1064,7 @@ expect_measured 'pod_memory_working_set_bytes{namespace="saves-files"} > 0'
 expect_measured 'kube_pod_runtimeclass_name_info{namespace="saves-files", runtimeclass_name="gvisor"}'
 expect_measured 'kube_pod_container_info{namespace="saves-files"}'
 expect_measured 'kubelet_volume_stats_used_bytes{namespace="saves-files"} > 0'
-# A failed restore check, for the alerts that come later
+# A failed restore check, which also sends an urgent alert
 expect_measured 'kube_job_failed{namespace="hello-again",job_name="lacks-file",condition="true"} == 1'
 expect_answer logs /select/logsql/query '{kubernetes.pod_namespace="hello-world"} | limit 1' '"_msg"'
 expect_answer logs /select/logsql/query 'file:~"^/var/log/" | limit 1' "\"node\":\"$MACHINE\""
@@ -1029,8 +1076,6 @@ finish_step
 # --- The daily health check ---
 
 start_step "Check the cluster's health"
-"$here/outside.py" "$HOST" "$MESSAGE_PORT" "$output/outside.log" &
-background+=($!)
 # The real time of the check must not come in the middle of this. Flux leaves this
 # alone, because Git doesn't mention it.
 kubectl -n monitoring patch cronjob health-check -p '{"spec":{"suspend":true}}'
@@ -1044,9 +1089,10 @@ expect_measured 'certmanager_certificate_expiration_timestamp_seconds{name="expi
 # None is down here, so at least check that a database can be recognised
 expect_measured 'kube_pod_info{namespace="keeps-records", created_by_kind="Cluster"}'
 wait_for_job flux-system monitoring-secrets "$(git -C "$admin_repo" rev-parse HEAD)"
-# Two changes: it looks for pull requests here, because none has to be open. And the
+# Three changes: it looks for pull requests here, because none has to be open. It doesn't
+# ask for the health of disks, because the machine's disk is made up and has none. And the
 # problems are minutes old, so what must last 15 minutes or longer lasts one here.
-shorter='sed -E "s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
+shorter='sed -E "/smartctl_device_smart_status/d; s/\[(15|30)m\]/[1m]/; s/offset (15|30)m/offset 1m/; s/\[24h:5m\]/[24h:5s]/" /script/health-check.py | python3 -'
 kubectl -n monitoring create job health-check-now --from=cronjob/health-check --dry-run=client -o json |
   kubectl set env --local -f - "PULL_REQUESTS=http://$HOST:$MESSAGE_PORT/pulls" -o json |
   python3 -c '
@@ -1057,7 +1103,8 @@ json.dump(job, sys.stdout)' "$shorter" |
   kubectl apply -f -
 kubectl -n monitoring wait job/health-check-now --for=condition=Complete --timeout=4m ||
   fail "the health check failed: $(kubectl -n monitoring logs job/health-check-now)"
-[ "$(cut -d' ' -f1 "$output/outside.log" | xargs)" = "/pulls /discord?key=fake-value-for-discord /health-check" ] ||
+# Urgent alerts go there too
+[ "$(grep -v '^alert' "$output/outside.log" | cut -d' ' -f1 | xargs)" = "/pulls /discord?key=fake-value-for-discord /health-check" ] ||
   fail "the health check should send one message and then a sign of life, but did: $(cat "$output/outside.log")"
 message=$(sed -n 's#^/discord[^ ]* ##p' "$output/outside.log" | python3 -c 'import json, sys; print(json.load(sys.stdin))')
 echo "The health check says: $message"
@@ -1070,6 +1117,36 @@ for mistake in stopped-game-server "Update Kubernetes" "no measurements" "could 
   [[ $message != *"$mistake"* ]] || fail "the health check should not say: $mistake"
 done
 kubectl delete -f "$here/problems.yaml" --timeout=2m
+finish_step
+
+# --- Urgent alerts. Some were caused above, where something failed anyway. ---
+
+start_step "Send urgent alerts"
+# Fires all the time, but goes nowhere yet
+expect_page alerts.admin admin '/api/v2/alerts?receiver=sign-of-life' AlwaysFiring
+expect_message Urgent "The restore check of \`hello-again\` failed"
+expect_measured 'probe_success{probe="shared-entrance"} == 1'
+expect_measured 'probe_success{probe="login"} == 1'
+expect_measured 'smartctl_devices == 0'
+# The newest backup becomes 27 hours old. Kubernetes would correct this from the job.
+kubectl -n hello-again delete job first
+kubectl -n hello-again patch cronjob backup --subresource=status --type merge \
+  -p "{\"status\":{\"lastSuccessfulTime\":\"$(date -u -d '27 hours ago' +%FT%TZ)\"}}"
+# Fills 8% of the disk, which was not too full before
+! grep -q 'The disk of' "$output/outside.log" || fail "the disk was too full already, so this step proves nothing"
+filler=$(measured 'node_filesystem_size_bytes{mountpoint="/var"} / 1024^2 * 0.08')
+run_in platform dd if=/dev/zero of=/tmp/filler bs=1M count="$filler"
+# The entrance no longer answers to any name
+flux suspend kustomization entrances
+kubectl -n entrances patch gateway shared --type json \
+  -p '[{"op": "replace", "path": "/spec/listeners/0/hostname", "value": "*.elsewhere.example.com"}]'
+expect_message Urgent "The shared entrance has been down for 10 minutes. Nobody can open an app"
+expect_message Urgent "The newest backup of \`hello-again\` is older than 26 hours"
+expect_message Urgent "The disk of \`$MACHINE\` is [0-9]+% full"
+run_in platform rm /tmp/filler
+flux resume kustomization entrances
+flux resume kustomization monitoring
+expect_page login shared /if/flow/default-authentication-flow/ "<title>"
 finish_step
 
 # --- What is allowed, and what is refused ---
@@ -1175,8 +1252,7 @@ finish_step
 start_step "Check the memory"
 # Looks up a number of bytes, and prints it in Mi
 measured_mi() {
-  opens platform metrics.admin admin "/api/v1/query?query=$(url_encode "$1")" |
-    python3 -c 'import json, sys; print(round(float(json.load(sys.stdin)["data"]["result"][0]["value"][1]) / 1024**2))'
+  measured "($1) / 1024^2"
 }
 # Checks that a platform part stays within the memory planned for it, in Mi
 check_memory() {
@@ -1197,6 +1273,15 @@ check_memory login 2048
 echo "Most memory used by the whole cluster: $(measured_mi \
   'max_over_time((node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)[1h:30s])') of $(measured_mi \
   node_memory_MemTotal_bytes) Mi" | tee -a "$output/summary.txt"
+finish_step
+
+start_step "Look at all urgent messages"
+# Alertmanager waits five minutes before it says more about the same
+expect_message Solved "The shared entrance has been down for 10 minutes. Nobody can open an app"
+# Everything that was caused on purpose. Nothing else may be sent.
+others=$(sed -n 's/^alert [^ ]* //p' "$output/outside.log" | jq -r . | sed -E 's/^(Urgent|Solved): //' |
+  grep -vxE "|Solved:|- The (login|shared entrance) has been down for 10 minutes\. .*|- The disk of \`$MACHINE\` is [0-9]+% full|- The (backup|restore check) of \`(saves-files|hello-again|keeps-records)\` failed|- The newest backup of \`hello-again\` is older than 26 hours" || true)
+[ -z "$others" ] || fail "nobody caused these urgent messages: $others"
 finish_step
 
 # --- The record must outlive a restart and an upgrade. This does both at once:

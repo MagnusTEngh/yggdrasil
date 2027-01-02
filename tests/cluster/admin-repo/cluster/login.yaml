@@ -23,9 +23,10 @@ spec:
   postBuild:
     # Fail on a missing value, even when there are no values at all
     substituteStrategy: Always
-    # Only for tests: the real admin repo leaves this out and gets apps/
+    # Only for tests: the real admin repo leaves these out and gets the real ones
     substitute:
       apps_folder: tests/cluster/apps
+      start_pages: tests/cluster/game-servers/start-pages.yaml
     substituteFrom:
       - kind: Secret
         name: platform-values

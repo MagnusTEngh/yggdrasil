@@ -1,0 +1,3 @@
+# Like infrastructure/game-servers/start-pages.yaml, for the two stand-ins for a game
+small-game: [friends]
+other-game: [friends]

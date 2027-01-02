@@ -1,0 +1,7 @@
+# The games that have a start page, and the access groups that may start each one. The
+# name is the game's space, its address and its group in Sablier, such as:
+#
+#   valheim: [family, friends]
+#
+# docs/how-to/add-a-game-server.md says what else a game needs.
+{}

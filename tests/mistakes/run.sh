@@ -287,6 +287,15 @@ expect app-files "no file named app.yaml" "an app file with the wrong name"
 sed -i 's/^memory: 128Mi$/memory: 256Mi/' docs/reference/app-file.md
 expect app-files "The smallest example must be the same" "an example in the docs that isn't tested"
 
+sed -i 's/^small-game: .*/small-game: [freinds]/' tests/cluster/game-servers/start-pages.yaml
+expect app-files "small-game: There is no access group named freinds" "a game server with a misspelled access group"
+
+sed -i 's/^small-game: .*/small-game: friends/' tests/cluster/game-servers/start-pages.yaml
+expect app-files "small-game: Write its access groups as a list" "a game server whose access group isn't in a list"
+
+echo 'hello-world: [friends]' >>tests/cluster/game-servers/start-pages.yaml
+expect app-files "hello-world: An app has this name already" "a game server with the name of an app"
+
 # --- Backups ---
 
 sed -i 's/--keep-within-daily 7d //' infrastructure/apps/chart/files/backup.sh
@@ -321,6 +330,11 @@ expect health-tests "test_a_stopped_game_server_is_not_down" "a stopped game ser
 
 sed -i 's/(pod_memory_working_set_bytes)/(container_memory_working_set_bytes)/' infrastructure/monitoring/health-check.py
 expect health-tests "test_app_in_the_sandbox_with_high_memory_use" "an app in the sandbox whose memory nobody watches"
+
+# --- Urgent alerts ---
+
+sed -i 's/for: 10m/for: 1m/' infrastructure/monitoring/alert-rules.yaml
+expect alert-tests "alertname: LoginDown, time: 14m" "an alert that doesn't wait 10 minutes"
 
 # --- What the cluster refuses ---
 

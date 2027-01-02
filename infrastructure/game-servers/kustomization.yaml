@@ -1,0 +1,22 @@
+# Leaves out start-pages.yaml, which isn't for Kubernetes: infrastructure/login/open-apps.yaml
+# reads it
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - sablier.yaml
+  - start-page.yaml
+  - network.yaml
+configMapGenerator:
+  # Their names change with what is in them, so that both start again and read it
+  - name: start-page
+    namespace: game-servers
+    files: [nginx.conf]
+    options: &not-filled-in
+      annotations:
+        # Flux must not fill anything in here
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+  - name: themes
+    namespace: game-servers
+    files: [game.html]
+    options: *not-filled-in

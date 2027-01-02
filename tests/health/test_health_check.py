@@ -60,6 +60,8 @@ HEALTHY = {
     'node_memory_MemTotal_bytes{node="home"}': 16,
     READY: 1,
     CERTIFICATE: time.time() + 30 * DAY,
+    'probe_success{probe="login"}': 1,
+    'smartctl_device_smart_status{node="home"}': 1,
 }
 
 
@@ -337,6 +339,13 @@ class HealthCheck(unittest.TestCase):
     def test_measurements_that_are_missing(self):
         self.measured({READY: lambda age: None})
         self.assert_reports("There are no measurements of Flux")
+
+    def test_measurements_that_urgent_alerts_need(self):
+        self.measured({'probe_success{probe="login"}': lambda age: None, 'smartctl_device_smart_status{node="home"}': lambda age: None})
+        self.assert_reports(
+            "There are no measurements of the shared entrance and the login",
+            "There are no measurements of the health of disks",
+        )
 
     def test_measurements_that_stopped(self):
         self.measured({CERTIFICATE: lambda age: time.time() + 30 * DAY if age > HOUR else None})

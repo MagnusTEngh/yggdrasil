@@ -1,0 +1,78 @@
+# Stands between Authentik and Sablier. Whoever can ask Sablier itself can start any game,
+# for as long as they like. nginx.conf turns an address into one fixed question.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: start-page
+  namespace: game-servers
+spec:
+  selector:
+    matchLabels:
+      app: start-page
+  template:
+    metadata:
+      labels:
+        app: start-page
+        # infrastructure/login/open-apps.yaml lets Authentik connect to it
+        yggdrasil/login: in-front
+        # network.yaml lets it connect to Sablier
+        yggdrasil/asks-sablier: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nginx
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          command: [nginx, -g, daemon off;]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 500m
+              memory: 32Mi
+              ephemeral-storage: 100Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: settings
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+            - name: temporary
+              mountPath: /tmp
+      volumes:
+        - name: settings
+          configMap:
+            name: start-page
+        - name: temporary
+          emptyDir:
+            sizeLimit: 50Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: start-page
+  namespace: game-servers
+spec:
+  selector:
+    app: start-page
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

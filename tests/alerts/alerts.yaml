@@ -1,0 +1,253 @@
+# Tests for infrastructure/monitoring/alert-rules.yaml, with made-up measurements.
+# Everything a rule finds must be listed, so an empty exp_alerts means that it is silent.
+#
+# Run with: nix develop -c vmalert-tool unittest --files=tests/alerts/alerts.yaml
+# How to write one: https://docs.victoriametrics.com/victoriametrics/vmalert-tool/
+# "0x5" is a 0 and five more of them, one per interval, and "_" is no measurement. The
+# first is from 2000-01-01, which is 946684800 where a value is a time.
+rule_files:
+  - ../../infrastructure/monitoring/alert-rules.yaml
+evaluation_interval: 1m
+
+tests:
+  - name: all is well
+    interval: 1h
+    input_series:
+      - series: probe_success{probe="shared-entrance"}
+        values: 1x60
+      - series: probe_success{probe="login"}
+        values: 1x60
+      - series: node_filesystem_avail_bytes{mountpoint="/var",node="home"}
+        values: 16x60
+      - series: node_filesystem_size_bytes{mountpoint="/var",node="home"}
+        values: 100x60
+      - series: smartctl_device_smart_status{device="nvme0",node="home"}
+        values: 1x60
+      # A backup at 1 o'clock every night, which takes less than an hour
+      - series: kube_cronjob_created{namespace="mealie",cronjob="backup"}
+        values: 946684800x60
+      - series: kube_cronjob_status_last_successful_time{namespace="mealie",cronjob="backup"}
+        values: _ _ 946688400x23 946774800x35
+      - series: kube_job_owner{namespace="mealie",job_name="backup-1",owner_kind="CronJob",owner_name="backup"}
+        values: 1x60
+      - series: kube_job_status_start_time{namespace="mealie",job_name="backup-1"}
+        values: 946688400x60
+      - series: kube_job_failed{namespace="mealie",job_name="backup-1",condition="true"}
+        values: 0x60
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 48h, alertname: SharedEntranceDown, exp_alerts: []}
+      - {groupname: urgent, eval_time: 48h, alertname: LoginDown, exp_alerts: []}
+      - {groupname: urgent, eval_time: 48h, alertname: DiskAlmostFull, exp_alerts: []}
+      - {groupname: urgent, eval_time: 48h, alertname: DiskFailing, exp_alerts: []}
+      - {groupname: urgent, eval_time: 48h, alertname: BackupFailed, exp_alerts: []}
+      - {groupname: urgent, eval_time: 48h, alertname: BackupTooOld, exp_alerts: []}
+      - {groupname: urgent, eval_time: 48h, alertname: RestoreCheckFailed, exp_alerts: []}
+      # The only one that always fires. alerts.yaml doesn't send it to Discord.
+      - groupname: urgent
+        eval_time: 48h
+        alertname: AlwaysFiring
+        exp_alerts:
+          - exp_annotations:
+              summary: The alerts work
+
+  - name: the entrance is down for 10 minutes
+    interval: 1m
+    input_series:
+      - series: probe_success{probe="shared-entrance"}
+        values: 1x4 0x20
+      - series: probe_success{probe="login"}
+        values: 1x25
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 14m, alertname: SharedEntranceDown, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 15m
+        alertname: SharedEntranceDown
+        exp_alerts:
+          - exp_labels: {probe: shared-entrance}
+            exp_annotations:
+              summary: The shared entrance has been down for 10 minutes. Nobody can open an app
+
+  - name: the login is down for 10 minutes
+    interval: 1m
+    input_series:
+      - series: probe_success{probe="login"}
+        values: 1x4 0x20
+      - series: probe_success{probe="shared-entrance"}
+        values: 1x25
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 14m, alertname: LoginDown, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 15m
+        alertname: LoginDown
+        exp_alerts:
+          - exp_labels: {probe: login}
+            exp_annotations:
+              summary: The login has been down for 10 minutes. Nobody can log in
+
+  - name: the entrance and the login are back in time
+    interval: 1m
+    input_series:
+      - series: probe_success{probe="shared-entrance"}
+        values: 0x8 1 0x8
+      - series: probe_success{probe="login"}
+        values: 0x8 1 0x8
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 17m, alertname: SharedEntranceDown, exp_alerts: []}
+      - {groupname: urgent, eval_time: 17m, alertname: LoginDown, exp_alerts: []}
+
+  - name: the login can't be reached because the entrance is down
+    interval: 1m
+    input_series:
+      - series: probe_success{probe="shared-entrance"}
+        values: 1x1 0x20
+      # Measured a moment earlier
+      - series: probe_success{probe="login"}
+        values: 1 0x21
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 20m, alertname: LoginDown, exp_alerts: []}
+
+  - name: the disk fills up
+    interval: 1m
+    input_series:
+      - series: node_filesystem_avail_bytes{mountpoint="/var",node="home"}
+        values: 15x10 14 50x20
+      - series: node_filesystem_size_bytes{mountpoint="/var",node="home"}
+        values: 100x31
+      - series: kube_node_status_condition{condition="DiskPressure",status="true",node="home"}
+        values: 0x31
+      # Another one that is full, such as a read-only one of Talos
+      - series: node_filesystem_avail_bytes{mountpoint="/",node="home"}
+        values: 0x31
+      - series: node_filesystem_size_bytes{mountpoint="/",node="home"}
+        values: 100x31
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 10m, alertname: DiskAlmostFull, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 11m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: {mountpoint: /var, node: home}
+            exp_annotations:
+              summary: The disk of `home` is 86% full
+      - {groupname: urgent, eval_time: 20m, alertname: DiskAlmostFull, exp_alerts: []}
+
+  - name: Kubernetes makes room on the disk before it is measured
+    interval: 1m
+    input_series:
+      - series: node_filesystem_avail_bytes{mountpoint="/var",node="home"}
+        values: 30x10 16x10
+      - series: node_filesystem_size_bytes{mountpoint="/var",node="home"}
+        values: 100x20
+      - series: kube_node_status_condition{condition="DiskPressure",status="true",node="home"}
+        values: 0x10 1x10
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 10m, alertname: DiskAlmostFull, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 11m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: {mountpoint: /var, node: home}
+            exp_annotations:
+              summary: The disk of `home` is 84% full
+
+  - name: a disk is failing
+    interval: 1m
+    input_series:
+      - series: smartctl_device_smart_status{device="nvme0",node="home"}
+        values: 1x5 0x5
+      - series: smartctl_device_smart_status{device="sda",node="home"}
+        values: 1x10
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 5m, alertname: DiskFailing, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 6m
+        alertname: DiskFailing
+        exp_alerts:
+          - exp_labels: {device: nvme0, node: home}
+            exp_annotations:
+              summary: The disk `nvme0` of `home` is failing. Replace it soon
+
+  # Both of an app's jobs, and another app whose newest job worked
+  - name: a backup and a restore check fail, and work the next time
+    interval: 1m
+    input_series:
+      - series: kube_cronjob_status_last_successful_time{namespace="mealie",cronjob="backup"}
+        values: _x10 946686000x20
+      - series: kube_job_owner{namespace="mealie",job_name="backup-1",owner_kind="CronJob",owner_name="backup"}
+        values: 1x30
+      - series: kube_job_status_start_time{namespace="mealie",job_name="backup-1"}
+        values: 946684860x30
+      - series: kube_job_failed{namespace="mealie",job_name="backup-1",condition="true"}
+        values: 0x4 1x26
+      - series: kube_cronjob_status_last_successful_time{namespace="mealie",cronjob="restore-check"}
+        values: 946684830x30
+      - series: kube_job_owner{namespace="mealie",job_name="restore-check-1",owner_kind="CronJob",owner_name="restore-check"}
+        values: 1x30
+      - series: kube_job_status_start_time{namespace="mealie",job_name="restore-check-1"}
+        values: 946684860x30
+      - series: kube_job_failed{namespace="mealie",job_name="restore-check-1",condition="true"}
+        values: 0x4 1x26
+      - series: kube_cronjob_status_last_successful_time{namespace="wiki",cronjob="backup"}
+        values: 946684890x30
+      - series: kube_job_owner{namespace="wiki",job_name="backup-1",owner_kind="CronJob",owner_name="backup"}
+        values: 1x30
+      - series: kube_job_status_start_time{namespace="wiki",job_name="backup-1"}
+        values: 946684860x30
+      - series: kube_job_failed{namespace="wiki",job_name="backup-1",condition="true"}
+        values: 1x30
+      # Not a backup
+      - series: kube_job_owner{namespace="wiki",job_name="clean-up-1",owner_kind="CronJob",owner_name="clean-up"}
+        values: 1x30
+      - series: kube_job_status_start_time{namespace="wiki",job_name="clean-up-1"}
+        values: 946684860x30
+      - series: kube_job_failed{namespace="wiki",job_name="clean-up-1",condition="true"}
+        values: 1x30
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 4m, alertname: BackupFailed, exp_alerts: []}
+      - {groupname: urgent, eval_time: 4m, alertname: RestoreCheckFailed, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 8m
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels: {namespace: mealie}
+            exp_annotations:
+              summary: The backup of `mealie` failed
+      - groupname: urgent
+        eval_time: 25m
+        alertname: RestoreCheckFailed
+        exp_alerts:
+          - exp_labels: {namespace: mealie}
+            exp_annotations:
+              summary: The restore check of `mealie` failed
+      - {groupname: urgent, eval_time: 25m, alertname: BackupFailed, exp_alerts: []}
+
+  - name: a backup is older than 26 hours, or never worked
+    interval: 1h
+    input_series:
+      - series: kube_cronjob_created{namespace="mealie",cronjob="backup"}
+        values: 946684800x60
+      - series: kube_cronjob_status_last_successful_time{namespace="mealie",cronjob="backup"}
+        values: _ _ _ _ 946699200x56
+      - series: kube_cronjob_created{namespace="wiki",cronjob="backup"}
+        values: 946684800x60
+      # Runs once a week, so it may be older
+      - series: kube_cronjob_created{namespace="mealie",cronjob="restore-check"}
+        values: 946684800x60
+    alert_rule_test:
+      - {groupname: urgent, eval_time: 26h, alertname: BackupTooOld, exp_alerts: []}
+      - groupname: urgent
+        eval_time: 27h
+        alertname: BackupTooOld
+        exp_alerts:
+          - exp_labels: {namespace: wiki}
+            exp_annotations: &old
+              summary: The newest backup of `wiki` is older than 26 hours
+      - groupname: urgent
+        eval_time: 31h
+        alertname: BackupTooOld
+        exp_alerts:
+          - exp_labels: {namespace: wiki}
+            exp_annotations: *old
+          - exp_labels: {namespace: mealie}
+            exp_annotations:
+              summary: The newest backup of `mealie` is older than 26 hours

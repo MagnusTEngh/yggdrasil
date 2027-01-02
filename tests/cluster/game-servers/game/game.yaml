@@ -1,0 +1,92 @@
+# A tiny stand-in for a game: a player is someone with a connection to port 7777
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  # Sablier and the backup may only change one with this name
+  name: app
+  labels:
+    sablierapp.dev/enable: "true"
+    # The name of its start page
+    sablierapp.dev/group: ${game}
+  annotations:
+    # It can't start while one of these runs. Each game must name all others.
+    sablierapp.dev/anti-affinity: ${other_game}
+spec:
+  # Without a number of replicas, so that Flux leaves alone what Sablier does
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ${game}
+  template:
+    metadata:
+      labels:
+        app: ${game}
+        # infrastructure/game-servers/network.yaml lets it connect to Sablier
+        yggdrasil/asks-sablier: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      # No runtimeClassName: gvisor, because this well-known image may run outside the sandbox
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: game
+          image: &image ghcr.io/stefanprodan/podinfo:7.1.0@sha256:74e709ee61beea900601e7ac55e3c5fc3e864ba11b853c4264aa4cbb6087429e
+          command: [nc, -lk, "7777"]
+          readinessProbe:
+            exec:
+              # Looks whether something listens there, because connecting would look like a player
+              command: [grep, -qsE, ':1E61 [0-9A-F]+:0000 0A ', /proc/net/tcp, /proc/net/tcp6]
+            periodSeconds: 2
+          resources: &resources
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+              ephemeral-storage: 10Mi
+          securityContext: &no-privileges
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+        # Tells Sablier to wait longer while someone plays, because it can't see that itself
+        - name: stay-up
+          image: *image
+          env:
+            - name: GAME
+              value: ${game}
+          command:
+            - sh
+            - -c
+            - |
+              # Once the game is told to stop, asking would start it again, even in the
+              # middle of a backup
+              trap 'exit 0' TERM
+              while true; do
+                # A connection (01) to port 7777, which is 1E61 here. The containers of a
+                # pod see the same ones.
+                if grep -qsE ':1E61 [0-9A-F]+:[0-9A-F]+ 01 ' /proc/net/tcp /proc/net/tcp6; then
+                  wget -q -T 5 -O /dev/null "http://sablier.game-servers:10000/api/strategies/poke?group=$GAME"
+                fi
+                sleep 10 &
+                wait $!
+              done
+          resources: *resources
+          securityContext: *no-privileges
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector:
+    app: ${game}
+  ports:
+    - name: game
+      port: 7777
